@@ -101,8 +101,10 @@ export function useSlashCommands(opts: UseSlashCommandsOptions) {
     if (!visible.value || cmds.length === 0) return false;
     const cmd = cmds[selectedIndex.value] || cmds[0];
     if (!cmd) return false;
+    const prevInput = opts.input.value;
+    opts.input.value = '';
     const clear = cmd.action();
-    if (clear !== false) opts.input.value = '';
+    if (clear === false) opts.input.value = prevInput;
     resetState();
     return true;
   }

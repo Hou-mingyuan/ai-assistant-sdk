@@ -50,6 +50,7 @@ public class AiAssistantController {
     private final UrlFetchService urlFetchService;
     private final AiAssistantProperties assistantProperties;
     private final ModelCapabilityRegistry modelCapabilityRegistry;
+    private final com.aiassistant.service.llm.UpstreamConfigResolver upstreamConfigResolver;
 
     public AiAssistantController(
             LlmService llmService,
@@ -57,11 +58,32 @@ public class AiAssistantController {
             UrlFetchService urlFetchService,
             AiAssistantProperties assistantProperties,
             ModelCapabilityRegistry modelCapabilityRegistry) {
+        this(
+                llmService,
+                usageStats,
+                urlFetchService,
+                assistantProperties,
+                modelCapabilityRegistry,
+                new com.aiassistant.service.llm.UpstreamConfigResolver(assistantProperties));
+    }
+
+    public AiAssistantController(
+            LlmService llmService,
+            UsageStats usageStats,
+            UrlFetchService urlFetchService,
+            AiAssistantProperties assistantProperties,
+            ModelCapabilityRegistry modelCapabilityRegistry,
+            com.aiassistant.service.llm.UpstreamConfigResolver upstreamConfigResolver) {
         this.llmService = llmService;
         this.usageStats = usageStats;
         this.urlFetchService = urlFetchService;
         this.assistantProperties = assistantProperties;
         this.modelCapabilityRegistry = modelCapabilityRegistry;
+        this.upstreamConfigResolver =
+                upstreamConfigResolver != null
+                        ? upstreamConfigResolver
+                        : new com.aiassistant.service.llm.UpstreamConfigResolver(
+                                assistantProperties);
     }
 
     @io.swagger.v3.oas.annotations.Operation(
@@ -83,8 +105,15 @@ public class AiAssistantController {
                 responseCode = "503",
                 description = "LLM service unavailable")
     })
+    public ResponseEntity<ChatResponse> chat(ChatRequest request) {
+        return chat(request, null);
+    }
+
     @PostMapping("/chat")
-    public ResponseEntity<ChatResponse> chat(@Valid @RequestBody ChatRequest request) {
+    public ResponseEntity<ChatResponse> chat(
+            @Valid @RequestBody ChatRequest request,
+            jakarta.servlet.http.HttpServletRequest httpRequest) {
+        com.aiassistant.service.llm.UpstreamTarget upstream = null;
         try {
             String tooLarge =
                     ChatInputLimits.validateTotalChars(
@@ -93,32 +122,63 @@ public class AiAssistantController {
                 return ResponseEntity.status(HttpStatus.BAD_REQUEST)
                         .body(ChatResponse.fail("INPUT_TOO_LARGE", tooLarge));
             }
+            upstream = upstreamConfigResolver.resolveOptional(httpRequest, request.getModel());
             String action = request.getAction() == null ? "chat" : request.getAction();
             EffectivePageContext pageContext = effectivePageContext(request, action);
-            ChatResponse.RuntimeMeta meta = runtimeMeta(request, action, pageContext.webSearch());
-            String result =
-                    switch (action) {
-                        case "translate" ->
-                                llmService.translate(
-                                        request.getText(),
-                                        request.getTargetLang() != null
-                                                ? request.getTargetLang()
-                                                : "zh",
-                                        request.getModel());
-                        case "summarize" ->
-                                llmService.summarize(request.getText(), request.getModel());
-                        default ->
-                                llmService.chat(
-                                        request.getText(),
-                                        request.getHistory(),
-                                        request.getSystemPrompt(),
-                                        request.getModel(),
-                                        request.resolveImageDataList(),
-                                        request.getSessionId(),
-                                        pageContext.value());
-                    };
+            ChatResponse.RuntimeMeta meta =
+                    runtimeMeta(request, action, pageContext.webSearch(), upstream);
+            String result;
+            if (upstream != null) {
+                result =
+                        switch (action) {
+                            case "translate" ->
+                                    llmService.translateWithUpstream(
+                                            request.getText(),
+                                            request.getTargetLang() != null
+                                                    ? request.getTargetLang()
+                                                    : "zh",
+                                            upstream);
+                            case "summarize" ->
+                                    llmService.summarizeWithUpstream(request.getText(), upstream);
+                            default ->
+                                    llmService.chatWithUpstream(
+                                            request.getText(),
+                                            request.getHistory(),
+                                            request.getSystemPrompt(),
+                                            upstream,
+                                            request.resolveImageDataList(),
+                                            request.getSessionId(),
+                                            pageContext.value());
+                        };
+            } else {
+                result =
+                        switch (action) {
+                            case "translate" ->
+                                    llmService.translate(
+                                            request.getText(),
+                                            request.getTargetLang() != null
+                                                    ? request.getTargetLang()
+                                                    : "zh",
+                                            request.getModel());
+                            case "summarize" ->
+                                    llmService.summarize(request.getText(), request.getModel());
+                            default ->
+                                    llmService.chat(
+                                            request.getText(),
+                                            request.getHistory(),
+                                            request.getSystemPrompt(),
+                                            request.getModel(),
+                                            request.resolveImageDataList(),
+                                            request.getSessionId(),
+                                            pageContext.value());
+                        };
+            }
             usageStats.recordCall(action);
             return ResponseEntity.ok(ChatResponse.ok(result, meta));
+        } catch (com.aiassistant.service.llm.UpstreamConfigResolver.InvalidUpstreamException e) {
+            usageStats.recordError();
+            return ResponseEntity.status(e.getStatusCode())
+                    .body(ChatResponse.fail(e.getErrorCode(), e.getMessage()));
         } catch (LlmService.QuotaExceededException e) {
             usageStats.recordError();
             return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
@@ -127,6 +187,15 @@ public class AiAssistantController {
             usageStats.recordError();
             return ResponseEntity.status(HttpStatus.BAD_REQUEST)
                     .body(ChatResponse.fail("INVALID_REQUEST", e.getMessage()));
+        } catch (IllegalStateException e) {
+            usageStats.recordError();
+            log.warn("POST /chat failed", e);
+            String msg =
+                    upstream != null && e.getMessage() != null && !e.getMessage().isBlank()
+                            ? e.getMessage()
+                            : "AI service error. Check server logs for details.";
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                    .body(ChatResponse.fail("LLM_UNAVAILABLE", msg));
         } catch (Exception e) {
             usageStats.recordError();
             log.warn("POST /chat failed", e);
@@ -156,8 +225,14 @@ public class AiAssistantController {
                 responseCode = "400",
                 description = "Input too large or invalid")
     })
+    public ResponseEntity<Flux<String>> stream(ChatRequest request) {
+        return stream(request, null);
+    }
+
     @PostMapping(value = "/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
-    public ResponseEntity<Flux<String>> stream(@Valid @RequestBody ChatRequest request) {
+    public ResponseEntity<Flux<String>> stream(
+            @Valid @RequestBody ChatRequest request,
+            jakarta.servlet.http.HttpServletRequest httpRequest) {
         String tooLarge =
                 ChatInputLimits.validateTotalChars(
                         request, assistantProperties.getChatMaxTotalChars());
@@ -166,33 +241,71 @@ public class AiAssistantController {
                     .contentType(MediaType.TEXT_EVENT_STREAM)
                     .body(Flux.just("[VALIDATION_ERROR] " + tooLarge).map(SseFormatter::specData));
         }
+        com.aiassistant.service.llm.UpstreamTarget upstream;
+        try {
+            upstream = upstreamConfigResolver.resolveOptional(httpRequest, request.getModel());
+        } catch (com.aiassistant.service.llm.UpstreamConfigResolver.InvalidUpstreamException e) {
+            usageStats.recordError();
+            return ResponseEntity.status(e.getStatusCode())
+                    .contentType(MediaType.TEXT_EVENT_STREAM)
+                    .body(
+                            Flux.just("[" + e.getErrorCode() + "] " + e.getMessage())
+                                    .map(SseFormatter::specData));
+        }
         String action = request.getAction() == null ? "chat" : request.getAction();
         long dispatchEpochMs = System.currentTimeMillis();
         EffectivePageContext pageContext = effectivePageContext(request, action);
-        ChatResponse.RuntimeMeta meta = runtimeMeta(request, action, pageContext.webSearch());
+        ChatResponse.RuntimeMeta meta =
+                runtimeMeta(request, action, pageContext.webSearch(), upstream);
         Flux<String> flux;
         try {
-            flux =
-                    switch (action) {
-                        case "translate" ->
-                                llmService.translateStream(
-                                        request.getText(),
-                                        request.getTargetLang() != null
-                                                ? request.getTargetLang()
-                                                : "zh",
-                                        request.getModel());
-                        case "summarize" ->
-                                llmService.summarizeStream(request.getText(), request.getModel());
-                        default ->
-                                llmService.chatStream(
-                                        request.getText(),
-                                        request.getHistory(),
-                                        request.getSystemPrompt(),
-                                        request.getModel(),
-                                        request.resolveImageDataList(),
-                                        request.getSessionId(),
-                                        pageContext.value());
-                    };
+            if (upstream != null) {
+                flux =
+                        switch (action) {
+                            case "translate" ->
+                                    llmService.translateStreamWithUpstream(
+                                            request.getText(),
+                                            request.getTargetLang() != null
+                                                    ? request.getTargetLang()
+                                                    : "zh",
+                                            upstream);
+                            case "summarize" ->
+                                    llmService.summarizeStreamWithUpstream(
+                                            request.getText(), upstream);
+                            default ->
+                                    llmService.chatStreamWithUpstream(
+                                            request.getText(),
+                                            request.getHistory(),
+                                            request.getSystemPrompt(),
+                                            upstream,
+                                            request.resolveImageDataList(),
+                                            request.getSessionId(),
+                                            pageContext.value());
+                        };
+            } else {
+                flux =
+                        switch (action) {
+                            case "translate" ->
+                                    llmService.translateStream(
+                                            request.getText(),
+                                            request.getTargetLang() != null
+                                                    ? request.getTargetLang()
+                                                    : "zh",
+                                            request.getModel());
+                            case "summarize" ->
+                                    llmService.summarizeStream(
+                                            request.getText(), request.getModel());
+                            default ->
+                                    llmService.chatStream(
+                                            request.getText(),
+                                            request.getHistory(),
+                                            request.getSystemPrompt(),
+                                            request.getModel(),
+                                            request.resolveImageDataList(),
+                                            request.getSessionId(),
+                                            pageContext.value());
+                        };
+            }
         } catch (IllegalArgumentException e) {
             usageStats.recordError();
             return ResponseEntity.status(HttpStatus.BAD_REQUEST)
@@ -206,6 +319,22 @@ public class AiAssistantController {
                 .contentType(MediaType.TEXT_EVENT_STREAM)
                 .headers(runtimeHeaders(meta, action, dispatchEpochMs))
                 .body(fluxWithFriendlyErrors(flux).map(SseFormatter::specData));
+    }
+
+    private ChatResponse.RuntimeMeta runtimeMeta(
+            ChatRequest request,
+            String action,
+            WebSearchResult webSearch,
+            com.aiassistant.service.llm.UpstreamTarget upstream) {
+        if (upstream != null) {
+            ChatResponse.RuntimeMeta meta = runtimeMeta(request, action, webSearch);
+            meta.setProvider(upstream.protocol());
+            meta.setEffectiveModel(upstream.model());
+            meta.setRequestedModel(upstream.model());
+            meta.setFallback(false);
+            return meta;
+        }
+        return runtimeMeta(request, action, webSearch);
     }
 
     private ChatResponse.RuntimeMeta runtimeMeta(
@@ -358,6 +487,7 @@ public class AiAssistantController {
         result.put("status", "running");
         result.put("provider", assistantProperties.getProvider());
         result.put("mode", assistantProperties.isDemoProvider() ? "demo" : "live");
+        result.put("clientUpstreamEnabled", assistantProperties.isClientUpstreamEnabled());
         result.put("mock", assistantProperties.isDemoProvider());
         result.put("model", assistantProperties.resolveModel());
         String webSearchProvider = assistantProperties.getUrlFetch().getWebSearchProvider();
@@ -403,20 +533,33 @@ public class AiAssistantController {
     public ModelsListResponse listModels(
             @RequestParam(value = "probe", required = false, defaultValue = "false")
                     boolean probe) {
-        var models = assistantProperties.listModelsForClient();
-        if (probe) {
-            return ModelsListResponse.ok(
-                    models,
-                    assistantProperties.resolveModel(),
-                    modelCapabilityRegistry.describeAllWithVisionProbe(
-                            assistantProperties.getProvider(),
-                            models,
-                            this::probeVisionCapability));
+        boolean clientUpstream = assistantProperties.isClientUpstreamEnabled();
+        boolean serverKeyConfigured =
+                assistantProperties.isDemoProvider()
+                        || !assistantProperties.resolveApiKeys().isEmpty();
+        if (clientUpstream && !serverKeyConfigured) {
+            ModelsListResponse resp =
+                    ModelsListResponse.ok(java.util.List.of(), "", java.util.List.of());
+            resp.setClientUpstreamEnabled(true);
+            return resp;
         }
-        return ModelsListResponse.ok(
-                models,
-                assistantProperties.resolveModel(),
-                modelCapabilityRegistry.describeAll(assistantProperties.getProvider(), models));
+        var models = assistantProperties.listModelsForClient();
+        ModelsListResponse resp =
+                probe
+                        ? ModelsListResponse.ok(
+                                models,
+                                assistantProperties.resolveModel(),
+                                modelCapabilityRegistry.describeAllWithVisionProbe(
+                                        assistantProperties.getProvider(),
+                                        models,
+                                        this::probeVisionCapability))
+                        : ModelsListResponse.ok(
+                                models,
+                                assistantProperties.resolveModel(),
+                                modelCapabilityRegistry.describeAll(
+                                        assistantProperties.getProvider(), models));
+        resp.setClientUpstreamEnabled(clientUpstream);
+        return resp;
     }
 
     public ModelsListResponse listModels() {
@@ -449,6 +592,44 @@ public class AiAssistantController {
     public UrlPreviewResponse urlPreview(
             @RequestParam(value = "url", required = false) String url) {
         return urlFetchService.previewUrl(url);
+    }
+
+    @io.swagger.v3.oas.annotations.Operation(
+            summary = "Discover models via client-configured upstream",
+            description =
+                    "Fetches available models from the client-supplied X-AI-Upstream-* provider"
+                            + " without exposing upstream endpoints directly to browser CORS.")
+    @PostMapping("/models/discover")
+    public ResponseEntity<java.util.Map<String, Object>> discoverModels(
+            @RequestBody(required = false) java.util.Map<String, String> body,
+            jakarta.servlet.http.HttpServletRequest httpRequest) {
+        try {
+            String protocol = body != null ? body.get("protocol") : null;
+            String baseUrl = body != null ? body.get("baseUrl") : null;
+            String apiKey = body != null ? body.get("apiKey") : null;
+            com.aiassistant.service.llm.UpstreamTarget target =
+                    upstreamConfigResolver.resolveForDiscovery(
+                            httpRequest, protocol, baseUrl, apiKey);
+            java.util.List<String> models = llmService.discoverUpstreamModels(target);
+            java.util.Map<String, Object> result = new java.util.LinkedHashMap<>();
+            result.put("success", true);
+            result.put("protocol", target.protocol());
+            result.put("models", models);
+            return ResponseEntity.ok(result);
+        } catch (com.aiassistant.service.llm.UpstreamConfigResolver.InvalidUpstreamException e) {
+            java.util.Map<String, Object> err = new java.util.LinkedHashMap<>();
+            err.put("success", false);
+            err.put("errorCode", e.getErrorCode());
+            err.put("error", e.getMessage());
+            return ResponseEntity.status(e.getStatusCode()).body(err);
+        } catch (Exception e) {
+            log.warn("Upstream model discovery failed: {}", e.getMessage());
+            java.util.Map<String, Object> err = new java.util.LinkedHashMap<>();
+            err.put("success", false);
+            err.put("errorCode", "UPSTREAM_DISCOVERY_FAILED");
+            err.put("error", e.getMessage());
+            return ResponseEntity.status(HttpStatus.BAD_GATEWAY).body(err);
+        }
     }
 
     /**

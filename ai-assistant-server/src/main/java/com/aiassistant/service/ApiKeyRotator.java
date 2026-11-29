@@ -35,11 +35,20 @@ public class ApiKeyRotator {
     }
 
     public ApiKeyRotator(Supplier<List<String>> apiKeySupplier) {
+        this(apiKeySupplier, false);
+    }
+
+    /** 创建一个允许初始 key 列表为空的轮询器，便于仅在前端传入 BYOK 请求头的场景正常启动。 */
+    public static ApiKeyRotator lazy(Supplier<List<String>> apiKeySupplier) {
+        return new ApiKeyRotator(apiKeySupplier, true);
+    }
+
+    private ApiKeyRotator(Supplier<List<String>> apiKeySupplier, boolean allowEmptyInitially) {
         if (apiKeySupplier == null) {
             throw new IllegalArgumentException("apiKeySupplier is required");
         }
         List<String> initial = sanitize(apiKeySupplier.get());
-        if (initial.isEmpty()) {
+        if (!allowEmptyInitially && initial.isEmpty()) {
             throw new IllegalArgumentException("At least one API key is required");
         }
         this.apiKeySupplier = () -> sanitize(apiKeySupplier.get());
@@ -109,13 +118,15 @@ public class ApiKeyRotator {
     }
 
     public int keyCount() {
-        return currentKeys().size();
+        return apiKeySupplier.get().size();
     }
 
     private List<String> currentKeys() {
         List<String> keys = apiKeySupplier.get();
         if (keys.isEmpty()) {
-            throw new IllegalStateException("No API keys configured");
+            throw new IllegalStateException(
+                    "No server API keys configured. Configure ai-assistant.api-key or send"
+                            + " X-AI-Upstream-* headers from client.");
         }
         return keys;
     }

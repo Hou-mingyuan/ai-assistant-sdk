@@ -17,10 +17,10 @@
      避免业务主色与品牌渐变冲突。如宿主希望保留自己的 primary，可在挂载后用
      inline style 覆盖回去。
      v2: ink-black 到 graphite 的中性渐变，保持冷峻、专业和高对比。 */
-  --primary: #111111 !important;
-  --ai-gradient-1: #111111; /* sky-500 */
-  --ai-gradient-2: #262626; /* cyan-500 */
-  --ai-gradient-3: #404040; /* blue-500 */
+  --primary: var(--ai-theme-via, #111111) !important;
+  --ai-gradient-1: var(--ai-theme-via, #111111); /* theme mid */
+  --ai-gradient-2: var(--ai-theme-from, #262626); /* theme deep */
+  --ai-gradient-3: var(--ai-theme-to, #404040); /* theme bright */
   --ai-radius-lg: 22px;
   --ai-radius-md: 14px;
   --ai-radius-sm: 10px;
@@ -41,9 +41,9 @@
 
 .ai-assistant-wrapper.ai-dark {
   /* 暗色更亮一档保持视觉一致（sky-400 / cyan-400 / blue-400）*/
-  --ai-gradient-1: #fafafa;
-  --ai-gradient-2: #d4d4d4;
-  --ai-gradient-3: #a3a3a3;
+  --ai-gradient-1: var(--ai-theme-to, #fafafa);
+  --ai-gradient-2: var(--ai-theme-via, #d4d4d4);
+  --ai-gradient-3: var(--ai-theme-from, #a3a3a3);
   --ai-glass-bg: rgba(17, 17, 17, 0.72);
   --ai-glass-border: rgba(255, 255, 255, 0.08);
   --ai-glass-bg-soft: rgba(38, 38, 38, 0.78);
@@ -147,7 +147,7 @@
   background: linear-gradient(135deg, var(--ai-gradient-1), var(--ai-gradient-2)) !important;
   color: #ffffff !important;
   border-radius: var(--ai-radius-md) var(--ai-radius-md) 4px var(--ai-radius-md) !important;
-  box-shadow: 0 4px 12px -2px rgba(23, 23, 23, 0.28) !important;
+  box-shadow: 0 4px 12px -2px color-mix(in srgb, var(--ai-theme-via, #171717) 30%, transparent) !important;
 }
 
 .ai-assistant-wrapper .ai-msg.assistant .ai-bubble {
@@ -164,7 +164,7 @@
 /* 助手头像：渐变圆角小方块 */
 .ai-assistant-wrapper .ai-assistant-avatar {
   background: linear-gradient(135deg, var(--ai-gradient-1), var(--ai-gradient-2)) !important;
-  box-shadow: 0 2px 6px -1px rgba(23, 23, 23, 0.35);
+  box-shadow: 0 2px 6px -1px color-mix(in srgb, var(--ai-theme-via, #171717) 35%, transparent);
 }
 
 /* ────────────────────────────────────────────────────────────────
@@ -200,8 +200,8 @@
   border-color: var(--ai-gradient-1) !important;
   background: rgba(255, 255, 255, 0.98) !important;
   box-shadow:
-    0 0 0 3px rgba(17, 17, 17, 0.16),
-    0 4px 12px -2px rgba(23, 23, 23, 0.1) !important;
+    0 0 0 3px color-mix(in srgb, var(--ai-theme-via, #171717) 18%, transparent),
+    0 4px 12px -2px color-mix(in srgb, var(--ai-theme-via, #171717) 12%, transparent) !important;
 }
 
 /* 主发送按钮 .ai-send：渐变 + 微缩动画（保持原 36px×36px 尺寸不破坏 layout） */
@@ -215,7 +215,7 @@
   border: none !important;
   border-radius: var(--ai-radius-sm) !important;
   box-shadow:
-    0 2px 8px -2px rgba(23, 23, 23, 0.45),
+    0 2px 8px -2px color-mix(in srgb, var(--ai-theme-via, #171717) 45%, transparent),
     0 0 0 1px rgba(255, 255, 255, 0.18) inset !important;
   transition:
     transform 0.15s ease,

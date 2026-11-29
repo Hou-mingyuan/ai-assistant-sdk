@@ -115,4 +115,69 @@ class FileUploadControllerTest {
         assertEquals(200, response.getStatusCode().value());
         assertEquals("The penalty is 500.", response.getBody().getResult());
     }
+
+    @Test
+    void summarizePdfForwardsExtractedTextViaClientUpstreamWhenEnabled() throws Exception {
+        com.aiassistant.config.AiAssistantProperties props =
+                new com.aiassistant.config.AiAssistantProperties();
+        props.setClientUpstreamEnabled(true);
+        FileParserService parser = mock(FileParserService.class);
+        LlmService llm = mock(LlmService.class);
+        FileUploadController controller =
+                new FileUploadController(
+                        parser,
+                        llm,
+                        new UsageStats(),
+                        new com.aiassistant.service.llm.UpstreamConfigResolver(props));
+
+        MockMultipartFile pdf =
+                new MockMultipartFile(
+                        "file", "report.pdf", "application/pdf", "%PDF-1.4\nhello".getBytes());
+        org.springframework.mock.web.MockHttpServletRequest httpReq =
+                new org.springframework.mock.web.MockHttpServletRequest();
+        httpReq.addHeader(
+                com.aiassistant.service.llm.UpstreamConfigResolver.HEADER_PROTOCOL, "openai");
+        httpReq.addHeader(
+                com.aiassistant.service.llm.UpstreamConfigResolver.HEADER_BASE_URL,
+                "https://api.deepseek.com/v1");
+        httpReq.addHeader(
+                com.aiassistant.service.llm.UpstreamConfigResolver.HEADER_API_KEY, "sk-user");
+        httpReq.addHeader(
+                com.aiassistant.service.llm.UpstreamConfigResolver.HEADER_MODEL, "deepseek-chat");
+
+        when(parser.extractText(any())).thenReturn("Annual revenue grew 28%.");
+        when(llm.chatWithUpstream(any(), any(), any(), any(), any(), any(), any()))
+                .thenReturn("Revenue grew 28% per the PDF.");
+
+        var response = controller.summarizeFile(pdf, "Summarize growth", null, httpReq);
+        assertEquals(200, response.getStatusCode().value());
+        assertEquals("Revenue grew 28% per the PDF.", response.getBody().getResult());
+    }
+
+    @Test
+    void summarizeRejectsClientUpstreamWhenDisabled() {
+        com.aiassistant.config.AiAssistantProperties props =
+                new com.aiassistant.config.AiAssistantProperties();
+        props.setClientUpstreamEnabled(false);
+        FileParserService parser = mock(FileParserService.class);
+        LlmService llm = mock(LlmService.class);
+        FileUploadController controller =
+                new FileUploadController(
+                        parser,
+                        llm,
+                        new UsageStats(),
+                        new com.aiassistant.service.llm.UpstreamConfigResolver(props));
+        MockMultipartFile file =
+                new MockMultipartFile("file", "notes.txt", "text/plain", "hello".getBytes());
+        org.springframework.mock.web.MockHttpServletRequest httpReq =
+                new org.springframework.mock.web.MockHttpServletRequest();
+        httpReq.addHeader(
+                com.aiassistant.service.llm.UpstreamConfigResolver.HEADER_BASE_URL,
+                "https://api.openai.com/v1");
+
+        var response = controller.summarizeFile(file, null, "gpt-4o", httpReq);
+        assertEquals(403, response.getStatusCode().value());
+        assertEquals("CLIENT_UPSTREAM_DISABLED", response.getBody().getErrorCode());
+        verifyNoInteractions(parser, llm);
+    }
 }

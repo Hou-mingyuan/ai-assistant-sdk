@@ -3,42 +3,26 @@ import { mount } from '@vue/test-utils';
 import ChatEmptyState from './ChatEmptyState.vue';
 
 describe('ChatEmptyState', () => {
-  it('renders greeting, subtitle, and direct starter cards without nested drawers', () => {
+  it('renders greeting and subtitle without default starter shortcut cards', () => {
     const wrapper = mount(ChatEmptyState, {
       props: {
         greeting: '您好，有什么可以帮您？',
-        subtitle: '纯悬浮球对话、文件问答与表单自动填充',
+        subtitle: '支持对话、翻译、摘要、表单自动填充与页面上下文分析',
         formAutoFillEnabled: true,
         isZh: true,
       },
     });
 
     expect(wrapper.find('.ai-empty-greeting').text()).toBe('您好，有什么可以帮您？');
-    expect(wrapper.find('.ai-empty-subtitle').text()).toBe('纯悬浮球对话、文件问答与表单自动填充');
+    expect(wrapper.find('.ai-empty-subtitle').text()).toBe(
+      '支持对话、翻译、摘要、表单自动填充与页面上下文分析',
+    );
     expect(wrapper.find('.ai-empty-launcher-popover').exists()).toBe(false);
-    expect(wrapper.findAll('.ai-empty-starter')).toHaveLength(3);
+    expect(wrapper.findAll('.ai-empty-starter')).toHaveLength(0);
+    expect(wrapper.find('.ai-empty-featured').exists()).toBe(false);
   });
 
-  it('emits apply-prompt, trigger-upload, and trigger-form-fill from the cards', async () => {
-    const wrapper = mount(ChatEmptyState, {
-      props: {
-        greeting: 'Hello',
-        formAutoFillEnabled: true,
-        isZh: false,
-      },
-    });
-
-    const cards = wrapper.findAll('.ai-empty-starter');
-    await cards[0]!.trigger('click');
-    await cards[1]!.trigger('click');
-    await cards[2]!.trigger('click');
-
-    expect(wrapper.emitted('apply-prompt')?.[0]?.[0]).toContain('Summarize this page');
-    expect(wrapper.emitted('trigger-upload')).toHaveLength(1);
-    expect(wrapper.emitted('trigger-form-fill')).toHaveLength(1);
-  });
-
-  it('uses host quickPrompts when provided and hides form-fill card when disabled', async () => {
+  it('uses explicit host quickPrompts when provided and emits apply-prompt', async () => {
     const wrapper = mount(ChatEmptyState, {
       props: {
         greeting: 'Hello',

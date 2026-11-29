@@ -22,7 +22,7 @@
             :aria-selected="activeTab === 'connection' ? 'true' : 'false'"
             @click="activeTab = 'connection'"
           >
-            {{ isZh ? '连接与模型' : 'Model' }}
+            {{ isZh ? '模型配置' : 'Model' }}
           </button>
           <button
             type="button"
@@ -32,7 +32,7 @@
             :aria-selected="activeTab === 'dock' ? 'true' : 'false'"
             @click="activeTab = 'dock'"
           >
-            {{ isZh ? '侧边隐藏' : 'Edge Dock' }}
+            {{ isZh ? '外观与贴边' : 'Appearance' }}
           </button>
         </div>
         <button
@@ -45,107 +45,17 @@
         </button>
       </div>
 
-      <!-- Tab 1: Connection & Magpie-style Multi-Provider Model Settings -->
+      <!-- Tab 1: Unified Multi-Provider Model & Optional Relay Settings -->
       <div v-if="activeTab === 'connection'" class="ai-conn-section">
-        <div
-          class="ai-conn-mode-switch"
-          role="radiogroup"
-          :aria-label="isZh ? '连接方式' : 'Connection mode'"
-        >
-          <button
-            type="button"
-            role="radio"
-            class="ai-conn-mode-btn"
-            :class="{ active: draft.mode === 'backend' }"
-            :aria-checked="draft.mode === 'backend' ? 'true' : 'false'"
-            @click="draft.mode = 'backend'"
-          >
-            {{ isZh ? '后端代理' : 'Backend Proxy' }}
-          </button>
-          <button
-            type="button"
-            role="radio"
-            class="ai-conn-mode-btn"
-            :class="{ active: draft.mode === 'direct' }"
-            :aria-checked="draft.mode === 'direct' ? 'true' : 'false'"
-            @click="draft.mode = 'direct'"
-          >
-            {{ isZh ? '直连模型接口' : 'Direct Model API' }}
-          </button>
-        </div>
-
-        <template v-if="draft.mode === 'backend'">
-          <label class="ai-conn-field">
-            <span class="ai-conn-label">
-              {{ isZh ? '后端接口地址（留空沿用默认）' : 'Backend Base URL (optional)' }}
-            </span>
-            <input
-              v-model="draft.backendBaseUrl"
-              type="text"
-              class="ai-conn-input"
-              :placeholder="hostBaseUrl || '/ai-assistant'"
-            />
-          </label>
-
-          <label class="ai-conn-field">
-            <span class="ai-conn-label">
-              {{ isZh ? '访问令牌 Token（可选）' : 'Access Token (optional)' }}
-            </span>
-            <div class="ai-conn-secret-wrap">
-              <input
-                v-model="draft.backendToken"
-                :type="showBackendToken ? 'text' : 'password'"
-                class="ai-conn-input"
-                autocomplete="off"
-                :placeholder="isZh ? 'X-AI-Token，留空则沿用宿主配置' : 'Optional X-AI-Token'"
-              />
-              <button
-                type="button"
-                class="ai-conn-eye-btn"
-                :aria-label="showBackendToken ? 'Hide token' : 'Show token'"
-                @click="showBackendToken = !showBackendToken"
-              >
-                <AssistantIcon :name="showBackendToken ? 'eye-off' : 'eye'" :size="14" />
-              </button>
-            </div>
-          </label>
-
-          <div class="ai-conn-models-box">
-            <div class="ai-conn-models-head">
-              <span class="ai-conn-label">
-                {{ isZh ? '当前可用模型' : 'Available Models' }}
-              </span>
-              <button type="button" class="ai-conn-mini-btn" @click="onRefreshBackendModels">
-                <AssistantIcon name="rotate-ccw" :size="12" />
-                <span>{{ isZh ? '刷新列表' : 'Refresh' }}</span>
-              </button>
-            </div>
-            <div v-if="backendModels.length > 0" class="ai-conn-chips">
-              <button
-                v-for="m in backendModels"
-                :key="m"
-                type="button"
-                class="ai-conn-chip"
-                :class="{ active: m === selectedBackendModel }"
-                @click="emit('select-backend-model', m)"
-              >
-                {{ m }}
-              </button>
-            </div>
-            <p v-else class="ai-conn-subhint">
-              {{
-                isZh
-                  ? '尚未拉取到后端模型（如未启动后端，可点击上方「直连模型接口」按供应商分别配置）。'
-                  : 'No backend models loaded yet. Switch to Direct Model API above to manage providers.'
-              }}
-            </p>
-          </div>
-        </template>
-
         <DirectProviderPanel
-          v-else
           v-model:providers="draft.providers"
           v-model:active-provider-id="draft.activeProviderId"
+          v-model:proxy-via-backend="draft.directProxyViaBackend"
+          v-model:backend-base-url="draft.backendBaseUrl"
+          v-model:backend-token="draft.backendToken"
+          :backend-supports-client-upstream="backendSupportsClientUpstream"
+          :host-base-url="hostBaseUrl"
+          :host-access-token="hostAccessToken"
           :is-dark="isDark"
           :is-zh="isZh"
           @status="onProviderStatus"
@@ -171,17 +81,29 @@
         </div>
       </div>
 
-      <!-- Tab 2: 6 Edge-Dock Orb Styles -->
-      <EdgeDockSettingsTab
-        v-else
-        :model-value="modelValue"
-        :edge-dock="edgeDock"
-        :dock-heading-text="dockHeadingText"
-        :is-dark="isDark"
-        :is-zh="isZh"
-        @update:model-value="emit('update:modelValue', $event)"
-        @dock-now="emit('dock-now', $event)"
-      />
+      <!-- Tab 2: Theme Color & 6 Edge-Dock Orb Styles -->
+      <div v-else class="ai-appearance-section">
+        <div class="ai-theme-card" :class="{ 'is-dark': isDark }">
+          <div class="ai-theme-card-head">
+            <span class="ai-theme-card-title">{{ isZh ? '主题配色' : 'Theme Color' }}</span>
+            <span class="ai-theme-card-hint">{{
+              isZh ? '实时生效 · 同步工具栏/发送按钮/气泡' : 'Live across buttons, orbs & bubbles'
+            }}</span>
+          </div>
+          <ColorThemeSwitcher
+            :model-value="themePalette ?? 'sky'"
+            @update:model-value="emit('update:themePalette', $event as ThemePresetId)"
+          />
+        </div>
+
+        <EdgeDockSettingsTab
+          :model-value="modelValue"
+          :dock-heading-text="dockHeadingText"
+          :is-dark="isDark"
+          :is-zh="isZh"
+          @update:model-value="emit('update:modelValue', $event)"
+        />
+      </div>
     </div>
   </div>
 </template>
@@ -189,10 +111,12 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue';
 import AssistantIcon from './AssistantIcon.vue';
+import ColorThemeSwitcher from './ColorThemeSwitcher.vue';
 import DirectProviderPanel from './DirectProviderPanel.vue';
 import EdgeDockSettingsTab from './EdgeDockSettingsTab.vue';
 import type { EdgeDockStyle } from '../composables/useEdgeDockStyle';
 import type { ConnectionConfig } from '../composables/useConnectionConfig';
+import type { ThemePresetId } from '../composables/useThemePalette';
 import type { I18nMessages } from '../utils/i18n/types';
 
 function cloneConfig(src: ConnectionConfig): ConnectionConfig {
@@ -204,11 +128,11 @@ function cloneConfig(src: ConnectionConfig): ConnectionConfig {
 
 const props = defineProps<{
   modelValue: EdgeDockStyle;
-  edgeDock: 'none' | 'left' | 'right';
+  themePalette?: ThemePresetId;
   connectionConfig: ConnectionConfig;
   hostBaseUrl?: string;
-  backendModels: string[];
-  selectedBackendModel: string;
+  hostAccessToken?: string;
+  backendSupportsClientUpstream?: boolean;
   isDark: boolean;
   isZh: boolean;
   t: I18nMessages;
@@ -216,17 +140,14 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   'update:modelValue': [value: EdgeDockStyle];
-  'dock-now': [edge: 'left' | 'right' | 'none'];
+  'update:themePalette': [value: ThemePresetId];
   'save-connection': [config: ConnectionConfig];
   'reset-connection': [];
-  'select-backend-model': [model: string];
-  'refresh-backend-models': [config: ConnectionConfig];
   close: [];
 }>();
 
 const activeTab = ref<'connection' | 'dock'>('connection');
 const draft = reactive<ConnectionConfig>(cloneConfig(props.connectionConfig));
-const showBackendToken = ref(false);
 const statusNotice = ref('');
 const statusOk = ref(true);
 
@@ -237,6 +158,7 @@ watch(
     draft.mode = cloned.mode;
     draft.backendBaseUrl = cloned.backendBaseUrl;
     draft.backendToken = cloned.backendToken;
+    draft.directProxyViaBackend = cloned.directProxyViaBackend;
     draft.activeProviderId = cloned.activeProviderId;
     draft.providers = cloned.providers;
     draft.directBaseUrl = cloned.directBaseUrl;
@@ -259,38 +181,31 @@ function onProviderStatus(payload: { ok: boolean; text: string }) {
   statusNotice.value = payload.text;
 }
 
-function onRefreshBackendModels() {
-  statusNotice.value = '';
-  emit('refresh-backend-models', cloneConfig({ ...draft, mode: 'backend' }));
-}
-
 function onSaveConnection() {
-  if (draft.mode === 'direct') {
-    const active =
-      draft.providers.find((p) => p.id === draft.activeProviderId) ?? draft.providers[0];
-    if (!active || !active.baseUrl.trim()) {
-      statusOk.value = false;
-      statusNotice.value = props.isZh ? '请填写当前供应商的 Base URL' : 'Base URL is required';
-      return;
-    }
-    const chosenModel = active.activeModel.trim() || active.models[0]?.trim() || '';
-    if (!chosenModel) {
-      statusOk.value = false;
-      statusNotice.value = props.isZh ? '请获取或手动添加至少一个模型' : 'Add at least one model';
-      return;
-    }
-    active.activeModel = chosenModel;
-    if (!active.models.includes(chosenModel)) {
-      active.models.unshift(chosenModel);
-    }
-    draft.activeProviderId = active.id;
-    draft.directBaseUrl = active.baseUrl;
-    draft.directApiKey = active.apiKey;
-    draft.directModel = chosenModel;
+  const active = draft.providers.find((p) => p.id === draft.activeProviderId) ?? draft.providers[0];
+  if (!active || !active.baseUrl.trim()) {
+    statusOk.value = false;
+    statusNotice.value = props.isZh ? '请填写当前供应商的 Base URL' : 'Base URL is required';
+    return;
   }
+  const chosenModel = active.activeModel.trim() || active.models[0]?.trim() || '';
+  if (!chosenModel) {
+    statusOk.value = false;
+    statusNotice.value = props.isZh ? '请获取或手动添加至少一个模型' : 'Add at least one model';
+    return;
+  }
+  active.activeModel = chosenModel;
+  if (!active.models.includes(chosenModel)) {
+    active.models.unshift(chosenModel);
+  }
+  draft.mode = 'direct';
+  draft.activeProviderId = active.id;
+  draft.directBaseUrl = active.baseUrl;
+  draft.directApiKey = active.apiKey;
+  draft.directModel = chosenModel;
   emit('save-connection', cloneConfig(draft));
   statusOk.value = true;
-  statusNotice.value = props.isZh ? '已保存连接与模型配置' : 'Settings saved';
+  statusNotice.value = props.isZh ? '已保存并应用模型配置' : 'Settings saved';
 }
 
 function onResetConnection() {
@@ -305,7 +220,7 @@ function onResetConnection() {
 .ai-settings-backdrop {
   position: absolute;
   inset: 0;
-  z-index: 25;
+  z-index: 55;
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -367,7 +282,7 @@ function onResetConnection() {
 .ai-settings-tab.active {
   opacity: 1;
   background: #ffffff;
-  color: #2457d6;
+  color: var(--ai-theme-mark, #2457d6);
   box-shadow: 0 1px 3px rgba(15, 23, 42, 0.1);
 }
 .ai-settings-backdrop.ai-dark .ai-settings-tab.active {
@@ -391,139 +306,53 @@ function onResetConnection() {
   opacity: 1;
   background: rgba(148, 163, 184, 0.16);
 }
+.ai-appearance-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.ai-theme-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 9px 10px 24px;
+  border-radius: 10px;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  background: rgba(148, 163, 184, 0.05);
+}
+.ai-theme-card.is-dark {
+  border-color: rgba(148, 163, 184, 0.2);
+  background: rgba(30, 41, 59, 0.55);
+}
+.ai-theme-card-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.ai-theme-card-title {
+  font-size: 12px;
+  font-weight: 600;
+}
+.ai-theme-card-hint {
+  font-size: 10.5px;
+  color: var(--ai-color-text-tertiary, #64748b);
+}
+.ai-theme-card.is-dark .ai-theme-card-hint {
+  color: #94a3b8;
+}
+.ai-theme-card :deep(.ai-theme-switcher) {
+  gap: 12px;
+}
+.ai-theme-card.is-dark :deep(.ai-theme-swatch-label) {
+  color: #cbd5e1;
+}
 .ai-conn-section {
   display: flex;
   flex-direction: column;
   gap: 9px;
   flex: 1 1 auto;
-}
-.ai-conn-mode-switch {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px;
-}
-.ai-conn-mode-btn {
-  height: 31px;
-  border-radius: 8px;
-  border: 1px solid rgba(148, 163, 184, 0.28);
-  background: rgba(148, 163, 184, 0.08);
-  color: inherit;
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-}
-.ai-conn-mode-btn.active {
-  border-color: #2457d6;
-  background: rgba(36, 87, 214, 0.12);
-  color: #2457d6;
-}
-.ai-settings-backdrop.ai-dark .ai-conn-mode-btn.active {
-  border-color: var(--ai-theme-to, #5b8def);
-  background: color-mix(in srgb, var(--ai-theme-via, #2457d6) 20%, transparent);
-  color: var(--ai-theme-mark-dark, #8fb4ff);
-}
-.ai-conn-field {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.ai-conn-label {
-  font-size: 11.5px;
-  font-weight: 600;
-}
-.ai-conn-input {
-  width: 100%;
-  height: 31px;
-  padding: 0 10px;
-  box-sizing: border-box;
-  border-radius: 8px;
-  border: 1px solid rgba(148, 163, 184, 0.34);
-  background: rgba(248, 250, 252, 0.8);
-  color: inherit;
-  font-size: 12px;
-  outline: none;
-}
-.ai-settings-backdrop.ai-dark .ai-conn-input {
-  background: rgba(15, 23, 42, 0.72);
-  border-color: rgba(148, 163, 184, 0.25);
-}
-.ai-conn-secret-wrap {
-  position: relative;
-  display: flex;
-  align-items: center;
-}
-.ai-conn-secret-wrap .ai-conn-input {
-  padding-right: 32px;
-}
-.ai-conn-eye-btn {
-  position: absolute;
-  right: 4px;
-  width: 24px;
-  height: 24px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: inherit;
-  opacity: 0.65;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-.ai-conn-models-box {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 8px 10px;
-  border-radius: 9px;
-  background: rgba(148, 163, 184, 0.08);
-  border: 1px solid rgba(148, 163, 184, 0.18);
-}
-.ai-conn-models-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-.ai-conn-mini-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  border: 1px solid rgba(148, 163, 184, 0.3);
-  background: transparent;
-  color: inherit;
-  font-size: 11px;
-  font-weight: 500;
-  padding: 2px 8px;
-  border-radius: 6px;
-  cursor: pointer;
-}
-.ai-conn-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
-  max-height: 82px;
-  overflow-y: auto;
-}
-.ai-conn-chip {
-  border: 1px solid rgba(148, 163, 184, 0.3);
-  background: transparent;
-  color: inherit;
-  font-size: 11px;
-  padding: 3px 8px;
-  border-radius: 7px;
-  cursor: pointer;
-}
-.ai-conn-chip.active {
-  border-color: #2457d6;
-  background: #2457d6;
-  color: #ffffff;
-}
-.ai-conn-subhint {
-  margin: 0;
-  font-size: 11px;
-  line-height: 1.45;
-  color: var(--ai-color-text-tertiary, #64748b);
 }
 .ai-conn-status {
   font-size: 11.5px;
@@ -568,7 +397,7 @@ function onResetConnection() {
 }
 .ai-conn-btn-primary {
   border: 0;
-  background: linear-gradient(135deg, #2457d6, #163b8c);
+  background: linear-gradient(135deg, var(--ai-theme-via, #2457d6), var(--ai-theme-from, #163b8c));
   color: #ffffff;
 }
 </style>

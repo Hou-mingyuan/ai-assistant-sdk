@@ -45,12 +45,29 @@ public class FileUploadController {
     private final FileParserService fileParserService;
     private final LlmService llmService;
     private final UsageStats usageStats;
+    private final com.aiassistant.service.llm.UpstreamConfigResolver upstreamConfigResolver;
 
     public FileUploadController(
             FileParserService fileParserService, LlmService llmService, UsageStats usageStats) {
+        this(
+                fileParserService,
+                llmService,
+                usageStats,
+                new com.aiassistant.service.llm.UpstreamConfigResolver(null));
+    }
+
+    public FileUploadController(
+            FileParserService fileParserService,
+            LlmService llmService,
+            UsageStats usageStats,
+            com.aiassistant.service.llm.UpstreamConfigResolver upstreamConfigResolver) {
         this.fileParserService = fileParserService;
         this.llmService = llmService;
         this.usageStats = usageStats;
+        this.upstreamConfigResolver =
+                upstreamConfigResolver != null
+                        ? upstreamConfigResolver
+                        : new com.aiassistant.service.llm.UpstreamConfigResolver(null);
     }
 
     private String validateFileType(MultipartFile file) {
@@ -90,18 +107,27 @@ public class FileUploadController {
     }
 
     public ResponseEntity<ChatResponse> summarizeFile(MultipartFile file) {
-        return summarizeFile(file, null, null);
+        return summarizeFile(file, null, null, null);
+    }
+
+    public ResponseEntity<ChatResponse> summarizeFile(
+            MultipartFile file, String question, String model) {
+        return summarizeFile(file, question, model, null);
     }
 
     @PostMapping("/file/summarize")
     public ResponseEntity<ChatResponse> summarizeFile(
             @RequestParam("file") MultipartFile file,
             @RequestParam(value = "question", required = false) String question,
-            @RequestParam(value = "model", required = false) String model) {
+            @RequestParam(value = "model", required = false) String model,
+            jakarta.servlet.http.HttpServletRequest httpRequest) {
+        com.aiassistant.service.llm.UpstreamTarget upstream = null;
         try {
             String typeError = validateFileType(file);
-            if (typeError != null)
+            if (typeError != null) {
                 return ResponseEntity.badRequest().body(ChatResponse.fail(typeError));
+            }
+            upstream = upstreamConfigResolver.resolveOptional(httpRequest, model);
             String text = fileParserService.extractText(file);
             String trimmedQuestion = question != null ? question.trim() : "";
             String result;
@@ -117,23 +143,51 @@ public class FileUploadController {
                                 + trimmedQuestion
                                 + "\n\n文件内容：\n"
                                 + text;
-                result =
-                        llmService.chat(
-                                prompt,
-                                java.util.Collections.emptyList(),
-                                null,
-                                model,
-                                (String) null);
+                if (upstream != null) {
+                    result =
+                            llmService.chatWithUpstream(
+                                    prompt,
+                                    java.util.Collections.emptyList(),
+                                    null,
+                                    upstream,
+                                    null,
+                                    null,
+                                    null);
+                } else {
+                    result =
+                            llmService.chat(
+                                    prompt,
+                                    java.util.Collections.emptyList(),
+                                    null,
+                                    model,
+                                    (String) null);
+                }
                 usageStats.recordCall("file_qa");
             } else {
-                result = llmService.summarize(text, model);
+                result =
+                        upstream != null
+                                ? llmService.summarizeWithUpstream(text, upstream)
+                                : llmService.summarize(text, model);
                 usageStats.recordCall("file_summarize");
             }
             return ResponseEntity.ok(ChatResponse.ok(result));
+        } catch (com.aiassistant.service.llm.UpstreamConfigResolver.InvalidUpstreamException e) {
+            usageStats.recordError();
+            return ResponseEntity.status(e.getStatusCode())
+                    .body(ChatResponse.fail(e.getErrorCode(), e.getMessage()));
         } catch (IllegalArgumentException e) {
             usageStats.recordError();
             return ResponseEntity.status(HttpStatus.BAD_REQUEST)
                     .body(ChatResponse.fail(e.getMessage()));
+        } catch (IllegalStateException e) {
+            usageStats.recordError();
+            log.warn("File summarize upstream failed: {}", e.getMessage());
+            String errorMsg =
+                    upstream != null && e.getMessage() != null && !e.getMessage().isBlank()
+                            ? e.getMessage()
+                            : "File processing failed. Check server logs for details.";
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                    .body(ChatResponse.fail("UPSTREAM_ERROR", errorMsg));
         } catch (Exception e) {
             usageStats.recordError();
             log.warn("File summarize failed", e);
@@ -144,22 +198,47 @@ public class FileUploadController {
         }
     }
 
+    public ResponseEntity<ChatResponse> translateFile(MultipartFile file, String targetLang) {
+        return translateFile(file, targetLang, null, null);
+    }
+
     @PostMapping("/file/translate")
     public ResponseEntity<ChatResponse> translateFile(
             @RequestParam("file") MultipartFile file,
-            @RequestParam(value = "targetLang", defaultValue = "zh") String targetLang) {
+            @RequestParam(value = "targetLang", defaultValue = "zh") String targetLang,
+            @RequestParam(value = "model", required = false) String model,
+            jakarta.servlet.http.HttpServletRequest httpRequest) {
+        com.aiassistant.service.llm.UpstreamTarget upstream = null;
         try {
             String typeError = validateFileType(file);
-            if (typeError != null)
+            if (typeError != null) {
                 return ResponseEntity.badRequest().body(ChatResponse.fail(typeError));
+            }
+            upstream = upstreamConfigResolver.resolveOptional(httpRequest, model);
             String text = fileParserService.extractText(file);
-            String result = llmService.translate(text, targetLang);
+            String result =
+                    upstream != null
+                            ? llmService.translateWithUpstream(text, targetLang, upstream)
+                            : llmService.translate(text, targetLang, model);
             usageStats.recordCall("file_translate");
             return ResponseEntity.ok(ChatResponse.ok(result));
+        } catch (com.aiassistant.service.llm.UpstreamConfigResolver.InvalidUpstreamException e) {
+            usageStats.recordError();
+            return ResponseEntity.status(e.getStatusCode())
+                    .body(ChatResponse.fail(e.getErrorCode(), e.getMessage()));
         } catch (IllegalArgumentException e) {
             usageStats.recordError();
             return ResponseEntity.status(HttpStatus.BAD_REQUEST)
                     .body(ChatResponse.fail(e.getMessage()));
+        } catch (IllegalStateException e) {
+            usageStats.recordError();
+            log.warn("File translate upstream failed: {}", e.getMessage());
+            String errorMsg =
+                    upstream != null && e.getMessage() != null && !e.getMessage().isBlank()
+                            ? e.getMessage()
+                            : "File processing failed. Check server logs for details.";
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                    .body(ChatResponse.fail("UPSTREAM_ERROR", errorMsg));
         } catch (Exception e) {
             usageStats.recordError();
             log.warn("File translate failed", e);

@@ -111,6 +111,8 @@ export interface TableModeInfo {
   truncatedRows: number;
 }
 
+export type FormFillTriggerFailure = 'empty' | 'clipboard-denied' | 'no-pairs';
+
 export interface UseFormAutoFillReturn {
   /** 预览对话框是否打开 */
   dialogOpen: Ref<boolean>;
@@ -134,6 +136,8 @@ export interface UseFormAutoFillReturn {
   toastSummary: Ref<{ filled: number; failed: number } | null>;
   /** 当 unmatched 数量 ≥ 1 且全部匹配都低于 minConfidence 时为 true，便于 UI 提示 “可调 LLM” */
   llmFallbackHinted: Ref<boolean>;
+  /** 最近一次 triggerFromText 失败原因，便于 UI 给用户明确反馈 */
+  lastTriggerFailure: Ref<FormFillTriggerFailure | null>;
   /** 粘贴检测入口：返回 true 表示已发起建议（autoDetectPaste 关闭则永远 false） */
   inspectPasteText: (text: string) => boolean;
   /** 斜杠命令入口：用 text 直接尝试匹配并打开对话框；空 text 时尝试读 navigator.clipboard */
@@ -172,6 +176,7 @@ export function useFormAutoFill(deps: UseFormAutoFillDeps): UseFormAutoFillRetur
   const toastVisible = ref(false);
   const toastSummary = ref<{ filled: number; failed: number } | null>(null);
   const llmFallbackHinted = ref(false);
+  const lastTriggerFailure = ref<FormFillTriggerFailure | null>(null);
   let toastTimer: ReturnType<typeof setTimeout> | null = null;
 
   const unmatched = computed<ParsedPair[]>(() =>
@@ -253,19 +258,31 @@ export function useFormAutoFill(deps: UseFormAutoFillDeps): UseFormAutoFillRetur
   }
 
   async function triggerFromText(text: string): Promise<boolean> {
+    lastTriggerFailure.value = null;
     let source = text?.trim() ?? '';
+    let clipboardDenied = false;
     if (!source && typeof navigator !== 'undefined') {
-      try {
-        const clip = await navigator.clipboard?.readText?.();
-        if (clip) source = clip;
-      } catch {
-        // 用户未授权读剪贴板；继续以空字符串处理
+      if (typeof navigator.clipboard?.readText === 'function') {
+        try {
+          const clip = await navigator.clipboard.readText();
+          if (clip) source = clip.trim();
+        } catch {
+          clipboardDenied = true;
+        }
+      } else if (typeof window !== 'undefined' && window.isSecureContext === false) {
+        clipboardDenied = true;
       }
     }
-    if (!source) return false;
+    if (!source) {
+      lastTriggerFailure.value = clipboardDenied ? 'clipboard-denied' : 'empty';
+      return false;
+    }
     if (await tryOpenAsTable(source)) return true;
     const parsed = parseFormData(source);
-    if (parsed.length === 0) return false;
+    if (parsed.length === 0) {
+      lastTriggerFailure.value = 'no-pairs';
+      return false;
+    }
     openWithPairs(parsed);
     return true;
   }
@@ -480,6 +497,7 @@ export function useFormAutoFill(deps: UseFormAutoFillDeps): UseFormAutoFillRetur
     toastVisible,
     toastSummary,
     llmFallbackHinted,
+    lastTriggerFailure,
     inspectPasteText,
     triggerFromText,
     closeDialog,

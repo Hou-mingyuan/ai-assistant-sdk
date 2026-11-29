@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
+import { __clearApiCachesForTests } from '../utils/api';
 import AiAssistant from './AiAssistant.vue';
 
 function createFetchMock() {
@@ -48,6 +49,7 @@ describe('AiAssistant streamlined widget', () => {
 
   beforeEach(() => {
     localStorage.clear();
+    __clearApiCachesForTests();
     fetchSpy.mockClear();
     vi.stubGlobal('fetch', fetchSpy);
     vi.stubGlobal('matchMedia', () => ({
@@ -60,6 +62,8 @@ describe('AiAssistant streamlined widget', () => {
       removeEventListener: vi.fn(),
       dispatchEvent: vi.fn(),
     }));
+    Object.defineProperty(window, 'innerWidth', { value: 1280, configurable: true });
+    Object.defineProperty(window, 'innerHeight', { value: 800, configurable: true });
     if (!HTMLElement.prototype.scrollIntoView) {
       HTMLElement.prototype.scrollIntoView = vi.fn();
     }
@@ -95,7 +99,7 @@ describe('AiAssistant streamlined widget', () => {
 
     expect(wrapper.find('.ai-panel').exists()).toBe(true);
     expect(wrapper.find('.ai-header-settings').exists()).toBe(true);
-    expect(wrapper.findAll('.ai-empty-starter')).toHaveLength(3);
+    expect(wrapper.findAll('.ai-empty-starter')).toHaveLength(0);
 
     await wrapper.find('.ai-header-settings').trigger('click');
     await flushPromises();
@@ -107,28 +111,35 @@ describe('AiAssistant streamlined widget', () => {
 
     const styleCards = wrapper.findAll('.ai-dock-style-card');
     expect(styleCards).toHaveLength(6);
+    expect(wrapper.findAll('.ai-dock-quick-btn')).toHaveLength(0);
 
     await styleCards[3].trigger('click');
     await flushPromises();
     expect(wrapper.find('.ai-assistant-wrapper').classes()).toContain('dock-style-eye-strip');
 
-    await wrapper.findAll('.ai-dock-quick-btn')[1].trigger('click');
+    // Close settings & collapse panel, then drag orb to right edge to trigger docking
+    const outside = document.createElement('div');
+    document.body.appendChild(outside);
+    outside.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
     await flushPromises();
     expect(wrapper.find('.ai-panel').exists()).toBe(false);
+
+    firePointer(wrapper.find('.ai-fab').element, 'pointerdown', 600, 300);
+    firePointer(window, 'pointermove', 1270, 300);
+    firePointer(window, 'pointerup', 1270, 300);
+    await flushPromises();
     expect(wrapper.find('.ai-assistant-wrapper').classes()).toContain('edge-dock-right');
     expect(wrapper.find('.ai-assistant-wrapper').classes()).toContain('dock-style-eye-strip');
 
-    // Re-open panel and collapse cleanly on outside mousedown
-    firePointer(wrapper.find('.ai-fab').element, 'pointerdown', 20, 20);
-    firePointer(window, 'pointerup', 20, 20);
+    // Click docked orb to peek, click again to open panel, then collapse cleanly on outside mousedown
+    firePointer(wrapper.find('.ai-fab').element, 'pointerdown', 1270, 300);
+    firePointer(window, 'pointerup', 1270, 300);
     await flushPromises();
-    firePointer(wrapper.find('.ai-fab').element, 'pointerdown', 20, 20);
-    firePointer(window, 'pointerup', 20, 20);
+    firePointer(wrapper.find('.ai-fab').element, 'pointerdown', 1270, 300);
+    firePointer(window, 'pointerup', 1270, 300);
     await flushPromises();
     expect(wrapper.find('.ai-panel').exists()).toBe(true);
 
-    const outside = document.createElement('div');
-    document.body.appendChild(outside);
     outside.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
     await flushPromises();
 
@@ -245,9 +256,9 @@ describe('AiAssistant streamlined widget', () => {
       await wrapper.find('.ai-header-settings').trigger('click');
       await flushPromises();
 
-      const modeButtons = wrapper.findAll('.ai-conn-mode-btn');
-      expect(modeButtons).toHaveLength(2);
-      await modeButtons[1].trigger('click');
+      // Simplified settings view shows multi-provider config & Edge Dock tabs directly without backend-mode switch
+      expect(wrapper.findAll('.ai-settings-tab')).toHaveLength(2);
+      expect(wrapper.findAll('.ai-conn-mode-btn')).toHaveLength(0);
 
       expect(wrapper.findAll('.ai-prov-item')).toHaveLength(1);
       await wrapper.find('.ai-prov-add-btn').trigger('click');
@@ -331,6 +342,244 @@ describe('AiAssistant streamlined widget', () => {
       expect(wrapper.find('.ai-panel').text()).toContain('TXT总结完成');
     } finally {
       wrapper.unmount();
+      localStorage.clear();
+    }
+  });
+
+  it('auto-enables backend relay when backend reports clientUpstreamEnabled=true so chat and PDF upload route through backend without CORS', async () => {
+    localStorage.clear();
+    const encoder = new TextEncoder();
+    const fetchSpy = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === '/ai-assistant/models') {
+        return new Response(
+          JSON.stringify({
+            success: true,
+            models: [],
+            defaultModel: '',
+            clientUpstreamEnabled: true,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url === '/ai-assistant/models/discover') {
+        return new Response(
+          JSON.stringify({
+            success: true,
+            protocol: 'openai',
+            models: ['gpt-5.4-mini', 'gpt-5.4'],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url === '/ai-assistant/stream') {
+        const headers = new Headers(init?.headers);
+        expect(headers.get('X-AI-Upstream-Key')).toBe('sk-byok-relay');
+        expect(headers.get('X-AI-Upstream-Model')).toBe('gpt-5.4-mini');
+        const stream = new ReadableStream({
+          start(controller) {
+            controller.enqueue(encoder.encode('data: 代理转发成功\n\n'));
+            controller.close();
+          },
+        });
+        return new Response(stream, {
+          status: 200,
+          headers: { 'Content-Type': 'text/event-stream' },
+        });
+      }
+      if (url === '/ai-assistant/file/summarize') {
+        const headers = new Headers(init?.headers);
+        expect(headers.get('X-AI-Upstream-Base-Url')).toBe('https://api.openai.com/v1');
+        expect(headers.get('X-AI-Upstream-Key')).toBe('sk-byok-relay');
+        return new Response(JSON.stringify({ success: true, result: 'PDF 合同条款摘要完成' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response(JSON.stringify({}), { status: 200 });
+    });
+    vi.stubGlobal('fetch', fetchSpy);
+
+    const wrapper = mount(AiAssistant, {
+      attachTo: document.body,
+      global: {
+        provide: {
+          'ai-assistant-options': {
+            baseUrl: '/ai-assistant',
+            locale: 'zh',
+          },
+        },
+      },
+    });
+
+    try {
+      firePointer(wrapper.find('.ai-fab').element, 'pointerdown', 20, 20);
+      firePointer(window, 'pointerup', 20, 20);
+      await flushPromises();
+
+      await wrapper.find('.ai-header-settings').trigger('click');
+      await flushPromises();
+
+      // Backend returned clientUpstreamEnabled=true & models=[], so Direct mode + Relay toggle are active
+      const relayCheckbox = wrapper.find('.ai-prov-relay-toggle input[type="checkbox"]');
+      expect(relayCheckbox.exists()).toBe(true);
+      expect((relayCheckbox.element as HTMLInputElement).checked).toBe(true);
+
+      await wrapper.find('.ai-conn-secret-wrap input.ai-conn-input').setValue('sk-byok-relay');
+      await wrapper.find('.ai-conn-mini-btn').trigger('click');
+      await flushPromises();
+      expect(wrapper.find('.ai-conn-status').text()).toContain('后端代理');
+
+      const gpt54MiniChip = wrapper
+        .findAll('.ai-conn-chip')
+        .find((el) => el.text().trim() === 'gpt-5.4-mini');
+      expect(gpt54MiniChip).toBeTruthy();
+      await gpt54MiniChip!.trigger('click');
+
+      await wrapper.find('.ai-conn-btn-primary').trigger('click');
+      await flushPromises();
+      await wrapper.find('.ai-settings-close').trigger('click');
+      await flushPromises();
+
+      await wrapper.find('textarea.ai-footer-textarea').setValue('你好，经由后端转发');
+      await wrapper.find('.ai-send').trigger('click');
+      await flushPromises();
+
+      expect(fetchSpy.mock.calls.some(([u]) => String(u) === '/ai-assistant/stream')).toBe(true);
+      expect(fetchSpy.mock.calls.some(([u]) => String(u).includes('api.openai.com'))).toBe(false);
+      expect(wrapper.find('.ai-panel').text()).toContain('代理转发成功');
+
+      const pdfFile = new File(['%PDF-1.4 mock binary'], 'contract.pdf', {
+        type: 'application/pdf',
+      });
+      const fileInput = wrapper.find('input[type="file"]');
+      Object.defineProperty(fileInput.element, 'files', { value: [pdfFile], configurable: true });
+      await fileInput.trigger('change');
+      await wrapper.find('textarea.ai-footer-textarea').setValue('总结合同风险');
+      await wrapper.find('.ai-send').trigger('click');
+      await flushPromises();
+
+      expect(fetchSpy.mock.calls.some(([u]) => String(u) === '/ai-assistant/file/summarize')).toBe(
+        true,
+      );
+      expect(wrapper.find('.ai-panel').text()).toContain('PDF 合同条款摘要完成');
+    } finally {
+      wrapper.unmount();
+      localStorage.clear();
+    }
+  });
+
+  it('allows switching color theme inside AssistantSettings appearance tab and updates wrapper CSS vars', async () => {
+    localStorage.clear();
+    const wrapper = mount(AiAssistant, {
+      attachTo: document.body,
+      global: {
+        provide: {
+          'ai-assistant-options': {
+            baseUrl: '/ai-assistant',
+            locale: 'zh',
+          },
+        },
+      },
+    });
+
+    try {
+      firePointer(wrapper.find('.ai-fab').element, 'pointerdown', 20, 20);
+      firePointer(window, 'pointerup', 20, 20);
+      await flushPromises();
+
+      await wrapper.find('.ai-header-settings').trigger('click');
+      await flushPromises();
+
+      const tabs = wrapper.findAll('.ai-settings-tab');
+      expect(tabs).toHaveLength(2);
+      expect(tabs[1].text()).toBe('外观与贴边');
+      await tabs[1].trigger('click');
+      await flushPromises();
+
+      expect(wrapper.find('.ai-theme-card').exists()).toBe(true);
+      const emberSwatch = wrapper.find('.ai-theme-swatch[title="Ember"]');
+      expect(emberSwatch.exists()).toBe(true);
+      await emberSwatch.trigger('click');
+      await flushPromises();
+
+      expect(localStorage.getItem('ai-assistant.theme.palette.v1')).toBe('sunset');
+      const wrapperStyle = wrapper.find('.ai-assistant-wrapper').attributes('style') || '';
+      expect(wrapperStyle).toContain('--ai-theme-via: #c2410c');
+
+      await wrapper.find('textarea.ai-footer-textarea').setValue('测试主题联动');
+      await flushPromises();
+      const sendStyle = wrapper.find('.ai-send').attributes('style') || '';
+      expect(sendStyle.toLowerCase()).toContain('rgb(194, 65, 12)');
+    } finally {
+      wrapper.unmount();
+      localStorage.clear();
+    }
+  });
+
+  it('gives clear toast feedback when form fill has no pairs and supports /fill inline or via slash command', async () => {
+    localStorage.clear();
+    const form = document.createElement('form');
+    form.setAttribute('data-ai-fillable', '');
+    form.innerHTML = '<input name="customer_name" /><input name="phone" />';
+    document.body.appendChild(form);
+
+    const prevClipboardDesc = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    const readTextSpy = vi.fn().mockResolvedValue('客户姓名: 王五\n电话: 13900001111');
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { readText: readTextSpy },
+      configurable: true,
+    });
+
+    const wrapper = mount(AiAssistant, {
+      attachTo: document.body,
+      global: {
+        provide: {
+          'ai-assistant-options': {
+            baseUrl: '/ai-assistant',
+            locale: 'zh',
+            formAutoFill: true,
+          },
+        },
+      },
+    });
+
+    try {
+      firePointer(wrapper.find('.ai-fab').element, 'pointerdown', 20, 20);
+      firePointer(window, 'pointerup', 20, 20);
+      await flushPromises();
+
+      // 1) Non-KV input clicked with form-fill trigger shows status toast instead of failing silently
+      await wrapper.find('textarea.ai-footer-textarea').setValue('普通聊天文字');
+      await wrapper.find('.ai-form-fill-trigger').trigger('click');
+      await flushPromises();
+      expect(wrapper.find('.ai-status-toast').text()).toContain('未识别到');
+
+      // 2) Typing `/fill customer_name: 李四` + Send opens FormAutoFillDialog directly
+      await wrapper.find('textarea.ai-footer-textarea').setValue('/fill customer_name: 李四');
+      await wrapper.find('.ai-send').trigger('click');
+      await flushPromises();
+      expect(document.querySelector('.ai-form-fill-dialog')).toBeTruthy();
+      expect(document.body.textContent).toContain('李四');
+      (document.querySelector('.ai-form-fill-btn-secondary') as HTMLButtonElement | null)?.click();
+      await flushPromises();
+
+      // 3) Selecting `/fill` from slash menu clears `/fill` and reads clipboard
+      await wrapper.find('textarea.ai-footer-textarea').setValue('/fill');
+      await flushPromises();
+      const fillItem = wrapper.findAll('.ai-slash-item').find((el) => el.text().includes('/fill'));
+      expect(fillItem).toBeTruthy();
+      await fillItem!.trigger('click');
+      await flushPromises();
+      expect(readTextSpy).toHaveBeenCalled();
+      expect(document.querySelector('.ai-form-fill-dialog')).toBeTruthy();
+      expect(document.body.textContent).toContain('王五');
+    } finally {
+      wrapper.unmount();
+      form.remove();
+      if (prevClipboardDesc) {
+        Object.defineProperty(navigator, 'clipboard', prevClipboardDesc);
+      }
       localStorage.clear();
     }
   });

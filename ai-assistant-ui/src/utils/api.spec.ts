@@ -16,6 +16,7 @@ Object.defineProperty(URL, 'revokeObjectURL', {
 import {
   postChat,
   fetchModels,
+  discoverUpstreamModels,
   fetchUrlPreview,
   streamChat,
   uploadFile,
@@ -658,6 +659,78 @@ describe('streamChat', () => {
         // consume stream
       }
     }).rejects.toThrow('Stream not available');
+  });
+
+  it('attaches X-AI-Upstream-* headers for streamChat, uploadFile, and discoverUpstreamModels when relaying', async () => {
+    const upstream = {
+      protocol: 'anthropic' as const,
+      baseUrl: 'https://api.anthropic.com',
+      apiKey: 'sk-ant-relay',
+      model: 'claude-sonnet-4-20250514',
+    };
+
+    mockFetch.mockResolvedValueOnce(streamResponse(['data: ok\n\n']));
+    const chunks: string[] = [];
+    for await (const c of streamChat(
+      '/ai-assistant',
+      { action: 'chat', text: 'hi' },
+      'app-token',
+      undefined,
+      undefined,
+      undefined,
+      upstream,
+    )) {
+      chunks.push(c);
+    }
+    expect(chunks.join('')).toBe('ok');
+    expect(mockFetch.mock.calls[0][0]).toBe('/ai-assistant/stream');
+    expect(mockFetch.mock.calls[0][1].headers).toMatchObject({
+      'X-AI-Token': 'app-token',
+      'X-AI-Upstream-Protocol': 'anthropic',
+      'X-AI-Upstream-Base-Url': 'https://api.anthropic.com',
+      'X-AI-Upstream-Key': 'sk-ant-relay',
+      'X-AI-Upstream-Model': 'claude-sonnet-4-20250514',
+    });
+
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      json: () => Promise.resolve({ success: true, result: 'pdf answer' }),
+    });
+    const pdf = new File(['%PDF-1.4'], 'contract.pdf', { type: 'application/pdf' });
+    const uploadRes = await uploadFile(
+      '/ai-assistant',
+      pdf,
+      'summarize',
+      'zh',
+      'app-token',
+      undefined,
+      'Summarize payment terms',
+      undefined,
+      upstream,
+    );
+    expect(uploadRes.success).toBe(true);
+    expect(mockFetch.mock.calls[1][0]).toBe('/ai-assistant/file/summarize');
+    expect(mockFetch.mock.calls[1][1].headers).toMatchObject({
+      'X-AI-Token': 'app-token',
+      'X-AI-Upstream-Protocol': 'anthropic',
+      'X-AI-Upstream-Base-Url': 'https://api.anthropic.com',
+      'X-AI-Upstream-Key': 'sk-ant-relay',
+      'X-AI-Upstream-Model': 'claude-sonnet-4-20250514',
+    });
+
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      json: () =>
+        Promise.resolve({
+          success: true,
+          protocol: 'anthropic',
+          models: ['claude-sonnet-4-20250514'],
+        }),
+    });
+    const disc = await discoverUpstreamModels('/ai-assistant', upstream, 'app-token');
+    expect(disc.success).toBe(true);
+    expect(disc.models).toEqual(['claude-sonnet-4-20250514']);
+    expect(mockFetch.mock.calls[2][0]).toBe('/ai-assistant/models/discover');
   });
 });
 

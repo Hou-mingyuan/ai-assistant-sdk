@@ -1,5 +1,10 @@
 import { ref } from 'vue';
-import { streamChat, type ChatPayload, type ChatRuntimeMeta } from '../utils/api';
+import {
+  streamChat,
+  type ChatPayload,
+  type ChatRuntimeMeta,
+  type UpstreamRequestConfig,
+} from '../utils/api';
 import { wsStreamChat } from '../utils/wsChat';
 
 type Protocol = 'sse' | 'ws';
@@ -55,11 +60,13 @@ export function useStreamWithFallback(explicitWsUrlOrOpts?: string | StreamWithF
     signal?: AbortSignal,
     onMeta?: (meta: ChatRuntimeMeta) => void,
     tenantId?: string,
+    upstream?: UpstreamRequestConfig,
   ): AsyncGenerator<string> {
-    if (!wsFallbackEnabled) {
-      const stream = tenantId
-        ? streamChat(baseUrl, payload, token, signal, onMeta, tenantId)
-        : streamChat(baseUrl, payload, token, signal, onMeta);
+    if (!wsFallbackEnabled || upstream) {
+      const stream =
+        tenantId || upstream
+          ? streamChat(baseUrl, payload, token, signal, onMeta, tenantId, upstream)
+          : streamChat(baseUrl, payload, token, signal, onMeta);
       yield* stream;
       return;
     }

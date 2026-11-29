@@ -66,14 +66,39 @@ export interface HealthResult {
     string | { status?: string; provider?: string; resultCount?: number; durationMs?: number };
 }
 
+export interface UpstreamRequestConfig {
+  protocol: 'openai' | 'anthropic' | 'gemini';
+  baseUrl: string;
+  apiKey?: string;
+  model?: string;
+}
+
 export type FileUploadResponse = JsonResponse<'/file/summarize', 'post'>;
 
-function buildHeaders(token?: string, tenantId?: string): Record<string, string> {
+function applyUpstreamHeaders(
+  headers: Record<string, string>,
+  upstream?: UpstreamRequestConfig,
+): void {
+  if (!upstream || !upstream.baseUrl?.trim()) return;
+  headers['X-AI-Upstream-Protocol'] = upstream.protocol;
+  headers['X-AI-Upstream-Base-Url'] = upstream.baseUrl.trim();
+  const key = upstream.apiKey?.trim();
+  if (key) headers['X-AI-Upstream-Key'] = key;
+  const model = upstream.model?.trim();
+  if (model) headers['X-AI-Upstream-Model'] = model;
+}
+
+function buildHeaders(
+  token?: string,
+  tenantId?: string,
+  upstream?: UpstreamRequestConfig,
+): Record<string, string> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   const normalizedToken = normalizeToken(token);
   if (normalizedToken) headers['X-AI-Token'] = normalizedToken;
   const normalizedTenantId = normalizeTenantId(tenantId);
   if (normalizedTenantId) headers['X-Tenant-Id'] = normalizedTenantId;
+  applyUpstreamHeaders(headers, upstream);
   return headers;
 }
 
@@ -341,6 +366,7 @@ export async function uploadFile(
   tenantId?: string,
   question?: string,
   model?: string,
+  upstream?: UpstreamRequestConfig,
 ): Promise<FileUploadResponse> {
   const formData = new FormData();
   formData.append('file', file);
@@ -351,8 +377,9 @@ export async function uploadFile(
   if (trimmedQuestion && action !== 'translate') {
     formData.append('question', trimmedQuestion);
   }
-  if (model?.trim() && action !== 'translate') {
-    formData.append('model', model.trim());
+  const resolvedModel = model?.trim() || upstream?.model?.trim();
+  if (resolvedModel) {
+    formData.append('model', resolvedModel);
   }
 
   const headers: Record<string, string> = {};
@@ -360,6 +387,7 @@ export async function uploadFile(
   if (normalizedToken) headers['X-AI-Token'] = normalizedToken;
   const normalizedTenantId = normalizeTenantId(tenantId);
   if (normalizedTenantId) headers['X-Tenant-Id'] = normalizedTenantId;
+  applyUpstreamHeaders(headers, upstream);
 
   const endpoint = action === 'translate' ? '/file/translate' : '/file/summarize';
   const res = await fetch(apiUrl(baseUrl, endpoint), {
@@ -369,9 +397,60 @@ export async function uploadFile(
     signal: AbortSignal.timeout(FILE_UPLOAD_TIMEOUT_MS),
   });
   if (!res.ok) {
-    return { success: false, error: `HTTP ${res.status}: ${res.statusText}` };
+    const body = await readJsonError(res);
+    return {
+      success: false,
+      error:
+        (typeof body?.error === 'string' && body.error) || `HTTP ${res.status}: ${res.statusText}`,
+      errorCode: typeof body?.errorCode === 'string' ? body.errorCode : undefined,
+    };
   }
   return res.json();
+}
+
+export interface DiscoverModelsResult {
+  success: boolean;
+  protocol?: string;
+  models: string[];
+  error?: string;
+  errorCode?: string;
+}
+
+/** 通过 Spring Boot 后端代查前端配置供应商的可用模型列表（无浏览器 CORS 限制）。 */
+export async function discoverUpstreamModels(
+  baseUrl: string,
+  upstream: UpstreamRequestConfig,
+  token?: string,
+  tenantId?: string,
+): Promise<DiscoverModelsResult> {
+  const res = await fetch(apiUrl(baseUrl, '/models/discover'), {
+    method: 'POST',
+    headers: buildHeaders(token, tenantId, upstream),
+    body: JSON.stringify({
+      protocol: upstream.protocol,
+      baseUrl: upstream.baseUrl,
+    }),
+    signal: AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
+  });
+  const body = await readJsonError(res);
+  if (!res.ok) {
+    return {
+      success: false,
+      models: [],
+      error:
+        (typeof body?.error === 'string' && body.error) || `HTTP ${res.status}: ${res.statusText}`,
+      errorCode: typeof body?.errorCode === 'string' ? body.errorCode : undefined,
+    };
+  }
+  const models = Array.isArray(body?.models)
+    ? body.models.filter((m): m is string => typeof m === 'string' && m.trim().length > 0)
+    : [];
+  return {
+    success: body?.success !== false,
+    protocol: typeof body?.protocol === 'string' ? body.protocol : upstream.protocol,
+    models,
+    error: typeof body?.error === 'string' ? body.error : undefined,
+  };
 }
 
 /**
@@ -385,19 +464,36 @@ export async function* streamChat(
   signal?: AbortSignal,
   onMeta?: (meta: ChatRuntimeMeta) => void,
   tenantId?: string,
+  upstream?: UpstreamRequestConfig,
 ): AsyncGenerator<string> {
   const res = await fetch(apiUrl(baseUrl, '/stream'), {
     method: 'POST',
-    headers: buildHeaders(token, tenantId),
+    headers: buildHeaders(token, tenantId, upstream),
     body: JSON.stringify(payload),
     signal,
   });
   if (!res.ok) {
-    const body = await readJsonError(res);
+    let errorMsg = `HTTP ${res.status}: ${res.statusText}`;
+    let errorCode: string | undefined;
+    const contentType = res.headers?.get?.('Content-Type') || '';
+    if (contentType.includes('text/event-stream') && typeof res.text === 'function') {
+      const rawText = (await res.text()).replace(/^data:\s*/gm, '').trim();
+      if (rawText) {
+        errorMsg = rawText;
+      }
+    } else {
+      const body = await readJsonError(res);
+      if (typeof body?.error === 'string' && body.error) {
+        errorMsg = body.error;
+      }
+      if (typeof body?.errorCode === 'string') {
+        errorCode = body.errorCode;
+      }
+    }
     throw new AiAssistantApiError(
-      (typeof body?.error === 'string' && body.error) || `HTTP ${res.status}: ${res.statusText}`,
+      errorMsg,
       res.status,
-      typeof body?.errorCode === 'string' ? body.errorCode : undefined,
+      errorCode,
       res.headers?.get?.('X-Request-Id') || undefined,
     );
   }

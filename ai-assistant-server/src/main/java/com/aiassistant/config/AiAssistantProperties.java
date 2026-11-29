@@ -26,6 +26,8 @@ public class AiAssistantProperties {
     private String minimaxVlmBaseUrl;
     private String model;
     private String contextPath = "/ai-assistant";
+    private boolean clientUpstreamEnabled = false;
+    private boolean clientUpstreamAllowPrivate = false;
 
     /**
      * Optional API version prefix appended after contextPath, e.g. "v1" -> /ai-assistant/v1/chat
@@ -349,6 +351,22 @@ public class AiAssistantProperties {
     /** Credentials consumed by the internal LLM pipeline; demo mode needs no external secret. */
     public List<String> resolveLlmCredentials() {
         return isDemoProvider() ? List.of("demo-local-no-secret") : resolveApiKeys();
+    }
+
+    public boolean isClientUpstreamEnabled() {
+        return clientUpstreamEnabled;
+    }
+
+    public void setClientUpstreamEnabled(boolean clientUpstreamEnabled) {
+        this.clientUpstreamEnabled = clientUpstreamEnabled;
+    }
+
+    public boolean isClientUpstreamAllowPrivate() {
+        return clientUpstreamAllowPrivate;
+    }
+
+    public void setClientUpstreamAllowPrivate(boolean clientUpstreamAllowPrivate) {
+        this.clientUpstreamAllowPrivate = clientUpstreamAllowPrivate;
     }
 
     public boolean isDemoProvider() {

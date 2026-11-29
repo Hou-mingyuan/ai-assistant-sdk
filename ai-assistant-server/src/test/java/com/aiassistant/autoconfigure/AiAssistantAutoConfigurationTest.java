@@ -383,6 +383,27 @@ class AiAssistantAutoConfigurationTest {
                 .run(context -> assertThat(context).doesNotHaveBean(OpenAPI.class));
     }
 
+    @Test
+    void clientUpstreamEnabledActivatesStarterWithoutServerApiKeyOrModel() {
+        contextRunner
+                .withPropertyValues("ai-assistant.client-upstream-enabled=true")
+                .run(
+                        context -> {
+                            assertThat(context).hasSingleBean(AiAssistantController.class);
+                            assertThat(context).hasSingleBean(FileUploadController.class);
+                            assertThat(context).hasSingleBean(SseStreamController.class);
+                            assertThat(context).hasSingleBean(LlmService.class);
+                            assertThat(context)
+                                    .hasSingleBean(
+                                            com.aiassistant.service.llm.UpstreamConfigResolver
+                                                    .class);
+                            assertThat(context)
+                                    .hasSingleBean(
+                                            com.aiassistant.service.llm.DirectUpstreamRelayClient
+                                                    .class);
+                        });
+    }
+
     /**
      * Bare host-supplied {@link ChatCompletionClient} replacement; the actual contract is
      * irrelevant for the wiring assertion and the methods stay unimplemented on purpose so we

@@ -39,18 +39,40 @@ public class SseStreamController {
     private final LlmService llmService;
     private final UsageStats usageStats;
     private final AiAssistantProperties properties;
+    private final com.aiassistant.service.llm.UpstreamConfigResolver upstreamConfigResolver;
     private final AtomicLong eventCounter = new AtomicLong();
 
     public SseStreamController(
             LlmService llmService, UsageStats usageStats, AiAssistantProperties properties) {
+        this(
+                llmService,
+                usageStats,
+                properties,
+                new com.aiassistant.service.llm.UpstreamConfigResolver(properties));
+    }
+
+    public SseStreamController(
+            LlmService llmService,
+            UsageStats usageStats,
+            AiAssistantProperties properties,
+            com.aiassistant.service.llm.UpstreamConfigResolver upstreamConfigResolver) {
         this.llmService = llmService;
         this.usageStats = usageStats;
         this.properties = properties;
+        this.upstreamConfigResolver =
+                upstreamConfigResolver != null
+                        ? upstreamConfigResolver
+                        : new com.aiassistant.service.llm.UpstreamConfigResolver(properties);
+    }
+
+    public ResponseEntity<Flux<ServerSentEvent<String>>> sse(ChatRequest request) {
+        return sse(request, null);
     }
 
     @PostMapping(value = "/sse", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public ResponseEntity<Flux<ServerSentEvent<String>>> sse(
-            @Valid @RequestBody ChatRequest request) {
+            @Valid @RequestBody ChatRequest request,
+            jakarta.servlet.http.HttpServletRequest httpRequest) {
         String tooLarge =
                 ChatInputLimits.validateTotalChars(request, properties.getChatMaxTotalChars());
         if (tooLarge != null) {
@@ -66,27 +88,64 @@ public class SseStreamController {
         String action = request.getAction() == null ? "chat" : request.getAction();
         Flux<String> rawFlux;
         try {
-            rawFlux =
-                    switch (action) {
-                        case "translate" ->
-                                llmService.translateStream(
-                                        request.getText(),
-                                        request.getTargetLang() != null
-                                                ? request.getTargetLang()
-                                                : "zh",
-                                        request.getModel());
-                        case "summarize" ->
-                                llmService.summarizeStream(request.getText(), request.getModel());
-                        default ->
-                                llmService.chatStream(
-                                        request.getText(),
-                                        request.getHistory(),
-                                        request.getSystemPrompt(),
-                                        request.getModel(),
-                                        request.resolveImageDataList(),
-                                        request.getSessionId(),
-                                        request.getPageContext());
-                    };
+            com.aiassistant.service.llm.UpstreamTarget upstream =
+                    upstreamConfigResolver.resolveOptional(httpRequest, request.getModel());
+            if (upstream != null) {
+                rawFlux =
+                        switch (action) {
+                            case "translate" ->
+                                    llmService.translateStreamWithUpstream(
+                                            request.getText(),
+                                            request.getTargetLang() != null
+                                                    ? request.getTargetLang()
+                                                    : "zh",
+                                            upstream);
+                            case "summarize" ->
+                                    llmService.summarizeStreamWithUpstream(
+                                            request.getText(), upstream);
+                            default ->
+                                    llmService.chatStreamWithUpstream(
+                                            request.getText(),
+                                            request.getHistory(),
+                                            request.getSystemPrompt(),
+                                            upstream,
+                                            request.resolveImageDataList(),
+                                            request.getSessionId(),
+                                            request.getPageContext());
+                        };
+            } else {
+                rawFlux =
+                        switch (action) {
+                            case "translate" ->
+                                    llmService.translateStream(
+                                            request.getText(),
+                                            request.getTargetLang() != null
+                                                    ? request.getTargetLang()
+                                                    : "zh",
+                                            request.getModel());
+                            case "summarize" ->
+                                    llmService.summarizeStream(
+                                            request.getText(), request.getModel());
+                            default ->
+                                    llmService.chatStream(
+                                            request.getText(),
+                                            request.getHistory(),
+                                            request.getSystemPrompt(),
+                                            request.getModel(),
+                                            request.resolveImageDataList(),
+                                            request.getSessionId(),
+                                            request.getPageContext());
+                        };
+            }
+        } catch (com.aiassistant.service.llm.UpstreamConfigResolver.InvalidUpstreamException e) {
+            usageStats.recordError();
+            return ResponseEntity.status(e.getStatusCode())
+                    .body(
+                            Flux.just(
+                                    ServerSentEvent.<String>builder()
+                                            .event("error")
+                                            .data(e.getMessage())
+                                            .build()));
         } catch (IllegalArgumentException e) {
             usageStats.recordError();
             return ResponseEntity.status(HttpStatus.BAD_REQUEST)
