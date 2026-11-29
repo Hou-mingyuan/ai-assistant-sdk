@@ -49,13 +49,15 @@ public class AiAssistantWebAutoConfiguration {
             UsageStats usageStats,
             UrlFetchService urlFetchService,
             AiAssistantProperties assistantProperties,
-            ModelCapabilityRegistry modelCapabilityRegistry) {
+            ModelCapabilityRegistry modelCapabilityRegistry,
+            com.aiassistant.service.llm.UpstreamConfigResolver upstreamConfigResolver) {
         return new AiAssistantController(
                 llmService,
                 usageStats,
                 urlFetchService,
                 assistantProperties,
-                modelCapabilityRegistry);
+                modelCapabilityRegistry,
+                upstreamConfigResolver);
     }
 
     @Bean
@@ -89,16 +91,33 @@ public class AiAssistantWebAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean
+    public com.aiassistant.service.llm.UpstreamConfigResolver upstreamConfigResolver(
+            AiAssistantProperties properties,
+            org.springframework.beans.factory.ObjectProvider<com.aiassistant.security.SsrfPolicy>
+                    ssrfPolicyProvider) {
+        return new com.aiassistant.service.llm.UpstreamConfigResolver(
+                properties, ssrfPolicyProvider.getIfAvailable());
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
     public SseStreamController sseStreamController(
-            LlmService llmService, UsageStats usageStats, AiAssistantProperties properties) {
-        return new SseStreamController(llmService, usageStats, properties);
+            LlmService llmService,
+            UsageStats usageStats,
+            AiAssistantProperties properties,
+            com.aiassistant.service.llm.UpstreamConfigResolver upstreamConfigResolver) {
+        return new SseStreamController(llmService, usageStats, properties, upstreamConfigResolver);
     }
 
     @Bean
     @ConditionalOnMissingBean
     public FileUploadController fileUploadController(
-            FileParserService fileParserService, LlmService llmService, UsageStats usageStats) {
-        return new FileUploadController(fileParserService, llmService, usageStats);
+            FileParserService fileParserService,
+            LlmService llmService,
+            UsageStats usageStats,
+            com.aiassistant.service.llm.UpstreamConfigResolver upstreamConfigResolver) {
+        return new FileUploadController(
+                fileParserService, llmService, usageStats, upstreamConfigResolver);
     }
 
     @Bean

@@ -366,7 +366,7 @@
 .ai-assistant-wrapper .ai-attach-file:hover:not(:disabled),
 .ai-assistant-wrapper .ai-form-fill-trigger:hover:not(:disabled) {
   color: var(--primary, #2457d6);
-  background: rgba(36, 87, 214, 0.08);
+  background: color-mix(in srgb, var(--ai-theme-via, #2457d6) 10%, transparent);
   transform: scale(1.06);
 }
 .ai-assistant-wrapper .ai-attach-file:disabled,

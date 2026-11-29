@@ -149,4 +149,17 @@ class ApiKeyRotatorTest {
         for (Thread t : threads) t.join();
         assertEquals(Set.of("k1", "k2", "k3"), seen);
     }
+
+    @Test
+    void lazyRotatorAllowsEmptyInitialKeysAndThrowsOnlyOnNextKey() {
+        AtomicReference<List<String>> keys = new AtomicReference<>(List.of());
+        var rotator = ApiKeyRotator.lazy(keys::get);
+
+        assertEquals(0, rotator.keyCount());
+        assertThrows(IllegalStateException.class, rotator::nextKey);
+
+        keys.set(List.of("late-key"));
+        assertEquals(1, rotator.keyCount());
+        assertEquals("late-key", rotator.nextKey());
+    }
 }

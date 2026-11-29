@@ -64,7 +64,8 @@ public class AiAssistantLlmAutoConfiguration {
                 ModelRouter modelRouter,
                 ObjectProvider<ConversationMemoryProvider> memoryProviderProvider,
                 ObjectProvider<List<ChatInterceptor>> interceptorsProvider,
-                ObjectProvider<com.aiassistant.audit.AuditEventStore> auditEventStoreProvider) {
+                ObjectProvider<com.aiassistant.audit.AuditEventStore> auditEventStoreProvider,
+                com.aiassistant.service.llm.DirectUpstreamRelayClient upstreamRelayClient) {
             return LlmService.builder()
                     .properties(properties)
                     .urlFetchService(urlFetchService)
@@ -77,6 +78,7 @@ public class AiAssistantLlmAutoConfiguration {
                     .memoryProvider(memoryProviderProvider.getIfAvailable())
                     .interceptors(interceptorsProvider.getIfAvailable())
                     .auditEventStore(auditEventStoreProvider.getIfAvailable())
+                    .upstreamRelayClient(upstreamRelayClient)
                     .build();
         }
     }
@@ -94,7 +96,8 @@ public class AiAssistantLlmAutoConfiguration {
             ModelRouter modelRouter,
             ObjectProvider<ConversationMemoryProvider> memoryProviderProvider,
             ObjectProvider<List<ChatInterceptor>> interceptorsProvider,
-            ObjectProvider<com.aiassistant.audit.AuditEventStore> auditEventStoreProvider) {
+            ObjectProvider<com.aiassistant.audit.AuditEventStore> auditEventStoreProvider,
+            com.aiassistant.service.llm.DirectUpstreamRelayClient upstreamRelayClient) {
         return LlmService.builder()
                 .properties(properties)
                 .urlFetchService(urlFetchService)
@@ -107,7 +110,30 @@ public class AiAssistantLlmAutoConfiguration {
                 .memoryProvider(memoryProviderProvider.getIfAvailable())
                 .interceptors(interceptorsProvider.getIfAvailable())
                 .auditEventStore(auditEventStoreProvider.getIfAvailable())
+                .upstreamRelayClient(upstreamRelayClient)
                 .build();
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public com.aiassistant.service.llm.DirectUpstreamRelayClient directUpstreamRelayClient(
+            org.springframework.beans.factory.ObjectProvider<
+                            org.springframework.web.reactive.function.client.WebClient.Builder>
+                    webClientBuilderProvider,
+            AiAssistantProperties properties,
+            org.springframework.beans.factory.ObjectProvider<com.aiassistant.security.SsrfPolicy>
+                    ssrfPolicyProvider,
+            org.springframework.beans.factory.ObjectProvider<
+                            com.fasterxml.jackson.databind.ObjectMapper>
+                    objectMapperProvider) {
+        org.springframework.web.reactive.function.client.WebClient.Builder builder =
+                webClientBuilderProvider.getIfAvailable(
+                        org.springframework.web.reactive.function.client.WebClient::builder);
+        return new com.aiassistant.service.llm.DirectUpstreamRelayClient(
+                builder.build(),
+                properties,
+                ssrfPolicyProvider.getIfAvailable(),
+                objectMapperProvider.getIfAvailable());
     }
 
     @Bean

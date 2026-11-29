@@ -148,6 +148,19 @@
         </div>
       </label>
 
+      <DirectRelayToggle
+        :checked="isProxyChecked"
+        :effective-relay-url="effectiveRelayUrl"
+        :host-base-url="hostBaseUrl"
+        :backend-base-url="backendBaseUrl"
+        :backend-token="backendToken"
+        :is-dark="isDark"
+        :is-zh="isZh"
+        @toggle="onToggleProxy"
+        @update:backend-base-url="emit('update:backendBaseUrl', $event)"
+        @update:backend-token="emit('update:backendToken', $event)"
+      />
+
       <!-- Models Section (Auto Fetch + Manual Add + Active Select) -->
       <div class="ai-prov-models-box">
         <div class="ai-prov-models-head">
@@ -243,21 +256,26 @@ import {
   type DirectProviderConfig,
   type ProviderProtocol,
 } from '../composables/useConnectionConfig';
+import {
+  PROTOCOL_OPTIONS,
+  protocolBaseUrlHint,
+  protocolBaseUrlPlaceholder,
+  protocolModelPlaceholder,
+  protocolShortLabel,
+} from '../composables/directProviderUi';
+import DirectRelayToggle from './DirectRelayToggle.vue';
+import { discoverUpstreamModels } from '../utils/api';
 import { fetchProviderModels } from '../utils/directOpenAi';
-
-const PROTOCOL_OPTIONS: ReadonlyArray<{
-  id: ProviderProtocol;
-  labelZh: string;
-  labelEn: string;
-}> = [
-  { id: 'openai', labelZh: 'OpenAI 兼容', labelEn: 'OpenAI' },
-  { id: 'anthropic', labelZh: 'Anthropic', labelEn: 'Anthropic' },
-  { id: 'gemini', labelZh: 'Gemini', labelEn: 'Gemini' },
-];
 
 const props = defineProps<{
   providers: DirectProviderConfig[];
   activeProviderId: string;
+  proxyViaBackend?: boolean;
+  backendSupportsClientUpstream?: boolean;
+  backendBaseUrl?: string;
+  hostBaseUrl?: string;
+  backendToken?: string;
+  hostAccessToken?: string;
   isDark: boolean;
   isZh: boolean;
 }>();
@@ -265,8 +283,27 @@ const props = defineProps<{
 const emit = defineEmits<{
   'update:providers': [value: DirectProviderConfig[]];
   'update:activeProviderId': [value: string];
+  'update:proxyViaBackend': [value: boolean];
+  'update:backendBaseUrl': [value: string];
+  'update:backendToken': [value: string];
   status: [value: { ok: boolean; text: string }];
 }>();
+
+const effectiveRelayUrl = computed(
+  () => (props.backendBaseUrl || '').trim() || (props.hostBaseUrl || '').trim(),
+);
+const effectiveRelayToken = computed(
+  () => (props.backendToken || '').trim() || (props.hostAccessToken || '').trim(),
+);
+
+const isProxyChecked = computed(() => {
+  if (typeof props.proxyViaBackend === 'boolean') return props.proxyViaBackend;
+  return props.backendSupportsClientUpstream === true && !!effectiveRelayUrl.value;
+});
+
+function onToggleProxy(checked: boolean) {
+  emit('update:proxyViaBackend', checked);
+}
 
 const showAddPicker = ref(false);
 const showKey = ref(false);
@@ -277,37 +314,15 @@ const current = computed(
   () => props.providers.find((p) => p.id === props.activeProviderId) ?? props.providers[0],
 );
 
-const baseUrlPlaceholder = computed(() => {
-  const proto = current.value?.protocol ?? 'openai';
-  if (proto === 'anthropic') return 'https://api.anthropic.com';
-  if (proto === 'gemini') return 'https://generativelanguage.googleapis.com';
-  return 'https://api.openai.com/v1';
-});
-
-const modelPlaceholder = computed(() => {
-  const proto = current.value?.protocol ?? 'openai';
-  if (proto === 'anthropic') return 'claude-sonnet-4-20250514';
-  if (proto === 'gemini') return 'gemini-2.5-flash';
-  return '手动输入模型 ID 后按回车添加，如 deepseek-chat';
-});
-
-const baseUrlHint = computed(() => {
-  const proto = current.value?.protocol ?? 'openai';
-  if (!props.isZh) {
-    if (proto === 'anthropic') return 'Root or /v1 base URL';
-    if (proto === 'gemini') return 'Root or /v1beta base URL';
-    return 'Up to /v1 only (no /chat/completions)';
-  }
-  if (proto === 'anthropic') return '写到根路径或 /v1 即可';
-  if (proto === 'gemini') return '写到根路径或 /v1beta 即可';
-  return '写到 /v1 即可，无需 /chat/completions';
-});
-
-function protocolShortLabel(proto: ProviderProtocol): string {
-  if (proto === 'anthropic') return 'ANT';
-  if (proto === 'gemini') return 'GEM';
-  return 'OAI';
-}
+const baseUrlPlaceholder = computed(() =>
+  protocolBaseUrlPlaceholder(current.value?.protocol ?? 'openai'),
+);
+const modelPlaceholder = computed(() =>
+  protocolModelPlaceholder(current.value?.protocol ?? 'openai'),
+);
+const baseUrlHint = computed(() =>
+  protocolBaseUrlHint(current.value?.protocol ?? 'openai', props.isZh),
+);
 
 function selectProvider(id: string) {
   emit('update:activeProviderId', id);
@@ -384,11 +399,22 @@ async function fetchModelsForCurrent() {
   fetchingModels.value = true;
   emit('status', { ok: true, text: '' });
   try {
-    const res = await fetchProviderModels(
-      current.value.protocol,
-      current.value.baseUrl,
-      current.value.apiKey,
-    );
+    const relayUrl = isProxyChecked.value ? effectiveRelayUrl.value : '';
+    const res = relayUrl
+      ? await discoverUpstreamModels(
+          relayUrl,
+          {
+            protocol: current.value.protocol,
+            baseUrl: current.value.baseUrl,
+            apiKey: current.value.apiKey,
+          },
+          effectiveRelayToken.value || undefined,
+        )
+      : await fetchProviderModels(
+          current.value.protocol,
+          current.value.baseUrl,
+          current.value.apiKey,
+        );
     if (res.success) {
       const merged = Array.from(new Set([...res.models, ...current.value.models].filter(Boolean)));
       const nextActive =
@@ -399,8 +425,8 @@ async function fetchModelsForCurrent() {
       emit('status', {
         ok: true,
         text: props.isZh
-          ? `连接成功，获取到 ${res.models.length} 个模型`
-          : `Connected (${res.models.length} models)`,
+          ? `连接成功，获取到 ${res.models.length} 个模型${relayUrl ? '（后端代理）' : ''}`
+          : `Connected (${res.models.length} models${relayUrl ? ' via backend relay' : ''})`,
       });
     } else {
       emit('status', {
@@ -451,9 +477,9 @@ async function fetchModelsForCurrent() {
   height: 24px;
   padding: 0 8px;
   border-radius: 6px;
-  border: 1px dashed rgba(36, 87, 214, 0.55);
-  background: rgba(36, 87, 214, 0.06);
-  color: #2457d6;
+  border: 1px dashed color-mix(in srgb, var(--ai-theme-via, #2457d6) 55%, transparent);
+  background: color-mix(in srgb, var(--ai-theme-via, #2457d6) 7%, transparent);
+  color: var(--ai-theme-mark, #2457d6);
   font-size: 11px;
   font-weight: 600;
   cursor: pointer;
@@ -483,9 +509,9 @@ async function fetchModelsForCurrent() {
   transition: all 0.15s ease;
 }
 .ai-prov-item.active {
-  border-color: #2457d6;
-  background: rgba(36, 87, 214, 0.12);
-  color: #2457d6;
+  border-color: var(--ai-theme-via, #2457d6);
+  background: color-mix(in srgb, var(--ai-theme-via, #2457d6) 12%, transparent);
+  color: var(--ai-theme-mark, #2457d6);
   font-weight: 600;
 }
 .ai-prov-panel.is-dark .ai-prov-item.active {
@@ -514,8 +540,8 @@ async function fetchModelsForCurrent() {
 .ai-prov-picker {
   padding: 8px;
   border-radius: 9px;
-  border: 1px solid rgba(36, 87, 214, 0.26);
-  background: rgba(36, 87, 214, 0.04);
+  border: 1px solid color-mix(in srgb, var(--ai-theme-via, #2457d6) 26%, transparent);
+  background: color-mix(in srgb, var(--ai-theme-via, #2457d6) 5%, transparent);
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -541,8 +567,8 @@ async function fetchModelsForCurrent() {
 }
 .ai-conn-preset-pill:hover,
 .ai-conn-preset-pill.is-custom {
-  border-color: #2457d6;
-  color: #2457d6;
+  border-color: var(--ai-theme-via, #2457d6);
+  color: var(--ai-theme-mark, #2457d6);
 }
 .ai-prov-panel.is-dark .ai-conn-preset-pill:hover,
 .ai-prov-panel.is-dark .ai-conn-preset-pill.is-custom {
@@ -606,9 +632,9 @@ async function fetchModelsForCurrent() {
   cursor: pointer;
 }
 .ai-prov-proto-btn.active {
-  border-color: #2457d6;
-  background: rgba(36, 87, 214, 0.12);
-  color: #2457d6;
+  border-color: var(--ai-theme-via, #2457d6);
+  background: color-mix(in srgb, var(--ai-theme-via, #2457d6) 12%, transparent);
+  color: var(--ai-theme-mark, #2457d6);
 }
 .ai-prov-panel.is-dark .ai-prov-proto-btn.active {
   border-color: var(--ai-theme-to, #5b8def);
@@ -632,7 +658,7 @@ async function fetchModelsForCurrent() {
   border-color: rgba(148, 163, 184, 0.25);
 }
 .ai-conn-input:focus {
-  border-color: #2457d6;
+  border-color: var(--ai-theme-via, #2457d6);
 }
 .ai-conn-secret-wrap {
   position: relative;
@@ -673,8 +699,8 @@ async function fetchModelsForCurrent() {
   font-size: 10.5px;
   padding: 1px 6px;
   border-radius: 999px;
-  background: rgba(36, 87, 214, 0.1);
-  color: #2457d6;
+  background: color-mix(in srgb, var(--ai-theme-via, #2457d6) 11%, transparent);
+  color: var(--ai-theme-mark, #2457d6);
 }
 .ai-prov-panel.is-dark .ai-prov-active-tag {
   background: color-mix(in srgb, var(--ai-theme-via, #2457d6) 22%, transparent);
@@ -694,8 +720,8 @@ async function fetchModelsForCurrent() {
   cursor: pointer;
 }
 .ai-conn-mini-btn:hover:not(:disabled) {
-  border-color: #2457d6;
-  color: #2457d6;
+  border-color: var(--ai-theme-via, #2457d6);
+  color: var(--ai-theme-mark, #2457d6);
 }
 .ai-prov-manual-add {
   display: flex;
@@ -732,8 +758,8 @@ async function fetchModelsForCurrent() {
   overflow: hidden;
 }
 .ai-conn-chip-wrap.active {
-  border-color: #2457d6;
-  background: #2457d6;
+  border-color: var(--ai-theme-via, #2457d6);
+  background: var(--ai-theme-via, #2457d6);
   color: #ffffff;
 }
 .ai-conn-chip {

@@ -127,6 +127,7 @@ public class RuntimeConfigController {
         features.put("urlFetchEnabled", properties.isUrlFetchEnabled());
         features.put("urlFetchSsrfProtection", properties.isUrlFetchSsrfProtection());
         features.put("headlessFetchEnabled", properties.isHeadlessFetchEnabled());
+        features.put("clientUpstreamEnabled", properties.isClientUpstreamEnabled());
         features.put(
                 "allowedModelsConfigured",
                 properties.getAllowedModels() != null && !properties.getAllowedModels().isEmpty());

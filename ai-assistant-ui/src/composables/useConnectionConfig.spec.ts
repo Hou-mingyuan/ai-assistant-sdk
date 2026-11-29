@@ -89,4 +89,42 @@ describe('useConnectionConfig', () => {
     expect(reloaded.connectionConfig.value.providers[0].apiKey).toBe('sk-oai-keep');
     expect(reloaded.activeProtocol.value).toBe('anthropic');
   });
+
+  it('activates isRelayViaBackend automatically when backend advertises clientUpstreamEnabled or manually overridden', () => {
+    const hostUrl = ref('/ai-assistant');
+    const hostToken = ref('host-tok');
+    const backendCaps = ref(false);
+    const state = useConnectionConfig(hostUrl, hostToken, CONNECTION_CONFIG_KEY, backendCaps);
+    const def = createDefaultConnectionConfig();
+
+    state.saveConnectionConfig({
+      ...def,
+      mode: 'direct',
+      providers: [{ ...def.providers[0], apiKey: 'sk-relay-user', activeModel: 'gpt-5.4-mini' }],
+    });
+
+    // Without server capability advertisement, auto mode stays browser-direct for backward compatibility
+    expect(state.isRelayViaBackend.value).toBe(false);
+    expect(state.upstreamRequestConfig.value).toBeUndefined();
+
+    // Once backend reports clientUpstreamEnabled=true, relay enables automatically with backend URL/token
+    backendCaps.value = true;
+    expect(state.isRelayViaBackend.value).toBe(true);
+    expect(state.effectiveBackendUrl.value).toBe('/ai-assistant');
+    expect(state.effectiveBackendToken.value).toBe('host-tok');
+    expect(state.upstreamRequestConfig.value).toEqual({
+      protocol: 'openai',
+      baseUrl: 'https://api.openai.com/v1',
+      apiKey: 'sk-relay-user',
+      model: 'gpt-5.4-mini',
+    });
+
+    // Explicit opt-out overrides capability detection back to browser-direct
+    state.saveConnectionConfig({
+      ...state.connectionConfig.value,
+      directProxyViaBackend: false,
+    });
+    expect(state.isRelayViaBackend.value).toBe(false);
+    expect(state.upstreamRequestConfig.value).toBeUndefined();
+  });
 });

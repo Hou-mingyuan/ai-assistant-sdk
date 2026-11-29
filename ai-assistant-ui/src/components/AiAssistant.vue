@@ -139,12 +139,8 @@
             v-if="messages.length === 0"
             :greeting="t.greeting"
             :subtitle="t.emptySubtitle || ''"
-            :form-auto-fill-enabled="formAutoFillEnabled"
             :quick-prompts="quickPrompts"
-            :is-zh="(options.locale || 'en') === 'zh'"
             @apply-prompt="applyStarterPrompt"
-            @trigger-upload="openFilePicker"
-            @trigger-form-fill="triggerClipboardFormFill"
           />
 
           <MessageList
@@ -209,7 +205,7 @@
           :pending-file="pendingFile"
           :pending-image-thumbs="pendingImageThumbs"
           :accept-types="ACCEPT_TYPES"
-          :has-base-url="!!effectiveBaseUrl"
+          :has-base-url="!!effectiveBaseUrl || isRelayViaBackend"
           :show-model-picker="showModelPickerResolved"
           :selected-model="selectedChatModel"
           :model-choices="modelChoices"
@@ -240,20 +236,18 @@
           <AssistantSettings
             v-if="edgeDockSettingsOpen"
             :model-value="edgeDockStyle"
-            :edge-dock="edgeDock"
+            :theme-palette="themePalette"
             :connection-config="connectionConfig"
             :host-base-url="options.baseUrl"
-            :backend-models="backendModelChoices"
-            :selected-backend-model="selectedBackendModel"
+            :host-access-token="options.accessToken"
+            :backend-supports-client-upstream="backendSupportsClientUpstream"
             :is-dark="isDark"
             :is-zh="(options.locale || 'en') === 'zh'"
             :t="t"
             @update:model-value="setEdgeDockStyle"
-            @dock-now="applyDockActionFromSettings"
+            @update:theme-palette="themePalette = $event"
             @save-connection="handleSaveConnection"
             @reset-connection="handleResetConnection"
-            @select-backend-model="handleSelectBackendModel"
-            @refresh-backend-models="handleRefreshBackendModels"
             @close="edgeDockSettingsOpen = false"
           />
         </Transition>
@@ -413,8 +407,10 @@ const emit = defineEmits<{
 }>();
 
 const t = computed(() => getMessages((options.locale || 'en') as Locale));
-const color = computed(() => options.primaryColor || '#111111');
-const { themePaletteVars } = useThemePalette();
+const { themePalette, themePaletteVars } = useThemePalette();
+const color = computed(
+  () => themePaletteVars.value['--ai-theme-via'] || options.primaryColor || '#111111',
+);
 const themePref = useThemePreference(computed(() => options.theme));
 const isDark = themePref.isDark;
 const toggleManualTheme = themePref.toggleManualTheme;
@@ -461,26 +457,36 @@ function reportAssistantError(source: string, message: string) {
 /* Connection & Models */
 const hostBaseUrlRef = computed(() => options.baseUrl);
 const hostAccessTokenRef = computed(() => options.accessToken);
+const backendSupportsClientUpstream = ref(false);
+let backendCapabilityProbed = false;
 const {
   connectionConfig,
   isDirectMode,
   activeProvider,
   activeProtocol,
+  effectiveBackendUrl,
+  effectiveBackendToken,
+  isRelayViaBackend,
+  upstreamRequestConfig,
+  hasSavedConfig,
   effectiveBaseUrl,
   effectiveToken,
   saveConnectionConfig,
   resetConnectionConfig,
-} = useConnectionConfig(hostBaseUrlRef, hostAccessTokenRef);
+} = useConnectionConfig(
+  hostBaseUrlRef,
+  hostAccessTokenRef,
+  undefined,
+  backendSupportsClientUpstream,
+);
 
 const showModelPickerResolved = computed(() => options.showModelPicker !== false);
 const selectedModelStorageKeyResolved = computed(
   () => options.selectedModelStorageKey?.trim() || 'ai-assistant-selected-model',
 );
 const modelChoices = ref<string[]>([]);
-const backendModelChoices = ref<string[]>([]);
 const modelCapabilities = ref<Record<string, string[]>>({});
 const selectedChatModel = ref('');
-const selectedBackendModel = ref('');
 let modelsFetched = false;
 
 function syncDirectModelState() {
@@ -495,9 +501,26 @@ if (isDirectMode.value) {
   syncDirectModelState();
 }
 
+async function probeBackendUpstreamCapability(baseUrl: string, token?: string) {
+  if (!baseUrl || backendCapabilityProbed) return;
+  backendCapabilityProbed = true;
+  try {
+    const res = await fetchModels(baseUrl, token);
+    if (res.success && res.clientUpstreamEnabled) {
+      backendSupportsClientUpstream.value = true;
+    }
+  } catch {
+    /* ignore capability probe failure */
+  }
+}
+
 async function refreshChatModels(force = false) {
   if (isDirectMode.value) {
     syncDirectModelState();
+    const backendUrl = effectiveBackendUrl.value;
+    if (backendUrl) {
+      void probeBackendUpstreamCapability(backendUrl, effectiveBackendToken.value || undefined);
+    }
     return;
   }
   const baseUrl = effectiveBaseUrl.value;
@@ -505,14 +528,21 @@ async function refreshChatModels(force = false) {
   modelsFetched = true;
   try {
     const res = await fetchModels(baseUrl, effectiveToken.value || undefined);
+    if (res.success && res.clientUpstreamEnabled) {
+      backendSupportsClientUpstream.value = true;
+      backendCapabilityProbed = true;
+      if ((!res.models || res.models.length === 0) && !hasSavedConfig()) {
+        connectionConfig.value = { ...connectionConfig.value, mode: 'direct' };
+        syncDirectModelState();
+        return;
+      }
+    }
     if (!res.success || !Array.isArray(res.models)) {
       if (force) {
-        backendModelChoices.value = [];
         if (!isDirectMode.value) modelChoices.value = [];
       }
       return;
     }
-    backendModelChoices.value = res.models;
     modelChoices.value = res.models;
     const caps: Record<string, string[]> = {};
     for (const detail of res.modelDetails ?? []) {
@@ -529,7 +559,6 @@ async function refreshChatModels(force = false) {
     else if (res.defaultModel && res.models.includes(res.defaultModel))
       selectedChatModel.value = res.defaultModel;
     else if (res.models.length > 0) selectedChatModel.value = res.models[0];
-    selectedBackendModel.value = selectedChatModel.value;
   } catch {
     /* ignore */
   }
@@ -704,46 +733,35 @@ function handleSaveConnection(next: ConnectionConfig) {
   const prev = connectionConfig.value;
   const backendConnChanged =
     prev.backendBaseUrl !== next.backendBaseUrl || prev.backendToken !== next.backendToken;
+  if (backendConnChanged) {
+    backendCapabilityProbed = false;
+    backendSupportsClientUpstream.value = false;
+  }
   saveConnectionConfig(next);
   if (next.mode === 'direct') {
     syncDirectModelState();
+    if (effectiveBackendUrl.value && !backendCapabilityProbed) {
+      void probeBackendUpstreamCapability(
+        effectiveBackendUrl.value,
+        effectiveBackendToken.value || undefined,
+      );
+    }
     return;
   }
-  modelChoices.value = backendModelChoices.value;
-  selectedChatModel.value = selectedBackendModel.value;
   if (backendConnChanged || !modelsFetched) {
     modelsFetched = false;
     void refreshChatModels(true);
   }
 }
 
-function handleRefreshBackendModels(next: ConnectionConfig) {
-  saveConnectionConfig(next);
-  modelsFetched = false;
-  void refreshChatModels(true);
-}
-
 function handleResetConnection() {
   resetConnectionConfig();
   modelsFetched = false;
-  backendModelChoices.value = [];
+  backendCapabilityProbed = false;
+  backendSupportsClientUpstream.value = false;
   modelChoices.value = [];
-  selectedBackendModel.value = '';
   selectedChatModel.value = '';
   void refreshChatModels(true);
-}
-
-function handleSelectBackendModel(modelId: string) {
-  selectedBackendModel.value = modelId;
-  if (!isDirectMode.value) {
-    selectedChatModel.value = modelId;
-  } else {
-    try {
-      localStorage.setItem(selectedModelStorageKeyResolved.value, modelId);
-    } catch {
-      /* ignore */
-    }
-  }
 }
 
 watch(selectedChatModel, (v) => {
@@ -761,8 +779,6 @@ watch(selectedChatModel, (v) => {
         directModel: trimmed,
       });
     }
-  } else if (v) {
-    selectedBackendModel.value = v;
   }
 });
 
@@ -807,7 +823,7 @@ async function runDirectFileQuestion(file: File, trimmedQ: string) {
 }
 
 async function submitPendingFileQuestion(file: File, questionText: string) {
-  if (loading.value || !effectiveBaseUrl.value) return;
+  if (loading.value || (!effectiveBaseUrl.value && !isRelayViaBackend.value)) return;
   const trimmedQ = questionText.trim();
   const sizeKb = (file.size / 1024).toFixed(1);
   const displayUserText = trimmedQ
@@ -824,19 +840,29 @@ async function submitPendingFileQuestion(file: File, questionText: string) {
   emit('send', { action: 'summarize', text: displayUserText });
 
   try {
-    if (isDirectMode.value) {
+    if (isDirectMode.value && !isRelayViaBackend.value) {
       await runDirectFileQuestion(file, trimmedQ);
       return;
     }
+    const targetUrl = isRelayViaBackend.value ? effectiveBackendUrl.value : effectiveBaseUrl.value;
+    const targetToken = isRelayViaBackend.value
+      ? effectiveBackendToken.value || undefined
+      : effectiveToken.value || undefined;
+    const relayModel = selectedChatModel.value.trim() || upstreamRequestConfig.value?.model;
+    const relayUpstream =
+      isRelayViaBackend.value && upstreamRequestConfig.value
+        ? { ...upstreamRequestConfig.value, model: relayModel }
+        : undefined;
     const res = await uploadFile(
-      effectiveBaseUrl.value,
+      targetUrl,
       file,
       'summarize',
       targetLang.value,
-      effectiveToken.value || undefined,
+      targetToken,
       options.tenantId,
       trimmedQ || undefined,
-      selectedChatModel.value || undefined,
+      relayModel || undefined,
+      relayUpstream,
     );
     const content = res.success ? res.result! : `${t.value.errorPrefix}: ${res.error}`;
     messages.value.push({ role: 'assistant', content, timestamp: Date.now() });
@@ -886,6 +912,18 @@ const activeStreamWithFallback: typeof streamWithFallback = (
   onMeta,
   tenantId,
 ) => {
+  if (isRelayViaBackend.value && effectiveBackendUrl.value && upstreamRequestConfig.value) {
+    const relayModel = payload.model?.trim() || upstreamRequestConfig.value.model;
+    return streamWithFallback(
+      effectiveBackendUrl.value,
+      payload,
+      effectiveBackendToken.value || undefined,
+      signal,
+      onMeta,
+      tenantId,
+      { ...upstreamRequestConfig.value, model: relayModel },
+    );
+  }
   if (isDirectMode.value) {
     return streamDirectProviderChat(activeProtocol.value, baseUrl, payload, token, signal, onMeta);
   }
@@ -970,7 +1008,14 @@ const promptHistory = usePromptHistory({
 
 function send() {
   const prompt = input.value;
-  if (prompt.trim()) promptHistory.record(prompt);
+  const trimmed = prompt.trim();
+  if (!pendingFile.value && formAutoFillEnabled.value && /^\/fill(?:\s|$)/i.test(trimmed)) {
+    input.value = '';
+    const inlinePayload = trimmed.replace(/^\/fill\b[\s:：]*/i, '').trim();
+    void runFormFillText(inlinePayload);
+    return;
+  }
+  if (trimmed) promptHistory.record(prompt);
   else promptHistory.reset();
 
   if (pendingFile.value) {
@@ -1043,16 +1088,61 @@ const {
   formAutoFillToastText,
 } = useFormAutoFillUi({ options, t });
 
+function showFormFillFailureToast(reason: 'empty' | 'clipboard-denied' | 'no-pairs' | null) {
+  const isZh = (options.locale || 'en') === 'zh';
+  if (reason === 'clipboard-denied') {
+    showStatusToast(
+      isZh
+        ? '无法直接读取剪贴板，请在输入框 Ctrl+V 粘贴「键: 值」文本（如 姓名: 张三）'
+        : 'Clipboard access blocked — paste Key: Value text into the input box',
+      4200,
+    );
+    return;
+  }
+  if (reason === 'empty') {
+    showStatusToast(
+      isZh
+        ? '请先复制或在输入框填写「键: 值」文本（如 姓名: 张三）后再点击填入表单'
+        : 'Copy or type Key: Value text (e.g. name: Alice) before filling',
+      4200,
+    );
+    return;
+  }
+  showStatusToast(
+    t.value.formFillNoPairs ||
+      (isZh
+        ? '未识别到有效的「键：值」对（示例：姓名: 张三）。'
+        : 'No valid Key: Value pairs detected.'),
+    4200,
+  );
+}
+
+async function runFormFillText(rawText: string) {
+  if (!formAutoFillEnabled.value) return;
+  const ok = await formAutoFill.triggerFromText(rawText);
+  if (!ok) {
+    showFormFillFailureToast(formAutoFill.lastTriggerFailure.value);
+  }
+}
+
 function triggerClipboardFormFill() {
   if (!formAutoFillEnabled.value) return;
-  void formAutoFill.triggerFromText(input.value);
+  const trimmed = input.value.trim();
+  const payload = /^\/fill(?:\s|$)/i.test(trimmed)
+    ? trimmed.replace(/^\/fill\b[\s:：]*/i, '').trim()
+    : input.value;
+  void runFormFillText(payload);
 }
 
 function fillFormFromMessage(globalIdx: number) {
   if (!formAutoFillEnabled.value) return;
   const msg = messages.value[globalIdx];
   const text = msg?.contentArchive ?? msg?.content ?? '';
-  void formAutoFill.triggerFromText(text);
+  if (!text.trim()) {
+    showFormFillFailureToast('empty');
+    return;
+  }
+  void runFormFillText(text);
 }
 
 /* Slash commands & Empty state helpers */
@@ -1216,21 +1306,6 @@ const { wrapperStyle, panelStyle } = useWrapperStyles({
 
 const panelSnapshot = ref<{ edge: 'none' | 'left' | 'right' } | null>(null);
 const fabFreePosBeforePanel = ref<{ left: number; top: number } | null>(null);
-
-function applyDockActionFromSettings(edge: 'left' | 'right' | 'none') {
-  edgeDockSettingsOpen.value = false;
-  if (edge === 'left' || edge === 'right') {
-    fabFreePosBeforePanel.value = null;
-    panelSnapshot.value = { edge };
-  } else {
-    panelSnapshot.value = { edge: 'none' };
-    dockFab('none');
-    if (fabLeft.value !== null && fabTop.value !== null) {
-      fabFreePosBeforePanel.value = { left: fabLeft.value, top: fabTop.value };
-    }
-  }
-  isOpen.value = false;
-}
 
 watch(
   [isOpen, panelExpanded, panelGeo.panelUserSize],

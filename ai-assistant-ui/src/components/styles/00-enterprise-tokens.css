@@ -158,11 +158,16 @@
   --ai-color-info: var(--ai-c-blue-500);
 
   /* Brand gradients */
-  --ai-grad-brand: linear-gradient(135deg, #050505 0%, #171717 45%, #303030 100%);
+  --ai-grad-brand: linear-gradient(
+    135deg,
+    var(--ai-theme-from, #050505) 0%,
+    var(--ai-theme-via, #171717) 48%,
+    var(--ai-theme-to, #303030) 100%
+  );
   --ai-grad-brand-soft: linear-gradient(
     135deg,
-    rgba(17, 17, 17, 0.12) 0%,
-    rgba(63, 63, 63, 0.1) 100%
+    color-mix(in srgb, var(--ai-theme-via, #111111) 12%, transparent) 0%,
+    color-mix(in srgb, var(--ai-theme-to, #3f3f3f) 10%, transparent) 100%
   );
 
   /* Bubbles */
@@ -219,11 +224,16 @@
   --ai-color-primary-glow: var(--ai-c-white-a22);
   --ai-color-accent-violet: var(--ai-c-ink-300);
   --ai-color-accent-cyan: var(--ai-c-ink-300);
-  --ai-grad-brand: linear-gradient(135deg, #525252 0%, #303030 48%, #171717 100%);
+  --ai-grad-brand: linear-gradient(
+    135deg,
+    var(--ai-theme-to, #525252) 0%,
+    var(--ai-theme-via, #303030) 48%,
+    var(--ai-theme-from, #171717) 100%
+  );
   --ai-grad-brand-soft: linear-gradient(
     135deg,
-    rgba(255, 255, 255, 0.12),
-    rgba(255, 255, 255, 0.04)
+    color-mix(in srgb, var(--ai-theme-to, #fafafa) 14%, transparent),
+    color-mix(in srgb, var(--ai-theme-via, #d4d4d4) 5%, transparent)
   );
 
   --ai-color-assistant-bubble: var(--ai-c-white-a06);

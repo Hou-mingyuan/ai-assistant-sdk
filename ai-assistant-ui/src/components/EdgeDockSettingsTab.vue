@@ -1,40 +1,10 @@
 <template>
   <div class="ai-dock-tab" :class="{ 'is-dark': isDark }">
-    <div class="ai-dock-quick-bar">
-      <button
-        type="button"
-        class="ai-dock-quick-btn"
-        :class="{ active: edgeDock === 'left' }"
-        @click="emit('dock-now', 'left')"
-      >
-        <AssistantIcon name="panel-left" :size="13" />
-        <span>{{ isZh ? '靠左隐藏' : 'Dock Left' }}</span>
-      </button>
-      <button
-        type="button"
-        class="ai-dock-quick-btn"
-        :class="{ active: edgeDock === 'right' }"
-        @click="emit('dock-now', 'right')"
-      >
-        <AssistantIcon name="panel-right" :size="13" />
-        <span>{{ isZh ? '靠右隐藏' : 'Dock Right' }}</span>
-      </button>
-      <button
-        type="button"
-        class="ai-dock-quick-btn"
-        :class="{ active: edgeDock === 'none' }"
-        @click="emit('dock-now', 'none')"
-      >
-        <AssistantIcon name="compass" :size="13" />
-        <span>{{ isZh ? '自由悬浮' : 'Float' }}</span>
-      </button>
-    </div>
-
     <p class="ai-dock-settings-hint">
       {{
         isZh
-          ? '拖动悬浮球贴边或点击上方快捷收起；选择样式后立即生效，防误触均支持先轻触探头、再点完全展开。'
-          : 'Choose how the floating orb tucks into the screen edge when docked.'
+          ? '选择下方样式后立即生效；将悬浮球拖动至屏幕左/右边缘即可贴边隐藏，轻触探头后再点击即可展开。'
+          : 'Select a style below, then drag the floating orb to the left or right screen edge to dock.'
       }}
     </p>
 
@@ -87,7 +57,6 @@ import { EDGE_DOCK_STYLES, type EdgeDockStyle } from '../composables/useEdgeDock
 
 defineProps<{
   modelValue: EdgeDockStyle;
-  edgeDock: 'none' | 'left' | 'right';
   dockHeadingText: string;
   isDark: boolean;
   isZh: boolean;
@@ -95,7 +64,6 @@ defineProps<{
 
 const emit = defineEmits<{
   'update:modelValue': [value: EdgeDockStyle];
-  'dock-now': [edge: 'left' | 'right' | 'none'];
 }>();
 </script>
 
@@ -104,41 +72,6 @@ const emit = defineEmits<{
   display: flex;
   flex-direction: column;
   gap: 9px;
-}
-.ai-dock-quick-bar {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 6px;
-}
-.ai-dock-quick-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  height: 30px;
-  padding: 0 8px;
-  border-radius: 8px;
-  border: 1px solid rgba(148, 163, 184, 0.28);
-  background: rgba(148, 163, 184, 0.08);
-  color: inherit;
-  font-size: 12px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: all 0.16s ease;
-}
-.ai-dock-quick-btn:hover {
-  border-color: rgba(36, 87, 214, 0.55);
-  background: rgba(36, 87, 214, 0.1);
-}
-.ai-dock-quick-btn.active {
-  border-color: #2457d6;
-  background: rgba(36, 87, 214, 0.14);
-  color: #2457d6;
-}
-.ai-dock-tab.is-dark .ai-dock-quick-btn.active {
-  color: var(--ai-theme-mark-dark, #8fb4ff);
-  border-color: var(--ai-theme-to, #5b8def);
-  background: color-mix(in srgb, var(--ai-theme-via, #2457d6) 20%, transparent);
 }
 .ai-dock-settings-hint {
   margin: 0;
@@ -176,12 +109,12 @@ const emit = defineEmits<{
   border-color: rgba(148, 163, 184, 0.2);
 }
 .ai-dock-style-card:hover {
-  border-color: rgba(36, 87, 214, 0.52);
+  border-color: color-mix(in srgb, var(--ai-theme-via, #2457d6) 52%, transparent);
 }
 .ai-dock-style-card.active {
-  border-color: #2457d6;
-  background: rgba(36, 87, 214, 0.08);
-  box-shadow: 0 0 0 1px rgba(36, 87, 214, 0.25);
+  border-color: var(--ai-theme-via, #2457d6);
+  background: color-mix(in srgb, var(--ai-theme-via, #2457d6) 8%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--ai-theme-via, #2457d6) 25%, transparent);
 }
 .ai-dock-tab.is-dark .ai-dock-style-card.active {
   border-color: var(--ai-theme-to, #5b8def);
@@ -223,7 +156,12 @@ const emit = defineEmits<{
   width: 26px;
   height: 26px;
   border-radius: 999px;
-  background: linear-gradient(145deg, #5b8def, #2457d6 58%, #163b8c);
+  background: linear-gradient(
+    145deg,
+    var(--ai-theme-to, #5b8def),
+    var(--ai-theme-via, #2457d6) 58%,
+    var(--ai-theme-from, #163b8c)
+  );
   border: 1px solid rgba(255, 255, 255, 0.4);
   display: flex;
   align-items: center;
@@ -267,7 +205,7 @@ const emit = defineEmits<{
   height: 4.5px;
   border-radius: 99px;
   background: var(--ai-theme-mark-dark, #8fb4ff);
-  box-shadow: 0 0 0 1px rgba(22, 59, 140, 0.65);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--ai-theme-from, #163b8c) 65%, transparent);
 }
 .preview-handle-bar .ai-dock-pv-shape {
   width: 7px;
@@ -295,22 +233,27 @@ const emit = defineEmits<{
   transform: translate(14px, -44%) rotate(-28deg);
 }
 .preview-halo-ring .ai-dock-pv-shape {
-  background: rgba(36, 87, 214, 0.14);
-  border: 2px solid #2457d6;
+  background: color-mix(in srgb, var(--ai-theme-via, #2457d6) 14%, transparent);
+  border: 2px solid var(--ai-theme-via, #2457d6);
   transform: translate(15px, -50%) rotate(-18deg);
 }
 .preview-halo-ring .ai-dock-pv-visor {
-  border-color: #2457d6;
+  border-color: var(--ai-theme-via, #2457d6);
 }
 .preview-halo-ring .ai-dock-pv-visor i {
-  background: #2457d6;
+  background: var(--ai-theme-via, #2457d6);
 }
 .ai-dock-style-card:hover .ai-dock-pv-shape {
   transform: translate(-4px, -50%) rotate(0deg) scale(1);
   opacity: 1;
 }
 .preview-halo-ring:hover .ai-dock-pv-shape {
-  background: linear-gradient(145deg, #5b8def, #2457d6 58%, #163b8c);
+  background: linear-gradient(
+    145deg,
+    var(--ai-theme-to, #5b8def),
+    var(--ai-theme-via, #2457d6) 58%,
+    var(--ai-theme-from, #163b8c)
+  );
   border: 1px solid rgba(255, 255, 255, 0.4);
 }
 .preview-halo-ring:hover .ai-dock-pv-visor {
@@ -339,8 +282,8 @@ const emit = defineEmits<{
   font-size: 10px;
   padding: 1px 6px;
   border-radius: 999px;
-  background: rgba(36, 87, 214, 0.1);
-  color: #2457d6;
+  background: color-mix(in srgb, var(--ai-theme-via, #2457d6) 11%, transparent);
+  color: var(--ai-theme-mark, #2457d6);
   white-space: nowrap;
 }
 .ai-dock-tab.is-dark .ai-dock-style-tag {
@@ -362,7 +305,7 @@ const emit = defineEmits<{
   width: 17px;
   height: 17px;
   border-radius: 999px;
-  background: #2457d6;
+  background: var(--ai-theme-via, #2457d6);
   color: #ffffff;
   display: inline-flex;
   align-items: center;

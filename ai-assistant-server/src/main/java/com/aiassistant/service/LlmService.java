@@ -62,6 +62,7 @@ public class LlmService {
     private final ToolCallingLoop toolCallingLoop;
     private final StreamingToolCallingLoop streamingToolCallingLoop;
     private final BlockingLlmCallExecutor blockingExecutor;
+    private volatile com.aiassistant.service.llm.DirectUpstreamRelayClient upstreamRelayClient;
     private final StreamingLlmCallExecutor streamingExecutor;
 
     public LlmService(
@@ -99,9 +100,15 @@ public class LlmService {
             ConversationMemoryProvider memoryProvider,
             List<ChatInterceptor> interceptors,
             AuditEventStore auditEventStore) {
-        this.keyRotator = new ApiKeyRotator(properties::resolveLlmCredentials);
+        this.keyRotator =
+                properties.isClientUpstreamEnabled()
+                        ? ApiKeyRotator.lazy(properties::resolveLlmCredentials)
+                        : new ApiKeyRotator(properties::resolveLlmCredentials);
         this.llmCache = new LlmResponseCache();
         this.requestBuilder = new LlmRequestBuilder(properties, objectMapper, toolRegistry);
+        this.upstreamRelayClient =
+                new com.aiassistant.service.llm.DirectUpstreamRelayClient(
+                        null, properties, null, objectMapper);
         this.responseParser = new OpenAiResponseParser(objectMapper);
         this.properties = properties;
         this.urlFetchService = urlFetchService;
@@ -677,6 +684,263 @@ public class LlmService {
                 systemPrompt, userMessage, history, operation, modelId, imageDataList);
     }
 
+    void setUpstreamRelayClient(
+            com.aiassistant.service.llm.DirectUpstreamRelayClient upstreamRelayClient) {
+        if (upstreamRelayClient != null) {
+            this.upstreamRelayClient = upstreamRelayClient;
+        }
+    }
+
+    /** 通过用户自带上游发现可用模型列表（后端代理执行，规避浏览器 CORS）。 */
+    public List<String> discoverUpstreamModels(
+            com.aiassistant.service.llm.UpstreamTarget upstream) {
+        return upstreamRelayClient.discoverModels(upstream);
+    }
+
+    /** 使用用户自带上游执行阻塞式翻译（保留输入长度、语言标签、PII 过滤、配额与拦截器检查）。 */
+    public String translateWithUpstream(
+            String text, String targetLang, com.aiassistant.service.llm.UpstreamTarget upstream) {
+        String normalizedTargetLang = LlmRequestBuilder.normalizeTargetLanguage(targetLang);
+        String systemPrompt = requestBuilder.translatePrompt(normalizedTargetLang);
+        return executeBlockingWithUpstream(
+                systemPrompt, text, null, "translate", upstream, null, null, false);
+    }
+
+    /** 使用用户自带上游执行阻塞式摘要（适用于文档/文件解析后直接汇总）。 */
+    public String summarizeWithUpstream(
+            String text, com.aiassistant.service.llm.UpstreamTarget upstream) {
+        return executeBlockingWithUpstream(
+                requestBuilder.summarizePrompt(),
+                text,
+                null,
+                "summarize",
+                upstream,
+                null,
+                null,
+                false);
+    }
+
+    /** 使用用户自带上游执行阻塞式对话/问答（保留历史记忆、链接扩展、PII 脱敏与多模态图片透传）。 */
+    public String chatWithUpstream(
+            String userMessage,
+            List<ChatRequest.MessageItem> history,
+            String requestSystemPrompt,
+            com.aiassistant.service.llm.UpstreamTarget upstream,
+            List<String> imageDataList,
+            String sessionId,
+            String pageContext) {
+        String prompt =
+                promptComposer.composeChatSystemPrompt(
+                        requestSystemPrompt, sessionId, userMessage, pageContext);
+        return executeBlockingWithUpstream(
+                prompt, userMessage, history, "chat", upstream, imageDataList, sessionId, true);
+    }
+
+    /** 使用用户自带上游执行流式翻译。 */
+    public Flux<String> translateStreamWithUpstream(
+            String text, String targetLang, com.aiassistant.service.llm.UpstreamTarget upstream) {
+        String normalizedTargetLang = LlmRequestBuilder.normalizeTargetLanguage(targetLang);
+        String systemPrompt = requestBuilder.translatePrompt(normalizedTargetLang);
+        return executeStreamingWithUpstream(
+                systemPrompt, text, null, "translate", upstream, null, null, false);
+    }
+
+    /** 使用用户自带上游执行流式摘要。 */
+    public Flux<String> summarizeStreamWithUpstream(
+            String text, com.aiassistant.service.llm.UpstreamTarget upstream) {
+        return executeStreamingWithUpstream(
+                requestBuilder.summarizePrompt(),
+                text,
+                null,
+                "summarize",
+                upstream,
+                null,
+                null,
+                false);
+    }
+
+    /** 使用用户自带上游执行流式对话。 */
+    public Flux<String> chatStreamWithUpstream(
+            String userMessage,
+            List<ChatRequest.MessageItem> history,
+            String requestSystemPrompt,
+            com.aiassistant.service.llm.UpstreamTarget upstream,
+            List<String> imageDataList,
+            String sessionId,
+            String pageContext) {
+        String prompt =
+                promptComposer.composeChatSystemPrompt(
+                        requestSystemPrompt, sessionId, userMessage, pageContext);
+        return executeStreamingWithUpstream(
+                prompt, userMessage, history, "chat", upstream, imageDataList, sessionId, true);
+    }
+
+    private String executeBlockingWithUpstream(
+            String baseSystemPrompt,
+            String userMessage,
+            List<ChatRequest.MessageItem> history,
+            String operation,
+            com.aiassistant.service.llm.UpstreamTarget upstream,
+            List<String> imageDataList,
+            String sessionId,
+            boolean recordChatMemory) {
+        String tenantId = TenantContext.tenantId();
+        int reserved = checkQuotaAndReserve();
+        long startedAt = System.currentTimeMillis();
+        String effectiveModelId = upstream != null ? upstream.model() : "";
+        try {
+            String enrichedUser =
+                    "chat".equals(operation)
+                            ? requestEnricher.enrichUserText(userMessage)
+                            : filterInputOnly(userMessage);
+            ChatInterceptor.ChatContext ctx =
+                    runBeforeInterceptors(
+                            new ChatInterceptor.ChatContext(
+                                    operation,
+                                    enrichedUser,
+                                    baseSystemPrompt,
+                                    effectiveModelId,
+                                    tenantId,
+                                    history,
+                                    sessionId == null || sessionId.isBlank()
+                                            ? java.util.Map.of()
+                                            : java.util.Map.of("sessionId", sessionId)));
+            String finalSystemPrompt =
+                    appendRuntimeModelIdentity(ctx.systemPrompt(), effectiveModelId);
+            @SuppressWarnings("unchecked")
+            List<ChatRequest.MessageItem> effectiveHistory =
+                    (List<ChatRequest.MessageItem>) ctx.history();
+            String raw =
+                    upstreamRelayClient.complete(
+                            upstream,
+                            finalSystemPrompt,
+                            ctx.userMessage(),
+                            effectiveHistory,
+                            imageDataList);
+            String filtered = responsePostProcessor.filterSync(raw);
+            String after = runAfterInterceptors(ctx, filtered);
+            if (recordChatMemory) {
+                recordToMemory(sessionId, userMessage, after);
+            }
+            emitAuditEvent(
+                    operation,
+                    effectiveModelId,
+                    0,
+                    after == null ? 0 : after.length() / 4,
+                    System.currentTimeMillis() - startedAt,
+                    com.aiassistant.audit.AuditEvent.Outcome.SUCCESS);
+            return after;
+        } catch (RuntimeException e) {
+            emitAuditEvent(
+                    operation,
+                    effectiveModelId,
+                    0,
+                    0,
+                    System.currentTimeMillis() - startedAt,
+                    com.aiassistant.audit.AuditEvent.Outcome.ERROR);
+            throw e;
+        } finally {
+            releaseQuota(tenantId, reserved);
+        }
+    }
+
+    private Flux<String> executeStreamingWithUpstream(
+            String baseSystemPrompt,
+            String userMessage,
+            List<ChatRequest.MessageItem> history,
+            String operation,
+            com.aiassistant.service.llm.UpstreamTarget upstream,
+            List<String> imageDataList,
+            String sessionId,
+            boolean recordChatMemory) {
+        String tenantId = TenantContext.tenantId();
+        int reserved = checkQuotaAndReserve();
+        long startedAt = System.currentTimeMillis();
+        String effectiveModelId = upstream != null ? upstream.model() : "";
+        try {
+            String enrichedUser =
+                    "chat".equals(operation)
+                            ? requestEnricher.enrichUserText(userMessage)
+                            : filterInputOnly(userMessage);
+            ChatInterceptor.ChatContext ctx =
+                    runBeforeInterceptors(
+                            new ChatInterceptor.ChatContext(
+                                    operation,
+                                    enrichedUser,
+                                    baseSystemPrompt,
+                                    effectiveModelId,
+                                    tenantId,
+                                    history,
+                                    sessionId == null || sessionId.isBlank()
+                                            ? java.util.Map.of()
+                                            : java.util.Map.of("sessionId", sessionId)));
+            String finalSystemPrompt =
+                    appendRuntimeModelIdentity(ctx.systemPrompt(), effectiveModelId);
+            @SuppressWarnings("unchecked")
+            List<ChatRequest.MessageItem> effectiveHistory =
+                    (List<ChatRequest.MessageItem>) ctx.history();
+            Flux<String> rawFlux =
+                    upstreamRelayClient.stream(
+                            upstream,
+                            finalSystemPrompt,
+                            ctx.userMessage(),
+                            effectiveHistory,
+                            imageDataList);
+            Flux<String> filteredFlux =
+                    responsePostProcessor.filterStream(rawFlux, effectiveModelId);
+            StringBuilder assembled = new StringBuilder();
+            Flux<String> tracked =
+                    filteredFlux
+                            .doOnNext(assembled::append)
+                            .doOnComplete(
+                                    () -> {
+                                        String full = assembled.toString();
+                                        if (recordChatMemory) {
+                                            recordToMemory(sessionId, userMessage, full);
+                                        }
+                                        emitAuditEvent(
+                                                operation,
+                                                effectiveModelId,
+                                                0,
+                                                full.length() / 4,
+                                                System.currentTimeMillis() - startedAt,
+                                                com.aiassistant.audit.AuditEvent.Outcome.SUCCESS);
+                                    })
+                            .doOnError(
+                                    err ->
+                                            emitAuditEvent(
+                                                    operation,
+                                                    effectiveModelId,
+                                                    0,
+                                                    0,
+                                                    System.currentTimeMillis() - startedAt,
+                                                    com.aiassistant.audit.AuditEvent.Outcome.ERROR))
+                            .doFinally(signal -> releaseQuota(tenantId, reserved));
+            return tracked;
+        } catch (RuntimeException e) {
+            releaseQuota(tenantId, reserved);
+            emitAuditEvent(
+                    operation,
+                    effectiveModelId,
+                    0,
+                    0,
+                    System.currentTimeMillis() - startedAt,
+                    com.aiassistant.audit.AuditEvent.Outcome.ERROR);
+            throw e;
+        }
+    }
+
+    private String filterInputOnly(String text) {
+        if (text == null || contentFilter == null) {
+            return text;
+        }
+        ContentFilter.FilterResult filtered = contentFilter.filterInput(text);
+        if (filtered.hasWarnings()) {
+            log.warn("Content filter warnings: {}", filtered.warnings());
+        }
+        return filtered.text();
+    }
+
     private String resolveModelWithRouter(String requestModel, String operation) {
         return resolveModelWithRouter(requestModel, operation, 0);
     }
@@ -817,6 +1081,7 @@ public class LlmService {
         private ConversationMemoryProvider memoryProvider;
         private List<ChatInterceptor> interceptors;
         private AuditEventStore auditEventStore;
+        private com.aiassistant.service.llm.DirectUpstreamRelayClient upstreamRelayClient;
 
         private Builder() {}
 
@@ -875,19 +1140,30 @@ public class LlmService {
             return this;
         }
 
+        public Builder upstreamRelayClient(
+                com.aiassistant.service.llm.DirectUpstreamRelayClient upstreamRelayClient) {
+            this.upstreamRelayClient = upstreamRelayClient;
+            return this;
+        }
+
         public LlmService build() {
-            return new LlmService(
-                    properties,
-                    urlFetchService,
-                    chatCompletionClient,
-                    meterRegistry,
-                    toolRegistry,
-                    contentFilter,
-                    tokenUsageTracker,
-                    modelRouter,
-                    memoryProvider,
-                    interceptors,
-                    auditEventStore);
+            LlmService service =
+                    new LlmService(
+                            properties,
+                            urlFetchService,
+                            chatCompletionClient,
+                            meterRegistry,
+                            toolRegistry,
+                            contentFilter,
+                            tokenUsageTracker,
+                            modelRouter,
+                            memoryProvider,
+                            interceptors,
+                            auditEventStore);
+            if (upstreamRelayClient != null) {
+                service.setUpstreamRelayClient(upstreamRelayClient);
+            }
+            return service;
         }
     }
 }

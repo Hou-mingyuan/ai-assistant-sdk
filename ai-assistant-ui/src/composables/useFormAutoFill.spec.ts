@@ -75,11 +75,15 @@ describe('useFormAutoFill - triggerFromText (slash command)', () => {
     expect(f.dialogOpen.value).toBe(true);
   });
 
-  it('returns false when input has no pairs', async () => {
+  it('returns false and records failure reason when input is empty or has no pairs', async () => {
     const { deps } = makeDeps();
     const f = useFormAutoFill(deps);
+    expect(await f.triggerFromText('')).toBe(false);
+    expect(f.lastTriggerFailure.value).toBe('empty');
+
     const ok = await f.triggerFromText('this is not key-value');
     expect(ok).toBe(false);
+    expect(f.lastTriggerFailure.value).toBe('no-pairs');
     expect(f.dialogOpen.value).toBe(false);
   });
 });

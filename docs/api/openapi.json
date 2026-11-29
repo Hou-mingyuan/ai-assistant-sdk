@@ -105,6 +105,32 @@
         }
       }
     },
+    "/models/discover": {
+      "post": {
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpstreamDiscoverRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Models fetched from client-configured upstream provider",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpstreamDiscoverResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/runtime/config": {
       "get": {
         "responses": {
@@ -556,6 +582,49 @@
             "items": {
               "$ref": "#/components/schemas/ModelDetail"
             }
+          },
+          "clientUpstreamEnabled": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": "string"
+          }
+        }
+      },
+      "UpstreamDiscoverRequest": {
+        "type": "object",
+        "properties": {
+          "protocol": {
+            "type": "string"
+          },
+          "baseUrl": {
+            "type": "string"
+          },
+          "apiKey": {
+            "type": "string"
+          }
+        }
+      },
+      "UpstreamDiscoverResponse": {
+        "type": "object",
+        "required": [
+          "success"
+        ],
+        "properties": {
+          "success": {
+            "type": "boolean"
+          },
+          "protocol": {
+            "type": "string"
+          },
+          "models": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "errorCode": {
+            "type": "string"
           },
           "error": {
             "type": "string"

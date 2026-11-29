@@ -10,6 +10,7 @@ const expectedPublicOperations = [
   ['post', '/stream'],
   ['post', '/sse'],
   ['get', '/models'],
+  ['post', '/models/discover'],
   ['get', '/runtime/config'],
   ['get', '/url-preview'],
   ['get', '/health'],

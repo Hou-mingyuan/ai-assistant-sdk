@@ -67,41 +67,7 @@ const cards = computed<LeanEmptyCard[]>(() => {
       prompt: qp.text,
     }));
   }
-  const zh = props.isZh ?? true;
-  const list: LeanEmptyCard[] = [
-    {
-      id: 'chat',
-      icon: 'message-circle',
-      title: zh ? '开始对话' : 'Start a conversation',
-      desc: zh ? '基于当前页面或任意问题提问' : 'Ask anything or analyze this page',
-      tone: 'blue',
-      action: 'prompt',
-      prompt: zh
-        ? '请简要介绍一下当前页面内容并给我使用建议'
-        : 'Summarize this page and suggest next steps',
-    },
-    {
-      id: 'upload',
-      icon: 'upload',
-      title: zh ? '上传文件问答' : 'Ask about a file',
-      desc: zh ? '支持 PDF / Word / Excel / TXT 文档' : 'Upload PDF, Word, Excel, or text files',
-      tone: 'teal',
-      action: 'upload',
-    },
-  ];
-  if (props.formAutoFillEnabled) {
-    list.push({
-      id: 'fill',
-      icon: 'square-check-big',
-      title: zh ? '剪贴板自动填表' : 'Auto-fill page form',
-      desc: zh
-        ? '从剪贴板识别「键: 值」批量写入表单'
-        : 'Match key-value text into page form fields',
-      tone: 'amber',
-      action: 'form-fill',
-    });
-  }
-  return list;
+  return [];
 });
 
 function handleCardClick(card: LeanEmptyCard) {

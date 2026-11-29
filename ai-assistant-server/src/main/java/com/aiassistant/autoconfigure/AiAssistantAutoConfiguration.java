@@ -70,5 +70,11 @@ public class AiAssistantAutoConfiguration {
 
         @ConditionalOnProperty(prefix = "ai-assistant", name = "provider", havingValue = "demo")
         static class HasDemoProvider {}
+
+        @ConditionalOnProperty(
+                prefix = "ai-assistant",
+                name = "client-upstream-enabled",
+                havingValue = "true")
+        static class HasClientUpstream {}
     }
 }

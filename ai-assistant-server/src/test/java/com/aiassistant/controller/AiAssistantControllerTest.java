@@ -661,4 +661,89 @@ class AiAssistantControllerTest {
         verify(llmService, never())
                 .chat(anyString(), any(), any(), anyString(), any(List.class), any(), any());
     }
+
+    @Test
+    void chatAndStreamForwardClientUpstreamHeadersWhenEnabled() {
+        props.setClientUpstreamEnabled(true);
+        org.springframework.mock.web.MockHttpServletRequest httpReq =
+                new org.springframework.mock.web.MockHttpServletRequest();
+        httpReq.addHeader(
+                com.aiassistant.service.llm.UpstreamConfigResolver.HEADER_PROTOCOL, "anthropic");
+        httpReq.addHeader(
+                com.aiassistant.service.llm.UpstreamConfigResolver.HEADER_BASE_URL,
+                "https://api.anthropic.com");
+        httpReq.addHeader(
+                com.aiassistant.service.llm.UpstreamConfigResolver.HEADER_API_KEY, "sk-ant-key");
+        httpReq.addHeader(
+                com.aiassistant.service.llm.UpstreamConfigResolver.HEADER_MODEL,
+                "claude-sonnet-4-20250514");
+
+        when(llmService.chatWithUpstream(anyString(), any(), any(), any(), any(), any(), any()))
+                .thenReturn("from-claude");
+        when(llmService.chatStreamWithUpstream(
+                        anyString(), any(), any(), any(), any(), any(), any()))
+                .thenReturn(Flux.just("tok1", "tok2"));
+
+        ChatRequest req = new ChatRequest();
+        req.setText("hello");
+        var chatResp = controller.chat(req, httpReq);
+        assertEquals(200, chatResp.getStatusCode().value());
+        assertEquals("from-claude", chatResp.getBody().getResult());
+        assertEquals("anthropic", chatResp.getBody().getMeta().getProvider());
+        assertEquals("claude-sonnet-4-20250514", chatResp.getBody().getMeta().getEffectiveModel());
+
+        var streamResp = controller.stream(req, httpReq);
+        assertEquals(200, streamResp.getStatusCode().value());
+        assertEquals(2, streamResp.getBody().collectList().block().size());
+    }
+
+    @Test
+    void chatRejectsClientUpstreamWhenDisabledOrSsrfTargeted() {
+        org.springframework.mock.web.MockHttpServletRequest disabledReq =
+                new org.springframework.mock.web.MockHttpServletRequest();
+        disabledReq.addHeader(
+                com.aiassistant.service.llm.UpstreamConfigResolver.HEADER_BASE_URL,
+                "https://api.openai.com/v1");
+        ChatRequest req = new ChatRequest();
+        req.setText("hi");
+
+        var disabledResp = controller.chat(req, disabledReq);
+        assertEquals(403, disabledResp.getStatusCode().value());
+        assertEquals("CLIENT_UPSTREAM_DISABLED", disabledResp.getBody().getErrorCode());
+
+        props.setClientUpstreamEnabled(true);
+        org.springframework.mock.web.MockHttpServletRequest ssrfReq =
+                new org.springframework.mock.web.MockHttpServletRequest();
+        ssrfReq.addHeader(
+                com.aiassistant.service.llm.UpstreamConfigResolver.HEADER_BASE_URL,
+                "http://169.254.169.254/latest");
+        ssrfReq.addHeader(
+                com.aiassistant.service.llm.UpstreamConfigResolver.HEADER_MODEL, "gpt-4o");
+
+        var ssrfResp = controller.chat(req, ssrfReq);
+        assertEquals(403, ssrfResp.getStatusCode().value());
+        assertEquals("SSRF_BLOCKED", ssrfResp.getBody().getErrorCode());
+    }
+
+    @Test
+    void discoverModelsProxiesClientUpstreamThroughService() {
+        props.setClientUpstreamEnabled(true);
+        when(llmService.discoverUpstreamModels(any()))
+                .thenReturn(List.of("deepseek-chat", "deepseek-reasoner"));
+
+        org.springframework.mock.web.MockHttpServletRequest httpReq =
+                new org.springframework.mock.web.MockHttpServletRequest();
+        httpReq.addHeader(
+                com.aiassistant.service.llm.UpstreamConfigResolver.HEADER_PROTOCOL, "openai");
+        httpReq.addHeader(
+                com.aiassistant.service.llm.UpstreamConfigResolver.HEADER_BASE_URL,
+                "https://api.deepseek.com/v1");
+        httpReq.addHeader(
+                com.aiassistant.service.llm.UpstreamConfigResolver.HEADER_API_KEY, "sk-ds");
+
+        var resp = controller.discoverModels(java.util.Map.of(), httpReq);
+        assertEquals(200, resp.getStatusCode().value());
+        assertEquals(Boolean.TRUE, resp.getBody().get("success"));
+        assertEquals(List.of("deepseek-chat", "deepseek-reasoner"), resp.getBody().get("models"));
+    }
 }

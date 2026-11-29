@@ -50,6 +50,9 @@ ai-assistant:
   base-url: ${AI_ASSISTANT_BASE_URL:}              # 可选：自定义 API 地址，缺省按 provider 推断
   model: ${AI_ASSISTANT_MODEL:}                    # 可选：默认模型；不填则使用 provider 默认值
   context-path: ${AI_ASSISTANT_CONTEXT_PATH:/ai-assistant}
+  # ── 前端自带模型/Key 后端代理转发 ──────────────────────────
+  client-upstream-enabled: ${AI_ASSISTANT_CLIENT_UPSTREAM_ENABLED:false}       # 开启后支持前端自带 Key/模型经后端无跨域转发 + PDF/Word/Excel 解析
+  client-upstream-allow-private: ${AI_ASSISTANT_CLIENT_UPSTREAM_ALLOW_PRIVATE:false} # 仅内网直连私有地址时按需开启
 
   # ── 模型调用参数 ─────────────────────────────────────────
   timeout-seconds: ${AI_ASSISTANT_TIMEOUT_SECONDS:60}     # default: 60；范围 5~600

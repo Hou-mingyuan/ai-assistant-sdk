@@ -27,6 +27,8 @@ export interface ConnectionConfig {
   mode: ConnectionMode;
   backendBaseUrl: string;
   backendToken: string;
+  /** 当开启自定义配置（direct）时，优先经由 Spring Boot 后端代理转发，避免 CORS 并支持 PDF/Word/Excel。 */
+  directProxyViaBackend?: boolean;
   activeProviderId: string;
   providers: DirectProviderConfig[];
   /** Synced mirror of active provider fields for backward-compatible readers. */
@@ -237,6 +239,8 @@ function sanitizeConfig(raw: unknown): ConnectionConfig {
     backendBaseUrl:
       typeof obj.backendBaseUrl === 'string' ? obj.backendBaseUrl : def.backendBaseUrl,
     backendToken: typeof obj.backendToken === 'string' ? obj.backendToken : def.backendToken,
+    directProxyViaBackend:
+      typeof obj.directProxyViaBackend === 'boolean' ? obj.directProxyViaBackend : undefined,
     activeProviderId: activeProvider.id,
     providers,
     directBaseUrl: activeProvider.baseUrl,
@@ -261,8 +265,18 @@ export function useConnectionConfig(
   hostBaseUrl: Ref<string | undefined>,
   hostAccessToken: Ref<string | undefined>,
   storageKey = CONNECTION_CONFIG_KEY,
+  backendSupportsClientUpstream?: Ref<boolean>,
 ) {
   const connectionConfig = ref<ConnectionConfig>(loadStoredConnectionConfig(storageKey));
+
+  function hasSavedConfig(): boolean {
+    if (typeof window === 'undefined' || typeof localStorage === 'undefined') return false;
+    try {
+      return !!localStorage.getItem(storageKey);
+    } catch {
+      return false;
+    }
+  }
 
   function persist(next: ConnectionConfig) {
     if (typeof window === 'undefined' || typeof localStorage === 'undefined') return;
@@ -315,15 +329,36 @@ export function useConnectionConfig(
   const activeProtocol = computed<ProviderProtocol>(() =>
     isDirectMode.value ? activeProvider.value.protocol : 'openai',
   );
+  const effectiveBackendUrl = computed(
+    () => connectionConfig.value.backendBaseUrl.trim() || hostBaseUrl.value?.trim() || '',
+  );
+  const effectiveBackendToken = computed(
+    () => connectionConfig.value.backendToken.trim() || hostAccessToken.value?.trim() || '',
+  );
+  const isRelayViaBackend = computed(() => {
+    if (!isDirectMode.value || !effectiveBackendUrl.value) return false;
+    const pref = connectionConfig.value.directProxyViaBackend;
+    if (typeof pref === 'boolean') return pref;
+    return backendSupportsClientUpstream?.value === true;
+  });
+  const upstreamRequestConfig = computed(() => {
+    if (!isRelayViaBackend.value) return undefined;
+    const prov = activeProvider.value;
+    const baseUrl = prov.baseUrl.trim();
+    if (!baseUrl) return undefined;
+    const model = prov.activeModel.trim() || connectionConfig.value.directModel.trim();
+    return {
+      protocol: prov.protocol,
+      baseUrl,
+      apiKey: prov.apiKey.trim(),
+      model,
+    };
+  });
   const effectiveBaseUrl = computed(() =>
-    isDirectMode.value
-      ? activeProvider.value.baseUrl.trim()
-      : connectionConfig.value.backendBaseUrl.trim() || hostBaseUrl.value?.trim() || '',
+    isDirectMode.value ? activeProvider.value.baseUrl.trim() : effectiveBackendUrl.value,
   );
   const effectiveToken = computed(() =>
-    isDirectMode.value
-      ? activeProvider.value.apiKey.trim()
-      : connectionConfig.value.backendToken.trim() || hostAccessToken.value?.trim() || '',
+    isDirectMode.value ? activeProvider.value.apiKey.trim() : effectiveBackendToken.value,
   );
 
   return {
@@ -331,6 +366,11 @@ export function useConnectionConfig(
     isDirectMode,
     activeProvider,
     activeProtocol,
+    effectiveBackendUrl,
+    effectiveBackendToken,
+    isRelayViaBackend,
+    upstreamRequestConfig,
+    hasSavedConfig,
     effectiveBaseUrl,
     effectiveToken,
     saveConnectionConfig,
