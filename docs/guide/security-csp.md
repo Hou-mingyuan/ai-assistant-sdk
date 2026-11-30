@@ -10,15 +10,13 @@ SDK 实际触发的浏览器能力，给出可直接 copy 的 CSP 头建议、�
 | 能力 | 使用场景 | 触发的 CSP 指令 |
 | --- | --- | --- |
 | 主对话 / 流式输出 | `fetch` 到 `options.baseUrl` 的 `/chat` `/stream` | `connect-src` |
-| WebSocket fallback | `useStreamWithFallback` 在 SSE 不可用时 fallback | `connect-src` (ws/wss 协议) |
 | Markdown 渲染 / DOMPurify | 助手回复的 HTML | `script-src 'unsafe-inline'` **不需要**（已用 trusted-types-compatible 的 DOMPurify）|
 | 代码高亮 | `highlight.js` 静态 CSS | `style-src` |
 | Mermaid 图表 | `import('mermaid')` 动态加载 + SVG 渲染 | `script-src` (含 wasm-unsafe-eval 见下) + `worker-src` |
 | 流式 SSE | `EventSource` / `fetch` ReadableStream | `connect-src` |
 | 复制到剪贴板 | `navigator.clipboard.writeText` | 无 CSP 限制（需要安全上下文） |
-| 屏幕截图 / 图像 | `<img>` 加载用户消息中的图片 URL | `img-src` |
+| 图片附件 | `<img>` 加载用户消息中的图片 URL | `img-src` |
 | URL preview | 后端 `/url-preview` 抓取图片 → 前端展示 | `img-src` |
-| 文件下载导出 | `Blob` URL `download` 属性 | 无 CSP 限制 |
 | 主题色注入 | inline `<style>` (theme) | `style-src 'unsafe-inline'` 或用 nonce |
 | 头像 / 滑动等 CSS 动画 | 纯 CSS keyframes | 无额外指令 |
 
@@ -34,7 +32,7 @@ Content-Security-Policy:
   style-src 'self' 'unsafe-inline';
   font-src 'self' data:;
   img-src 'self' data: blob: https:;
-  connect-src 'self' https://api.your-llm-gateway.example.com wss://api.your-llm-gateway.example.com;
+  connect-src 'self' https://api.your-llm-gateway.example.com;
   worker-src 'self' blob:;
   frame-ancestors 'none';
   base-uri 'self';
@@ -134,7 +132,7 @@ Content-Security-Policy:
 
 CSP 是**浏览器侧的纵深防御**，不能替代下列服务端措施：
 
-- `AdminAuthFilter`（SDK 自带）：保护默认路径 `/ai-assistant/admin/**`（前缀随 `context-path` 变化）
+- `AiAssistantAuthFilter`：校验业务请求的访问令牌。
 - `ContentFilter`：PII 脱敏
 - `SsrfPolicy` / `UrlFetchSafety`：URL 预览/抓取防 SSRF
 - 后端 CORS：浏览器同源策略的服务端补充

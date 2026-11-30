@@ -37,13 +37,23 @@
             <span v-if="tableInfo && tableInfo.truncatedRows > 0" class="ai-form-fill-table-warn">
               {{ tableTruncatedText }}
             </span>
-            <span v-if="llmFallbackHinted" class="ai-form-fill-llm-hint">
-              {{
-                t.formFillLlmHint ||
-                'Some fields unmatched — enable LLM fallback for smarter guess.'
-              }}
-            </span>
+            <span v-if="llmFallbackHinted" class="ai-form-fill-llm-hint">{{
+              t.formFillLlmHint
+            }}</span>
           </p>
+
+          <div v-if="llmFallbackHinted || llmLoading" class="ai-form-fill-ai-actions">
+            <button
+              type="button"
+              class="ai-form-fill-btn-secondary"
+              :disabled="llmLoading"
+              @click="$emit('llm-match')"
+            >
+              {{ llmLoading ? t.formFillAiMatching : t.formFillAiMatch }}
+            </button>
+            <span>{{ t.formFillAiDisclosure }}</span>
+          </div>
+          <p v-if="llmError" class="ai-form-fill-ai-error" role="alert">{{ llmError }}</p>
 
           <div class="ai-form-fill-toolbar">
             <label class="ai-form-fill-check">
@@ -112,7 +122,10 @@
                         v-for="f in availableFields"
                         :key="f.id"
                         :value="f.id"
-                        :disabled="isFieldUsedElsewhere(f.id, idx)"
+                        :disabled="
+                          isFieldUsedElsewhere(f.id, idx) ||
+                          (!!m.candidateFieldIds && !m.candidateFieldIds.includes(f.id))
+                        "
                       >
                         {{ fieldDisplayLabel(f) }}
                       </option>
@@ -161,7 +174,7 @@
             <button
               type="button"
               class="ai-form-fill-btn-primary"
-              :disabled="selectedCount === 0"
+              :disabled="selectedCount === 0 || llmLoading"
               @click="$emit('confirm')"
             >
               {{ confirmLabel }}
@@ -187,6 +200,8 @@ const props = defineProps<{
   selectedIndices: Set<number>;
   availableFields: FormField[];
   llmFallbackHinted: boolean;
+  llmLoading?: boolean;
+  llmError?: string;
   tableInfo: {
     headers: string[];
     dataRowCount: number;
@@ -201,6 +216,7 @@ const emit = defineEmits<{
   (e: 'toggle-all', checked: boolean): void;
   (e: 'override', payload: { pairIdx: number; fieldId: string | null }): void;
   (e: 'confirm'): void;
+  (e: 'llm-match'): void;
 }>();
 
 const titleId = `ai-form-fill-title-${Math.random().toString(36).slice(2, 8)}`;
@@ -315,6 +331,20 @@ function confidenceDots(score: number): number {
 .ai-form-fill-llm-hint {
   color: #d97706;
   font-size: 12px;
+}
+.ai-form-fill-ai-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 0 16px 12px;
+  color: var(--ai-color-text-secondary);
+  font-size: 12px;
+}
+.ai-form-fill-ai-error {
+  margin: 0 16px 12px;
+  color: var(--ai-color-danger, #dc2626);
+  overflow-wrap: anywhere;
 }
 .ai-form-fill-table-badge {
   display: inline-block;

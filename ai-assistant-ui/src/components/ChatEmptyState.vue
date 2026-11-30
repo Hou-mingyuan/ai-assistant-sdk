@@ -3,7 +3,7 @@
     <div class="ai-empty-brand-badge" aria-hidden="true">
       <BrandMark class="ai-empty-brand-icon" :size="28" data-assistant-icon="sparkles" />
     </div>
-    <p class="ai-empty-greeting">{{ greeting }}</p>
+    <p v-if="greeting" class="ai-empty-greeting">{{ greeting }}</p>
     <p v-if="subtitle" class="ai-empty-subtitle">{{ subtitle }}</p>
     <div v-if="cards.length > 0" class="ai-empty-featured">
       <button

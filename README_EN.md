@@ -14,7 +14,7 @@ An embeddable assistant SDK for Java 21 / Spring Boot 3 and Vue 3. The repositor
   <img src="docs/assets/demo.png" alt="AI Assistant SDK zero-key Playground running locally" width="760" />
 </p>
 
-> Version `1.0.1` is a release candidate, not a blanket production-readiness claim. REST/SSE, the Starter, standalone service, Java client, Vue package, and Web Component are the stable core. See the [capability matrix](docs/CAPABILITY-MATRIX.md) for the exact RAG, Agent, MCP, WebSocket, Admin, and Artifact boundaries.
+> Version `1.0.1` is a release candidate, not a blanket production-readiness claim. REST/SSE, the Starter, standalone service, Java client, Vue package, and Web Component are the stable core. See the [capability matrix](docs/CAPABILITY-MATRIX.md) for the current implementation scope.
 
 ## Choose an integration path
 
@@ -41,7 +41,7 @@ On Windows Command Prompt, use `copy .env.example .env` for the first command.
 
 `.env.example` selects the deterministic `demo` provider. It exercises the real HTTP and SSE stack without contacting an external model:
 
-- Provider health is `UP` with `mode=demo` and `mock=true`.
+- `/health` returns `status=running`, `mode=demo`, and `mock=true`.
 - `/chat` and `/stream` return an explicit Demo marker and `meta.provider=demo`.
 - Demo output is only for zero-key demonstrations and tests; it is not presented as real AI output.
 
@@ -70,7 +70,7 @@ Run the standalone service and Vue Playground together:
 ./scripts/demo-standalone.sh
 ```
 
-Open `http://localhost:3000/`. The UI explicitly shows whether it is using Demo or a real provider and includes chat, Admin status, and form-fill examples. See the [demo guide](docs/DEMO.md).
+Open `http://localhost:3000/`. The UI explicitly shows whether it is using Demo or a real provider and includes chat and form-fill examples. See the [demo guide](docs/DEMO.md).
 
 ## Starter integration
 
@@ -119,7 +119,7 @@ ai-assistant:
   context-path: /ai-assistant
 ```
 
-Configure a provider, Base URL, API key, and model in the assistant settings, then click Save & Apply. No server model configuration or relay feature switch is required. When a backend URL is available, chat and file processing use that backend with the selected client configuration.
+Configure a provider, Base URL, API key, and model under Settings → More actions → Model configuration, then click Save & Apply. No server model configuration or relay feature switch is required. When a backend URL is available, chat and file processing use that backend with the selected client configuration.
 
 Optional shared server-model configuration:
 
@@ -184,8 +184,6 @@ The Web Component uses the same backend, auth/tenant headers, and SSE contract. 
 - Multi-round Function Calling execution; business tool schemas, permissions, and side effects remain the host's responsibility.
 - Health/liveness/readiness endpoints, runtime configuration summary, and optional metrics/tracing support.
 
-Local in-memory RAG, caller-planned Agent execution, the MCP JSON-RPC subset, WebSocket, Admin, and Artifact preview are not v1 stable commitments. The repository does not ship Milvus/Pinecone/Qdrant implementations or an autonomous LLM ReAct planner.
-
 ## Security boundary
 
 When models are configured in the assistant UI, no server model connection settings are required. Before exposing the service, configure its access token and CORS:
@@ -198,7 +196,7 @@ AI_ASSISTANT_ALLOW_QUERY_TOKEN_AUTH=false
 
 Set `AI_ASSISTANT_PROVIDER`, `AI_ASSISTANT_API_KEY`, `AI_ASSISTANT_BASE_URL`, and `AI_ASSISTANT_MODEL` only for an optional shared server model. UI connection settings are stored in the current browser; configure them again after clearing local storage or switching browsers.
 
-Admin, MCP, connector management, headless fetching, and RAG are disabled by default. `X-Tenant-Id` establishes request-scoped tenant context; it does not replace host login, RBAC, or resource ownership checks. Follow the [production checklist](docs/guide/production-checklist.md).
+`X-Tenant-Id` establishes request-scoped tenant context; it does not replace host login, RBAC, or resource ownership checks. Follow the [production checklist](docs/guide/production-checklist.md).
 
 ## Modules
 
@@ -208,7 +206,7 @@ Admin, MCP, connector management, headless fetching, and RAG are disabled by def
 | `ai-assistant-service` | Standalone Spring Boot service and Docker image |
 | `ai-assistant-client` | Java client |
 | `ai-assistant-ui` | `@ai-assistant/vue`, composables, and Web Component |
-| `ai-assistant-vue-playground` | Demo, Admin, and form-fill Playground |
+| `ai-assistant-vue-playground` | Demo and form-fill Playground |
 | `ai-assistant-demo` | Minimal Starter host and real HTTP integration test |
 | `ai-assistant-observability-support` | Optional OpenAPI, tracing, and logging bridges |
 | `e2e` | Playwright browser acceptance tests |

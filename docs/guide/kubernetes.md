@@ -30,16 +30,6 @@ helm upgrade --install ai-assistant ./helm/ai-assistant \
 
 模型在助手界面配置时，`secrets.apiKey` 保持空值即可。只有后台统一模型需要额外设置 `secrets.apiKey`、`env.AI_ASSISTANT_PROVIDER`、`env.AI_ASSISTANT_BASE_URL` 和 `env.AI_ASSISTANT_MODEL`；界面保存的模型连接不会写入集群 Secret。
 
-只有开启 Admin 或通过管理接口修改后台统一模型时，才需要独立管理令牌；普通助手设置中保存当前浏览器的模型连接不需要它：
-
-```bash
-helm upgrade --install ai-assistant ./helm/ai-assistant \
-  --set secrets.adminToken=your-admin-token \
-  --set env.AI_ASSISTANT_ADMIN_ENABLED=true
-```
-
-如果运行时模型 API key 需要重启后保留，还应设置高强度 `secrets.runtimeConfigSecretKey`；否则运行时 key 只应保存在内存中。
-
 ## 健康检查
 
 仓库 Helm chart 的 liveness 和 readiness 都使用轻量接口，默认路径为：
@@ -59,10 +49,9 @@ helm upgrade --install ai-assistant ./helm/ai-assistant \
 - `AI_ASSISTANT_ALLOW_QUERY_TOKEN_AUTH` 保持 `false`，避免 token 出现在 URL、访问日志、浏览器历史或 Referer 中。
 - `AI_ASSISTANT_RATE_LIMIT` 可作为单副本基础保护；多副本部署时，不要只依赖进程内限流。
 - 需要全局限流时，优先放到 Ingress/API Gateway，或接入 Redis 让分布式限流接管。
-- 多副本部署时，默认内存会话、对话记忆、Token 用量统计和 RAG 向量存储都不是全局一致的；需要跨副本一致性时，应接入 Redis、数据库或外部向量库。
+- 多副本部署时，默认内存会话、对话记忆和 Token 用量统计都不是全局一致的；需要跨副本一致性时，应接入 Redis 或数据库。
 - `redis.enabled=true` 只会注入 Redis 连接环境变量，仍需确保镜像运行时包含对应 Redis 客户端依赖，并确认 `AI_ASSISTANT_RATE_LIMIT_DISTRIBUTED=true`。
 - Actuator 默认只暴露 `health,info`。如果要暴露 `metrics`，应放在内网、监控系统网络或网关鉴权之后；不要公开 `env`、`configprops`、`heapdump` 等敏感端点。
-- 如果启用 Admin、连接器管理、MCP Server、Headless 抓取或 RAG 录入接口，应同时确认调用方鉴权、网络边界、审计日志和限流策略。
 
 多副本上线前建议运行副本配置检查：
 

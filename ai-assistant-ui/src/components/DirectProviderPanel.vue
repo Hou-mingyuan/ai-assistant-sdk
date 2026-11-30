@@ -161,13 +161,32 @@
         @update:backend-token="emit('update:backendToken', $event)"
       />
 
-      <!-- Models Section (Auto Fetch + Manual Add + Active Select) -->
       <div class="ai-prov-models-box">
         <div class="ai-prov-models-head">
-          <span class="ai-prov-field-label">
-            {{ isZh ? '模型列表' : 'Models' }}
-            <em v-if="current.activeModel" class="ai-prov-active-tag">{{ current.activeModel }}</em>
-          </span>
+          <div class="ai-prov-selection">
+            <strong>{{ isZh ? '模型列表' : 'Models' }}</strong>
+            <span
+              v-for="(model, index) in current.models"
+              :key="model"
+              class="ai-prov-selection-item"
+            >
+              <span class="ai-prov-selection-chip">
+                <span class="ai-prov-selection-name" :title="model">{{ model }}</span>
+                <button
+                  type="button"
+                  class="ai-prov-selection-remove"
+                  :aria-label="isZh ? `移除 ${model}` : `Remove ${model}`"
+                  @click="toggleModel(model)"
+                >
+                  ×
+                </button>
+              </span>
+              <span v-if="index < current.models.length - 1" aria-hidden="true">,</span>
+            </span>
+            <em class="ai-prov-active-tag"
+              >{{ isZh ? '已选' : 'Selected' }} {{ current.models.length }}</em
+            >
+          </div>
           <button
             type="button"
             class="ai-conn-mini-btn"
@@ -207,31 +226,21 @@
           </button>
         </div>
 
-        <div v-if="current.models.length > 0" class="ai-conn-chips">
-          <div
-            v-for="m in current.models"
+        <div
+          v-if="modelCatalog.length"
+          class="ai-conn-chips"
+          role="group"
+          :aria-label="isZh ? '可选模型' : 'Available models'"
+        >
+          <label
+            v-for="m in modelCatalog"
             :key="m"
-            class="ai-conn-chip-wrap"
-            :class="{ active: current.activeModel === m }"
+            class="ai-conn-chip-wrap ai-conn-chip"
+            :class="{ active: current.models.includes(m) }"
           >
-            <button
-              type="button"
-              class="ai-conn-chip"
-              :class="{ active: current.activeModel === m }"
-              @click="patchCurrent({ activeModel: m })"
-            >
-              {{ m }}
-            </button>
-            <button
-              v-if="current.models.length > 1"
-              type="button"
-              class="ai-conn-chip-remove"
-              :aria-label="isZh ? `移除模型 ${m}` : `Remove ${m}`"
-              @click="removeModel(m)"
-            >
-              ×
-            </button>
-          </div>
+            <input type="checkbox" :checked="current.models.includes(m)" @change="toggleModel(m)" />
+            {{ m }}
+          </label>
         </div>
         <p v-else class="ai-prov-empty-hint">
           {{
@@ -312,6 +321,11 @@ const manualModelInput = ref('');
 const current = computed(
   () => props.providers.find((p) => p.id === props.activeProviderId) ?? props.providers[0],
 );
+const modelCatalog = computed(() =>
+  Array.from(
+    new Set([...(current.value?.availableModels ?? []), ...(current.value?.models ?? [])]),
+  ),
+);
 
 const baseUrlPlaceholder = computed(() =>
   protocolBaseUrlPlaceholder(current.value?.protocol ?? 'openai'),
@@ -381,21 +395,31 @@ function addManualModel() {
   const name = manualModelInput.value.trim();
   if (!name) return;
   const models = Array.from(new Set([name, ...current.value.models]));
-  patchCurrent({ models, activeModel: name });
+  patchCurrent({
+    models,
+    availableModels: [...new Set([...modelCatalog.value, name])],
+    activeModel: current.value.activeModel || name,
+  });
   manualModelInput.value = '';
 }
 
-function removeModel(modelId: string) {
-  if (!current.value || current.value.models.length <= 1) return;
-  const nextModels = current.value.models.filter((m) => m !== modelId);
-  const nextActive =
-    current.value.activeModel === modelId ? nextModels[0] || '' : current.value.activeModel;
-  patchCurrent({ models: nextModels, activeModel: nextActive });
+function toggleModel(modelId: string) {
+  if (!current.value) return;
+  const { models, activeModel } = current.value;
+  const selected = models.includes(modelId)
+    ? models.filter((m) => m !== modelId)
+    : [...models, modelId];
+  patchCurrent({
+    models: selected,
+    availableModels: modelCatalog.value,
+    activeModel: selected.includes(activeModel) ? activeModel : selected[0] || '',
+  });
 }
 
 async function fetchModelsForCurrent() {
   if (!current.value || !current.value.baseUrl.trim() || fetchingModels.value) return;
   fetchingModels.value = true;
+  const { id, baseUrl, protocol, apiKey } = current.value;
   emit('status', { ok: true, text: '' });
   try {
     const relayUrl = isProxyChecked.value ? effectiveRelayUrl.value : '';
@@ -414,13 +438,25 @@ async function fetchModelsForCurrent() {
           current.value.baseUrl,
           current.value.apiKey,
         );
+    if (
+      current.value?.id !== id ||
+      current.value.baseUrl !== baseUrl ||
+      current.value.protocol !== protocol ||
+      current.value.apiKey !== apiKey
+    )
+      return;
     if (res.success) {
-      const merged = Array.from(new Set([...res.models, ...current.value.models].filter(Boolean)));
-      const nextActive =
-        current.value.activeModel && merged.includes(current.value.activeModel)
-          ? current.value.activeModel
-          : merged[0] || '';
-      patchCurrent({ models: merged, activeModel: nextActive });
+      const availableModels = Array.from(
+        new Set([...res.models, ...current.value.models].filter(Boolean)),
+      );
+      const models = current.value.models.length
+        ? current.value.models
+        : availableModels.slice(0, 1);
+      patchCurrent({
+        availableModels,
+        models,
+        activeModel: current.value.activeModel || models[0] || '',
+      });
       emit('status', {
         ok: true,
         text: props.isZh
@@ -689,9 +725,62 @@ async function fetchModelsForCurrent() {
 }
 .ai-prov-models-head {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 8px;
+}
+.ai-prov-selection {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 5px;
+  min-width: 0;
+  font-size: 12px;
+  line-height: 22px;
+}
+.ai-prov-selection strong,
+.ai-prov-active-tag,
+.ai-conn-mini-btn {
+  white-space: nowrap;
+}
+.ai-prov-selection-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  max-width: 100%;
+  color: var(--ai-color-text-secondary, currentColor);
+}
+.ai-prov-selection-chip {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  padding-inline: 7px 1px;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--ai-theme-via, #2457d6) 8%, transparent);
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, currentColor 9%, transparent),
+    0 1px 3px rgb(15 23 42 / 10%);
+}
+.ai-prov-selection-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ai-prov-selection-remove {
+  flex: none;
+  width: 20px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.ai-prov-selection-remove:hover,
+.ai-prov-selection-remove:focus-visible {
+  background: color-mix(in srgb, currentColor 10%, transparent);
 }
 .ai-prov-active-tag {
   font-style: normal;
@@ -762,21 +851,9 @@ async function fetchModelsForCurrent() {
   color: #ffffff;
 }
 .ai-conn-chip {
-  border: 0;
-  background: transparent;
-  color: inherit;
+  gap: 4px;
   font-size: 11px;
   padding: 3px 7px;
-  cursor: pointer;
-}
-.ai-conn-chip-remove {
-  border: 0;
-  background: transparent;
-  color: inherit;
-  opacity: 0.72;
-  font-size: 12px;
-  line-height: 1;
-  padding: 3px 5px 3px 0;
   cursor: pointer;
 }
 .ai-prov-empty-hint {

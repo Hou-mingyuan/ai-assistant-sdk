@@ -12,20 +12,16 @@ CSS files under `ai-assistant-ui/src/components/styles/` are loaded in
 them into a single `style.css`, so later files win on tie-broken specificity.
 
 ```text
-00-fonts.css                       ─ font primitives
 00-enterprise-tokens.css           ─ TOKENS (this page is about these)
 01-shell.css                       ─ shell / layout                ┐
 02-header-messages.css             ─ header + message bubbles      │
 03-input-popups.css                ─ input area + popups           │
 04-features.css                    ─ feature slots                 │  domain
 05-overlays-resize.css             ─ panel overlays + resize       │  layers
-06-page-feedback.css               ─ toast / banners               │  (legacy,
-07-voice-thinking.css              ─ voice + reasoning UI          │   per-area)
 08-late-additions.css              ─ B8 mermaid + line numbers     │
 09-modern-overhaul.css             ─ UX modernization wave 3-4 (✱) │
-10-polish-wave-6.css               ─ polish wave 6                 │
 11-refinement-and-performance.css  ─ D1 ResizeObserver, polish     │
-12-extreme-performance.css         ─ G2 polish, perf               ┘
+13-containment.css                 ─ render containment            ┘
 99-enterprise-overhaul.css         ─ Doubao-clone visual layer (✱)
 ```
 
@@ -41,7 +37,6 @@ right subtrees:
 
 ```css
 .ai-assistant-wrapper,
-.ai-personalize-overlay,
 .ai-form-fill-overlay,
 .ai-form-fill-toast {
   /* tokens go here */

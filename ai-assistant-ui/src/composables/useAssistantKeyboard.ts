@@ -81,6 +81,13 @@ export function useAssistantKeyboard(opts: UseAssistantKeyboardOptions) {
     if (e.key !== 'Escape') return;
     const activeEl = document.activeElement as HTMLElement | null;
     if (activeEl?.dataset?.recallActive === 'true') return;
+    // Composer controls handle Escape before the panel.
+    if (
+      opts.panelRef.value?.querySelector(
+        '.ai-composer-model-menu, .ai-tools-popover, .ai-effort-card',
+      )
+    )
+      return;
     if (opts.edgeDockSettingsOpen?.value) {
       e.preventDefault();
       opts.edgeDockSettingsOpen.value = false;

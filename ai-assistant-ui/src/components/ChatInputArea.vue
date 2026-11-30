@@ -104,74 +104,112 @@
       </div>
 
       <div class="ai-footer-send-group">
-        <div class="ai-footer-secondary-actions" role="group" :aria-label="t.uploadFile || 'Tools'">
+        <div
+          ref="toolsRef"
+          class="ai-composer-tools"
+          @focusout="onToolsFocusOut"
+          @keydown.esc.stop.prevent="closeTools"
+        >
+          <button
+            ref="toolsTrigger"
+            class="ai-tools-trigger"
+            type="button"
+            :disabled="loading"
+            :title="t.composerTools"
+            :aria-label="t.composerTools"
+            :aria-expanded="toolsOpen"
+            :aria-controls="uid + '-tools'"
+            @click="toolsOpen = !toolsOpen"
+          >
+            <AssistantIcon name="plus" :size="19" />
+          </button>
           <input
             ref="fileInputRef"
             type="file"
-            :accept="acceptTypes"
+            :accept="attachmentAcceptTypes"
+            :disabled="loading"
             style="display: none"
             @change="onFileChange"
           />
-          <button
-            type="button"
-            class="ai-attach-file"
-            :disabled="loading"
-            :title="t.uploadFile || 'Upload file'"
-            :aria-label="t.uploadFile || 'Upload file'"
-            @click="openFilePicker"
+          <div
+            v-if="toolsOpen"
+            :id="uid + '-tools'"
+            class="ai-tools-popover"
+            role="group"
+            :aria-label="t.composerTools"
           >
-            <AssistantIcon name="file-up" :size="15" :stroke-width="1.9" />
-          </button>
-          <input
-            ref="chatImageInputRef"
-            type="file"
-            accept="image/*"
-            style="display: none"
-            @change="onChatImageChange"
-          />
-          <button
-            type="button"
-            class="ai-attach-image"
-            :disabled="loading"
-            :title="t.pendingImage"
-            :aria-label="t.pendingImage"
-            @click="chatImageInputRef?.click()"
-          >
-            <AssistantIcon name="image" :size="15" :stroke-width="1.9" />
-          </button>
-          <button
-            v-if="formAutoFillEnabled"
-            type="button"
-            class="ai-form-fill-trigger"
-            :disabled="loading"
-            :title="t.formFillAction || 'Auto-fill form'"
-            :aria-label="t.formFillAction || 'Auto-fill form'"
-            @click="$emit('triggerFormFill')"
-          >
-            <AssistantIcon name="square-check-big" :size="15" :stroke-width="1.9" />
-          </button>
-          <select
-            v-if="showModelPicker && hasBaseUrl && modelChoices.length > 1"
-            :value="selectedModel"
-            class="ai-model-mini-select"
-            :disabled="loading"
-            :aria-label="t.modelLabel"
-            @change="$emit('update:selectedModel', ($event.target as HTMLSelectElement).value)"
-          >
-            <option v-for="m in modelChoices" :key="m" :value="m">{{ m }}</option>
-          </select>
+            <button
+              type="button"
+              class="ai-attach-file"
+              :disabled="loading"
+              :title="composerLabels.attachmentHint"
+              :aria-label="composerLabels.attachmentHint"
+              @click="
+                closeTools();
+                openFilePicker();
+              "
+            >
+              <AssistantIcon name="paperclip" :size="14" :stroke-width="1.9" />
+              <span>{{ composerLabels.attachment }}</span>
+            </button>
+            <button
+              v-if="formAutoFillEnabled"
+              type="button"
+              class="ai-form-fill-trigger"
+              :disabled="loading"
+              :title="t.formFillAction || 'Auto-fill form'"
+              :aria-label="t.formFillAction || 'Auto-fill form'"
+              @click="
+                closeTools();
+                emit('triggerFormFill');
+              "
+            >
+              <AssistantIcon name="square-check-big" :size="14" :stroke-width="1.9" />
+              <span>{{ composerLabels.fill }}</span>
+            </button>
+          </div>
         </div>
-        <button
-          class="ai-send"
-          type="button"
-          :style="{ backgroundColor: color }"
-          :disabled="sendDisabled"
-          :title="t.send"
-          :aria-label="t.send"
-          @click="$emit('send')"
-        >
-          <AssistantIcon name="arrow-up" :size="17" :stroke-width="2.2" class="ai-send-icon" />
-        </button>
+        <ComposerModelPicker
+          :uid="uid"
+          :selected-model="selectedModel"
+          :model-choices="modelChoices"
+          :show-model-picker="showModelPicker"
+          :loading="loading"
+          :label="t.modelLabel"
+          @update:selected-model="emit('update:selectedModel', $event)"
+        />
+        <ReasoningEffortSlider
+          v-if="reasoningEffort"
+          :key="selectedModel"
+          :model="selectedModel"
+          :value="reasoningEffort"
+          :loading="loading"
+          :label="t.reasoningLabel"
+          :faster="t.effortFaster"
+          :stronger="t.effortStronger"
+          @change="emit('update:reasoningEffort', $event)"
+        />
+        <span class="ai-send-control">
+          <button
+            class="ai-send"
+            type="button"
+            :style="{ backgroundColor: color }"
+            :disabled="sendDisabled"
+            :aria-label="t.send"
+            @click="$emit('send')"
+          >
+            <svg class="ai-send-icon" width="19" height="19" viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                d="M3.4 4.6c-.4-1 .6-2 1.6-1.6l15.4 5.9c1.1.4 1.1 1.9 0 2.3l-7.2 2.5-2.6 7.1c-.4 1.1-1.9 1.1-2.3 0Z"
+                fill="var(--ai-c-ink-950, #151515)"
+                stroke="white"
+                stroke-width="1.7"
+                stroke-linejoin="round"
+              />
+            </svg>
+          </button>
+          <span class="ai-send-tooltip" aria-hidden="true">{{ t.sendMessage || t.send }}</span>
+        </span>
       </div>
     </div>
   </div>
@@ -179,8 +217,11 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import ComposerModelPicker from './ComposerModelPicker.vue';
 import AssistantIcon from './AssistantIcon.vue';
 import type { I18nMessages } from '../utils/i18n';
+import ReasoningEffortSlider from './ReasoningEffortSlider.vue';
+import type { EffortChoice } from '../utils/reasoningEffort';
 import type { SlashCommand } from '../composables/useSlashCommands';
 
 const props = withDefaults(
@@ -196,8 +237,9 @@ const props = withDefaults(
     pendingFile?: File | null;
     pendingImageThumbs: string[];
     acceptTypes: string;
-    hasBaseUrl: boolean;
+    uid: string;
     showModelPicker: boolean;
+    reasoningEffort?: EffortChoice;
     selectedModel: string;
     modelChoices: string[];
     formAutoFillEnabled?: boolean;
@@ -208,6 +250,7 @@ const props = withDefaults(
     historyEnabled?: boolean;
   }>(),
   {
+    reasoningEffort: undefined,
     pendingFile: null,
     formAutoFillEnabled: false,
     slashVisible: false,
@@ -220,6 +263,7 @@ const props = withDefaults(
 
 const emit = defineEmits<{
   'update:modelValue': [value: string];
+  'update:reasoningEffort': [value: EffortChoice];
   'update:selectedModel': [value: string];
   send: [];
   clearPendingFile: [];
@@ -238,8 +282,26 @@ const emit = defineEmits<{
   historyReset: [];
 }>();
 
+const toolsOpen = ref(false);
+const toolsRef = ref<HTMLElement>();
+const toolsTrigger = ref<HTMLButtonElement>();
+function closeTools() {
+  toolsOpen.value = false;
+  toolsTrigger.value?.focus();
+}
+function onToolsFocusOut(event: FocusEvent) {
+  if (!toolsRef.value?.contains(event.relatedTarget as Node | null)) toolsOpen.value = false;
+}
+function onOutsideTools(event: PointerEvent) {
+  if (!toolsRef.value?.contains(event.target as Node)) toolsOpen.value = false;
+}
+watch(
+  () => props.loading,
+  () => {
+    toolsOpen.value = false;
+  },
+);
 const fileInputRef = ref<HTMLInputElement>();
-const chatImageInputRef = ref<HTMLInputElement>();
 const textareaRef = ref<HTMLTextAreaElement>();
 const recallActive = ref(false);
 
@@ -261,6 +323,31 @@ const effectivePlaceholder = computed(() => {
   return `${props.placeholder} (${props.ctrlEnterToSend ? 'Ctrl+Enter' : props.t.newline})`;
 });
 
+const composerLabels = computed(() => {
+  if (props.t.title?.includes('助手')) {
+    return { attachment: '附件', attachmentHint: '添加图片或文档', fill: '填表' };
+  }
+  if (props.t.send === '送信') {
+    return { attachment: '添付', attachmentHint: '画像や書類を追加', fill: '入力' };
+  }
+  if (props.t.send === '전송') {
+    return { attachment: '첨부', attachmentHint: '이미지 또는 문서 추가', fill: '입력' };
+  }
+  return { attachment: 'Attach', attachmentHint: 'Add images or documents', fill: 'Fill' };
+});
+
+const attachmentAcceptTypes = computed(() =>
+  Array.from(
+    new Set([
+      ...props.acceptTypes
+        .split(',')
+        .map((type) => type.trim())
+        .filter(Boolean),
+      'image/*',
+    ]),
+  ).join(','),
+);
+
 function formatFileSize(bytes: number) {
   if (bytes < 1024) return `${bytes}B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)}KB`;
@@ -268,6 +355,7 @@ function formatFileSize(bytes: number) {
 }
 
 function openFilePicker() {
+  if (props.loading) return;
   fileInputRef.value?.click();
 }
 
@@ -279,14 +367,9 @@ function onFileChange(e: Event) {
   const target = e.target as HTMLInputElement;
   const file = target.files?.[0];
   target.value = '';
-  if (file) emit('fileSelect', file);
-}
-
-function onChatImageChange(e: Event) {
-  const target = e.target as HTMLInputElement;
-  const file = target.files?.[0];
-  target.value = '';
-  if (file) emit('chatImage', file);
+  if (!file || props.loading) return;
+  if (file.type.startsWith('image/')) emit('chatImage', file);
+  else emit('fileSelect', file);
 }
 
 function onTextareaPaste(event: ClipboardEvent) {
@@ -358,6 +441,7 @@ function onTextareaKeydown(e: KeyboardEvent) {
 }
 
 onMounted(() => {
+  document.addEventListener('pointerdown', onOutsideTools);
   void nextTick(() => {
     syncTextareaHeight();
     const wrapper = textareaRef.value?.closest('.ai-assistant-wrapper');
@@ -368,6 +452,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  document.removeEventListener('pointerdown', onOutsideTools);
   textareaResizeObserver?.disconnect();
   textareaResizeObserver = null;
 });

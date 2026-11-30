@@ -48,13 +48,11 @@ const checks = [
     validate: validateRuntimeConfig,
   },
   {
-    name: 'explicit demo provider health',
-    url: `${baseUrl}/health/provider`,
+    name: 'demo model discovery',
+    url: `${baseUrl}/models`,
     expectedStatus: 200,
-    validate: body => body?.status === 'UP'
-      && body?.provider === 'demo'
-      && body?.mode === 'demo'
-      && body?.mock === true,
+    validate: body => Array.isArray(body?.models)
+      && body.models.includes(body.defaultModel),
   },
   {
     name: 'deterministic demo chat pipeline',

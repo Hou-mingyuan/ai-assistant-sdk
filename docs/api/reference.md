@@ -72,7 +72,14 @@ data: [DONE]
 | --- | --- | --- |
 | `file` | multipart | 上传的文件。 |
 
-支持文本、Markdown、CSV、PDF、Word、Excel、JSON、XML、HTML、YAML 等常见格式。上传大小由 Spring multipart 配置和 `file-max-extracted-chars` 等限制共同控制。
+前端附件选择器与后端摘要、问答、翻译接口统一支持以下 17 种文档扩展名（不区分大小写）：
+
+- 文本：`.txt`、`.md`、`.markdown`、`.csv`、`.tsv`、`.log`、`.json`、`.xml`、`.html`、`.htm`、`.yml`、`.yaml`，按 UTF-8 读取。
+- PDF / Word / Excel：`.pdf`、`.docx`、`.doc`、`.xlsx`、`.xls`，由后端解析。
+
+文件上限为 10MB，同时受 Spring multipart 配置限制；`file-max-extracted-chars` 控制提取文本的字符数。支持浏览器未提供 MIME 或提供 `application/octet-stream` 的文件，PDF / Office 仍校验文件签名。图片通过同一附件入口选择，走图片对话流程。
+
+浏览器直连模式可读取上述 12 种文本格式；PDF / Word / Excel 需要在设置中开启「通过 Spring Boot 后端安全转发」。
 
 ### `POST /ai-assistant/file/translate`
 
@@ -101,31 +108,6 @@ data: [DONE]
 
 生产环境应保持 `url-fetch-ssrf-protection=true`，并限制抓取大小、超时和注入模型的字符数。
 
-## 导出
-
-### `POST /ai-assistant/export`
-
-把一组消息导出为 `xlsx`、`docx` 或 `pdf`。
-
-```json
-{
-  "format": "xlsx",
-  "title": "AI Assistant",
-  "messages": [
-    { "role": "user", "content": "hi" },
-    { "role": "assistant", "content": "hello" }
-  ]
-}
-```
-
-| 字段 | 说明 |
-| --- | --- |
-| `format` | `xlsx`、`docx` 或 `pdf`。 |
-| `title` | 导出标题。 |
-| `messages` | 需要导出的消息数组。 |
-
-跨域下载时，后端会暴露 `Content-Disposition`，便于前端读取建议文件名。
-
 ## 健康、统计和运行状态
 
 ### `GET /ai-assistant/health`
@@ -140,8 +122,4 @@ data: [DONE]
 
 返回不含密钥的运行时配置摘要，用于排查上下文路径、功能开关和限制值。生产环境仍建议只在可信网络或鉴权后访问。
 
-## 能力与管理接口
-
-- 能力发现接口见 [Capabilities API](./capabilities)。
-- 管理接口见 [Admin API](./admin)。
-- 聊天接口的更多错误码说明见 [Chat API](./chat)。
+聊天接口的错误码说明见 [Chat API](./chat)。

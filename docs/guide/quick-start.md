@@ -49,9 +49,9 @@ ai-assistant:
 | `/ai-assistant/stream` | POST | SSE 流式 |
 | `/ai-assistant/sse` | POST | 标准化 SSE（带事件类型） |
 | `/ai-assistant/health` | GET | 健康检查 |
-| `/ai-assistant/capabilities` | GET | 能力发现 |
-| `/ai-assistant/mcp` | POST | 实验性 MCP JSON-RPC 子集；默认关闭，需显式启用 |
-| `/ai-assistant/admin/overview` | GET | 实验性管理端点；默认关闭，需管理令牌 |
+| `/ai-assistant/models` | GET | 服务端模型列表 |
+| `/ai-assistant/file/summarize` | POST | 文档摘要或问答 |
+| `/ai-assistant/sessions` | GET / POST | 列出或创建会话 |
 
 ## 4. 前端集成
 
@@ -73,6 +73,6 @@ app.use(AiAssistant, { baseUrl: '/ai-assistant', locale: 'zh' })
 - 需要完整配置项：阅读 [配置说明](./configuration)。
 - 需要在 Starter 和独立服务之间做选择：阅读 [部署路径检查清单](./deployment-checklists)。
 - 需要对接远程独立服务：阅读 [前端连接独立服务](./frontend-standalone)。
-- 需要确认接口契约：阅读 [聊天 API](../api/chat) 和 [能力发现 API](../api/capabilities)。
+- 需要确认接口契约：阅读 [聊天 API](../api/chat) 和 [REST API 参考](../api/reference)。
 - 准备生产上线：阅读 [生产上线清单](./production-checklist)。
 - 核对稳定与实验能力：[能力矩阵](../CAPABILITY-MATRIX)。

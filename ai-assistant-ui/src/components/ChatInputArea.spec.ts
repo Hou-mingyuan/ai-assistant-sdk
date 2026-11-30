@@ -20,7 +20,7 @@ function mountInput(props: Record<string, unknown> = {}) {
       pendingFile: null,
       pendingImageThumbs: [],
       acceptTypes: '.txt,.pdf,.docx',
-      hasBaseUrl: true,
+      uid: 'ai-test',
       showModelPicker: false,
       selectedModel: 'gpt-4o-mini',
       modelChoices: ['gpt-4o-mini'],
@@ -73,43 +73,86 @@ describe('ChatInputArea', () => {
     w.unmount();
   });
 
-  it('emits fileSelect and chatImage when files are selected', async () => {
+  it('routes documents and images from a single attachment picker', async () => {
     const w = mountInput();
     const pdf = new File(['doc'], 'notes.txt', { type: 'text/plain' });
     const inputs = w.findAll('input[type="file"]');
+    expect(inputs).toHaveLength(1);
+    expect(inputs[0]!.attributes('accept')).toBe('.txt,.pdf,.docx,image/*');
+    expect(w.find('.ai-attach-image').exists()).toBe(false);
     Object.defineProperty(inputs[0]!.element, 'files', { value: [pdf], configurable: true });
     await inputs[0]!.trigger('change');
     expect(w.emitted('fileSelect')?.[0]).toEqual([pdf]);
+    expect(w.emitted('chatImage')).toBeUndefined();
 
     const img = new File(['png'], 'shot.png', { type: 'image/png' });
-    Object.defineProperty(inputs[1]!.element, 'files', { value: [img], configurable: true });
-    await inputs[1]!.trigger('change');
+    Object.defineProperty(inputs[0]!.element, 'files', { value: [img], configurable: true });
+    await inputs[0]!.trigger('change');
     expect(w.emitted('chatImage')?.[0]).toEqual([img]);
+    expect(w.emitted('fileSelect')).toHaveLength(1);
+    expect((inputs[0]!.element as HTMLInputElement).value).toBe('');
+    w.unmount();
+  });
+
+  it('does not accept attachments while a reply is loading', async () => {
+    const w = mountInput({ loading: true });
+    expect(w.find('.ai-tools-trigger').attributes('disabled')).toBeDefined();
+    const input = w.find('input[type="file"]');
+    Object.defineProperty(input.element, 'files', {
+      value: [new File(['png'], 'shot.png', { type: 'image/png' })],
+      configurable: true,
+    });
+    await input.trigger('change');
+    expect(w.emitted('chatImage')).toBeUndefined();
+    expect(w.emitted('fileSelect')).toBeUndefined();
     w.unmount();
   });
 
   it('emits triggerFormFill when form-fill toolbar button is clicked', async () => {
     const w = mountInput({ formAutoFillEnabled: true });
+    expect(w.find('.ai-form-fill-trigger').exists()).toBe(false);
+    await w.find('.ai-tools-trigger').trigger('click');
     await w.find('.ai-form-fill-trigger').trigger('click');
     expect(w.emitted('triggerFormFill')).toHaveLength(1);
     w.unmount();
   });
 
-  it('shows compact model selector only when multiple models are available', async () => {
-    const single = mountInput({ showModelPicker: true, modelChoices: ['gpt-4o-mini'] });
-    expect(single.find('.ai-model-mini-select').exists()).toBe(false);
-    single.unmount();
+  it('shows the active model inside the composer', () => {
+    const wrapper = mountInput({ showModelPicker: true, selectedModel: 'qwen-max' });
+    expect(wrapper.find('.ai-composer-model-name').text()).toBe('qwen-max');
+    expect(wrapper.find('.ai-composer-model-trigger').attributes('aria-label')).toBe(
+      'Model: qwen-max',
+    );
+    wrapper.unmount();
+  });
 
-    const multi = mountInput({
+  it('switches the model from the composer menu', async () => {
+    const wrapper = mountInput({
       showModelPicker: true,
-      selectedModel: 'gpt-4o-mini',
-      modelChoices: ['gpt-4o-mini', 'deepseek-chat'],
+      modelChoices: ['gpt-4o-mini', 'qwen-max'],
     });
-    const select = multi.find('select.ai-model-mini-select');
-    expect(select.exists()).toBe(true);
-    await select.setValue('deepseek-chat');
-    expect(multi.emitted('update:selectedModel')?.[0]).toEqual(['deepseek-chat']);
-    multi.unmount();
+    const picker = wrapper.find('.ai-composer-model-trigger');
+    await picker.trigger('pointerdown');
+    await picker.trigger('dblclick');
+    await picker.trigger('click');
+    expect(picker.attributes('aria-expanded')).toBe('true');
+    const options = wrapper.findAll('[role="menuitemradio"]');
+    expect(options).toHaveLength(2);
+    await options[1]!.trigger('click');
+
+    expect(wrapper.emitted('update:selectedModel')).toEqual([['qwen-max']]);
+    expect(wrapper.find('[role="menu"]').exists()).toBe(false);
+    wrapper.unmount();
+  });
+
+  it('disables model changes while generating and honors the picker option', async () => {
+    const wrapper = mountInput({ showModelPicker: true, loading: true });
+    expect(wrapper.find('.ai-composer-model-trigger').attributes('disabled')).toBeDefined();
+    await wrapper.setProps({ showModelPicker: false });
+    expect(wrapper.find('.ai-composer-model-trigger').exists()).toBe(false);
+    expect(wrapper.find('.ai-composer-model-chevron').exists()).toBe(false);
+    expect(wrapper.find('.ai-composer-model-name').text()).toBe('gpt-4o-mini');
+    wrapper.unmount();
   });
 
   it('emits pasteText on plain-text paste for clipboard form auto-fill detection', async () => {

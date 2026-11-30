@@ -16,12 +16,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- 前端公开配置移除没有消费者的 `readingMode`、`adminToken`、`onReaction`、`promptTemplates`、`enableSessionExport`、`showSystemPromptEditor`、`systemPromptStorageKey`、`systemPromptMaxInputChars`。升级时删除这些宿主选项以及 Web Component 的 `admin-token` / `show-system-prompt` 属性；后端管理令牌与系统提示功能不受影响。
+- Vue 默认入口与 core 入口共用插件安装逻辑；删除未使用的面板拖动实现与重复样式声明。
 - UI：K36a Prettier 格式化 53 个前端文件（无行为变更）
 - 安全与依赖：Spring Boot 升级至 3.5.16，Java Client 的 Jackson 声明升级至 2.18.9，容器构建升级 Alpine 运行时安全补丁
 - 独立服务的隐式默认 Provider 从 `openai` 改为明确标识的 `demo`，保证 `.env.example` 可零密钥启动；生产 Compose 仍默认 `openai`。依赖旧隐式行为的部署必须显式设置 `AI_ASSISTANT_PROVIDER=openai` 和 API Key
 
 ### Fixed
 
+- 重新生成及失败重试不再重复插入用户消息，保留原图片/当前页面内的文档附件与输入草稿。
+- 表单自动填充的 `allowLlmFallback` 接入实际模型请求，校验字段映射并支持取消、确认及撤销。
+- 零密钥自检使用有效的 `/models` 接口；大段代码保持在回复中，避免被已移除的 Canvas 展示路径吞掉。
 - UI：K44 修复 K36 长期被 Vue Boolean 默认 `false` 静默禁用的 bug
 - 构建：修复 bundle 体积门禁将 `runtime-dom.esm-bundler` chunk 误归类为 Vue 组件的问题
 - 协议：统一 REST、两种 SSE、Java Client、Vue 与 Web Component 的租户、request id 和结构化错误语义

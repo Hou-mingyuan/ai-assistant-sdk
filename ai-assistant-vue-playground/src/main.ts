@@ -6,7 +6,6 @@ const app = createApp(App);
 const assistantOptions: AiAssistantOptions = {
   baseUrl: import.meta.env.VITE_AI_ASSISTANT_BASE_URL || "/ai-assistant",
   accessToken: import.meta.env.VITE_AI_ASSISTANT_ACCESS_TOKEN || undefined,
-  adminToken: import.meta.env.VITE_AI_ASSISTANT_ADMIN_TOKEN || undefined,
   primaryColor: "#2457d6",
   position: "bottom-right",
   locale: "zh",
@@ -21,6 +20,7 @@ const assistantOptions: AiAssistantOptions = {
   /* L1: form auto-fill — 粘贴键值对到助手输入框，自动填入页面表单 */
   formAutoFill: {
     autoDetectPaste: true,
+    allowLlmFallback: true,
     autoDetectMinPairs: 2,
     // 演示页里有「客户/客户姓名」之类，加几条业务别名让匹配更容易命中
     synonyms: {

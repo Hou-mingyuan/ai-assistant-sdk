@@ -16,7 +16,6 @@ const ATTR_MAP: Record<string, keyof AiAssistantOptions> = {
   token: 'accessToken',
   'access-token': 'accessToken',
   'tenant-id': 'tenantId',
-  'admin-token': 'adminToken',
   'primary-color': 'primaryColor',
   position: 'position',
   theme: 'theme',
@@ -27,7 +26,6 @@ const ATTR_MAP: Record<string, keyof AiAssistantOptions> = {
   'max-messages': 'maxMessagesInMemory',
   'toggle-shortcut': 'toggleShortcut',
   'show-model-picker': 'showModelPicker',
-  'show-system-prompt': 'showSystemPromptEditor',
   'form-auto-fill': 'formAutoFill',
 };
 
@@ -35,7 +33,6 @@ const BOOLEAN_ATTRS = new Set([
   'persist-history',
   'persist-panel-state',
   'show-model-picker',
-  'show-system-prompt',
   'form-auto-fill',
 ]);
 
@@ -50,7 +47,6 @@ const DEFAULT_OPTIONS: AiAssistantOptions = {
   persistPanelState: true,
   locale: 'en',
   maxMessagesInMemory: 200,
-  showSystemPromptEditor: true,
   showModelPicker: true,
   formAutoFill: false,
   autoMountToBody: false,

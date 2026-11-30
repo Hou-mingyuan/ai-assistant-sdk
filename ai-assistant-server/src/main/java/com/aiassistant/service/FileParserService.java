@@ -11,8 +11,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.web.multipart.MultipartFile;
 
 /**
- * Extracts plain text from uploaded files. Supports txt, md, csv, json, xml, html, yml, pdf
- * (PDFBox), docx/xlsx (POI-OOXML), doc/xls (POI legacy).
+ * Extracts plain text from the types in {@link UploadedFileType}: text documents, pdf (PDFBox),
+ * docx/xlsx (POI-OOXML), doc/xls (POI legacy).
  *
  * <p>Dependencies are loaded via reflection so the Starter compiles without POI/PDFBox; missing
  * libraries produce clear error messages.
@@ -47,44 +47,32 @@ public class FileParserService {
             throw new IllegalArgumentException("File size exceeds 10MB limit");
         }
 
-        String filename = file.getOriginalFilename();
-        if (filename == null) filename = "";
-        String ext =
-                filename.contains(".")
-                        ? filename.substring(filename.lastIndexOf('.')).toLowerCase()
-                        : "";
+        UploadedFileType type = UploadedFileType.fromFilename(file.getOriginalFilename());
+        if (type == null) {
+            throw new IllegalArgumentException(
+                    "Unsupported file extension. Allowed: "
+                            + UploadedFileType.supportedExtensions());
+        }
 
-        assertMagicMatchesExtension(file, ext);
+        assertMagicMatchesExtension(file, type.extension());
 
-        String fileType = ext.isEmpty() ? "unknown" : ext.substring(1);
+        String fileType = type.extension().substring(1);
         log.info("Parsing uploaded file (type={}, size={}KB)", fileType, file.getSize() / 1024);
 
         try {
             String text =
-                    switch (ext) {
-                        case ".txt",
-                                ".md",
-                                ".csv",
-                                ".log",
-                                ".json",
-                                ".xml",
-                                ".html",
-                                ".yml",
-                                ".yaml" ->
-                                readAsText(file);
-                        case ".pdf" -> readPdf(file);
-                        case ".docx" -> readDocx(file);
-                        case ".doc" -> readDoc(file);
-                        case ".xlsx" -> readXlsx(file);
-                        case ".xls" -> readXls(file);
-                        default ->
-                                throw new IllegalArgumentException(
-                                        ext.isEmpty()
-                                                ? "Cannot determine file type (no extension). Supported: txt, md, csv, pdf, docx, doc, xlsx, xls, json, xml, html, yml"
-                                                : "Unsupported file type: "
-                                                        + ext
-                                                        + ". Supported: txt, md, csv, pdf, docx, doc, xlsx, xls, json, xml, html, yml");
-                    };
+                    type.isText()
+                            ? readAsText(file)
+                            : switch (type) {
+                                case PDF -> readPdf(file);
+                                case DOCX -> readDocx(file);
+                                case DOC -> readDoc(file);
+                                case XLSX -> readXlsx(file);
+                                case XLS -> readXls(file);
+                                default ->
+                                        throw new IllegalStateException(
+                                                "Missing file parser: " + type);
+                            };
             text = limitExtractedText(text, fileType);
             log.info("Extracted {} characters from uploaded {} file", text.length(), fileType);
             return text;

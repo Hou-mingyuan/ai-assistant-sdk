@@ -24,11 +24,10 @@ Include affected version/commit, reproduction steps, impact, and redacted logs.
 
 ### In scope
 
-- Authentication bypass around `X-AI-Token` / admin tokens.
+- Authentication bypass around `X-AI-Token`.
 - SSRF or unsafe outbound fetch via `UrlFetchService` / link preview.
 - PII leakage in logs, exports, or session stores when masking is enabled.
 - Prompt injection handling gaps that allow privilege escalation across tenants.
-- RAG / connector / MCP endpoints exposed without intended auth boundaries.
 - Dependency issues reachable through shipped defaults or CI gates.
 
 ### Out of scope
@@ -40,7 +39,7 @@ Include affected version/commit, reproduction steps, impact, and redacted logs.
 
 ## Secret Handling
 
-- Never commit `.env`, real `api-key`, `access-token`, `admin-token`, or `runtime-config-secret-key`.
+- Never commit `.env`, real `api-key`, or `access-token`.
 - Use [`.env.example`](.env.example) as the template; inject secrets via environment variables or Kubernetes Secrets.
 - Production baseline (see also [docs/guide/production-checklist.md](docs/guide/production-checklist.md)):
 
@@ -51,13 +50,12 @@ Include affected version/commit, reproduction steps, impact, and redacted logs.
 | `AI_ASSISTANT_ALLOWED_ORIGINS` | Explicit origins; **not** `*` |
 | `AI_ASSISTANT_ALLOW_QUERY_TOKEN_AUTH` | `false` in production |
 | `AI_ASSISTANT_URL_FETCH_SSRF_PROTECTION` | `true` unless tightly controlled |
-| Admin / MCP / connector management | Disabled unless behind trusted network + extra auth |
 
 ## Built-in Protections
 
 - **PII masking** (`pii-masking-enabled`, default on): phone, ID, bank card, email, IP patterns.
 - **Prompt injection detection** (log/audit; does not block by default).
-- **SSRF checks** on URL fetch with size/time limits and optional headless fetch off by default.
+- **SSRF checks** on URL fetch with size/time limits.
 - **Rate limiting** per IP/token (process-local; use Redis or gateway for multi-replica).
 - **Markdown output** sanitized in the Vue UI (DOMPurify).
 

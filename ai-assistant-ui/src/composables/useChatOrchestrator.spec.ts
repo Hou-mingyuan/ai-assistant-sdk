@@ -18,6 +18,7 @@ function setup(
   const editingText = ref('');
   const clearRenderCache = vi.fn();
   const send = vi.fn().mockResolvedValue(undefined);
+  const resend = vi.fn().mockResolvedValue(undefined);
   const emitFeedback = vi.fn();
 
   let controller: AbortController | null = overrides.controller ?? null;
@@ -31,6 +32,7 @@ function setup(
     editingText,
     clearRenderCache,
     send,
+    resend,
     getStreamAbortController: () => controller,
     setStreamAbortController: (c) => {
       controller = c;
@@ -45,7 +47,7 @@ function setup(
   return {
     orchestrator,
     state: { messages, loading, input, editingMsgIdx, editingText },
-    spies: { clearRenderCache, send, emitFeedback },
+    spies: { clearRenderCache, send, resend, emitFeedback },
     getController: () => controller,
     isStoppedByUser: () => stoppedByUser,
   };
@@ -107,7 +109,7 @@ describe('useChatOrchestrator', () => {
   });
 
   describe('regenerateAt', () => {
-    it('removes the assistant message, restores the user prompt to input, and triggers send', async () => {
+    it('delegates the existing user turn without replacing the draft or appending a user', async () => {
       const harness = setup({
         messages: [
           { role: 'user', content: 'hello world' },
@@ -115,17 +117,17 @@ describe('useChatOrchestrator', () => {
         ],
       });
 
+      harness.state.input.value = 'unsent draft';
       harness.orchestrator.regenerateAt(1);
 
-      expect(harness.state.messages.value).toHaveLength(1);
+      expect(harness.state.messages.value).toHaveLength(2);
       expect(harness.state.messages.value[0]).toEqual({ role: 'user', content: 'hello world' });
-      expect(harness.state.input.value).toBe('hello world');
-      expect(harness.spies.clearRenderCache).toHaveBeenCalledTimes(1);
-      await Promise.resolve();
-      expect(harness.spies.send).toHaveBeenCalledTimes(1);
+      expect(harness.state.input.value).toBe('unsent draft');
+      expect(harness.spies.resend).toHaveBeenCalledWith(0);
+      expect(harness.spies.send).not.toHaveBeenCalled();
     });
 
-    it('uses contentArchive when present and strips the image marker', async () => {
+    it('passes the image user turn intact to the replay pipeline', async () => {
       const harness = setup({
         messages: [
           { role: 'user', content: '🖼️ short text', contentArchive: '🖼️ full archive text' },
@@ -134,7 +136,9 @@ describe('useChatOrchestrator', () => {
       });
 
       harness.orchestrator.regenerateAt(1);
-      expect(harness.state.input.value).toBe('full archive text');
+      expect(harness.state.input.value).toBe('');
+      expect(harness.spies.resend).toHaveBeenCalledWith(0);
+      expect(harness.state.messages.value[0].contentArchive).toBe('🖼️ full archive text');
     });
 
     it('does nothing when loading or when target is not assistant', async () => {
@@ -162,7 +166,7 @@ describe('useChatOrchestrator', () => {
 
       harness.orchestrator.retryLastError(1);
       await Promise.resolve();
-      expect(harness.spies.send).toHaveBeenCalledTimes(1);
+      expect(harness.spies.resend).toHaveBeenCalledWith(0);
     });
 
     it('skips when the assistant content is a normal reply', async () => {

@@ -24,14 +24,7 @@ import { type ComputedRef, type Ref, ref } from 'vue';
 import type { AiAssistantOptions } from '../index';
 import type { ChatPayload, ChatRuntimeMeta, UrlPreviewResult } from '../utils/api';
 import type { I18nMessages } from '../utils/i18n';
-import {
-  type Message,
-  extractThinking,
-  extractToolCalls,
-  extractAgentSteps,
-  extractArtifacts,
-  promoteLargeCodeBlocks,
-} from '../types/message';
+import { type Message, extractThinking } from '../types/message';
 import {
   hasVisibleAssistantContent,
   isAssistantAbortError,
@@ -202,17 +195,11 @@ export function useSendStream(deps: UseSendStreamDeps) {
       lastFlushAt = performance.now();
       const prev = deps.messages.value[msgIndex];
       const sanitized = sanitizeAssistantContent(pending, tNow());
-      const { thinking, content: afterThink } = extractThinking(sanitized);
-      const { content: afterTools, toolCalls } = extractToolCalls(afterThink);
-      const { content: afterSteps, steps } = extractAgentSteps(afterTools);
-      const { content, artifacts } = extractArtifacts(afterSteps);
+      const { thinking, content } = extractThinking(sanitized);
       deps.messages.value[msgIndex] = {
         role: 'assistant',
         content,
         thinking: thinking || prev?.thinking,
-        toolCalls: toolCalls.length > 0 ? toolCalls : prev?.toolCalls,
-        agentSteps: steps.length > 0 ? steps : prev?.agentSteps,
-        artifacts: artifacts.length > 0 ? artifacts : prev?.artifacts,
         timestamp: prev?.timestamp,
         contentArchive: prev?.contentArchive,
         feedback: prev?.feedback,
@@ -248,42 +235,12 @@ export function useSendStream(deps: UseSendStreamDeps) {
       if (flushTimer) clearTimeout(flushTimer);
       if (raf) cancelAnimationFrame(raf);
       pending = sanitizeAssistantContent(pending, tNow());
-      const { thinking, content: afterThinkFinal } = extractThinking(pending);
-      const { content: afterToolsFinal, toolCalls } = extractToolCalls(afterThinkFinal);
-      const { content: afterStepsFinal, steps } = extractAgentSteps(afterToolsFinal);
-      const extracted = extractArtifacts(afterStepsFinal);
-      let content = extracted.content;
-      let artifacts = extracted.artifacts;
-      // 启发式保底：模型没按协议吐标签时，把大段围栏代码块提升为 artifact（仅收尾做一次）
-      if (artifacts.length === 0) {
-        const promoted = promoteLargeCodeBlocks(content);
-        if (promoted.artifacts.length > 0) {
-          content = promoted.content;
-          artifacts = promoted.artifacts;
-        }
-      }
-      artifacts.forEach((a) => {
-        a.status = 'done';
-      });
+      const { thinking, content } = extractThinking(pending);
       const prevDone = deps.messages.value[msgIndex];
-      const finalToolCalls = toolCalls.length > 0 ? toolCalls : prevDone?.toolCalls;
-      if (finalToolCalls)
-        finalToolCalls.forEach((tc) => {
-          if (tc.status === 'running') tc.status = 'done';
-        });
-      const finalSteps = steps.length > 0 ? steps : prevDone?.agentSteps;
-      if (finalSteps)
-        finalSteps.forEach((s) => {
-          if (s.status === 'running') s.status = 'done';
-        });
-      const finalArtifacts = artifacts.length > 0 ? artifacts : prevDone?.artifacts;
       deps.messages.value[msgIndex] = {
         role: 'assistant',
         content,
         thinking: thinking || prevDone?.thinking,
-        toolCalls: finalToolCalls,
-        agentSteps: finalSteps,
-        artifacts: finalArtifacts,
         timestamp: prevDone?.timestamp,
         contentArchive: prevDone?.contentArchive,
         feedback: prevDone?.feedback,
@@ -472,17 +429,23 @@ export function useSendStream(deps: UseSendStreamDeps) {
     return true;
   }
 
-  function prepareSendRequest(text: string) {
+  function prepareSendRequest(text: string, replayIndex?: number) {
+    const replay = replayIndex === undefined ? undefined : deps.messages.value[replayIndex];
     const userEntry: Message = { role: 'user', content: text, timestamp: Date.now() };
-    deps.messages.value.push(userEntry);
+    if (!replay) deps.messages.value.push(userEntry);
     const userMsgIdx = deps.messages.value.length - 1;
 
-    attachDirectImageUrlsToUserEntry(userEntry, text);
-    deps.input.value = '';
+    if (!replay) attachDirectImageUrlsToUserEntry(userEntry, text);
+    if (!replay) deps.input.value = '';
     deps.loading.value = true;
     deps.scrollToBottom(true);
 
-    const imageDataListForPayload = deps.pendingImageDataList.value.filter(Boolean);
+    const imageDataListForPayload = replay
+      ? replay.request?.kind === 'chat'
+        ? (replay.request.payload.imageDataList ??
+          (replay.request.payload.imageData ? [replay.request.payload.imageData] : []))
+        : (replay.imageThumbs ?? (replay.imageThumb ? [replay.imageThumb] : []))
+      : deps.pendingImageDataList.value.filter(Boolean);
     const imageThumbsForMessage = deps.pendingImageThumbs.value.slice(
       0,
       imageDataListForPayload.length,
@@ -491,13 +454,16 @@ export function useSendStream(deps: UseSendStreamDeps) {
       userEntry.imageThumb = imageThumbsForMessage[0];
       userEntry.imageThumbs = imageThumbsForMessage;
     }
-    deps.clearPendingImage();
+    if (!replay) deps.clearPendingImage();
 
-    const payload: ChatPayload = {
-      action: deps.mode.value,
-      text,
-      targetLang: deps.targetLang.value,
-    };
+    const payload: ChatPayload =
+      replay?.request?.kind === 'chat'
+        ? { ...replay.request.payload }
+        : {
+            action: deps.mode.value,
+            text,
+            targetLang: deps.targetLang.value,
+          };
     if (imageDataListForPayload.length > 0) {
       payload.imageData = imageDataListForPayload[0];
       payload.imageDataList = imageDataListForPayload;
@@ -507,6 +473,20 @@ export function useSendStream(deps: UseSendStreamDeps) {
       payload.webSearch = true;
     }
     applyPageContextPayloadOptions(payload, text, imageDataListForPayload.length > 0);
+
+    if (replay) {
+      // Explicit history prevents a regenerated earlier turn from seeing later turns.
+      payload.history = deps.messages.value
+        .slice(0, -1)
+        .slice(-12)
+        .map((m) => ({
+          role: m.role,
+          content: m.contentArchive ?? m.content,
+        }));
+    } else {
+      const { history: _history, sessionId: _sessionId, ...original } = payload;
+      userEntry.request = { kind: 'chat', payload: original };
+    }
 
     const sid = deps.activeSessionId.value;
     if (sid) payload.sessionId = sid;
@@ -660,13 +640,30 @@ export function useSendStream(deps: UseSendStreamDeps) {
     return false;
   }
 
-  async function send() {
+  async function send(replayIndex?: number) {
+    const replay = replayIndex === undefined ? undefined : deps.messages.value[replayIndex];
+    if (
+      replayIndex !== undefined &&
+      (!replay || replay.role !== 'user' || deps.loading.value || !resolveBaseUrl())
+    )
+      return;
     const localText = deps.input.value.trim();
-    if (localText && !deps.loading.value && completeLocalPageSnapshot(localText)) return;
+    if (!replay && localText && !deps.loading.value && completeLocalPageSnapshot(localText)) return;
 
-    const text = normalizeUserTextForSend();
+    const text = replay
+      ? replay.request?.kind === 'chat'
+        ? (replay.request.payload.text ?? '')
+        : (replay.contentArchive ?? replay.content).replace(/^🖼️\s*/, '')
+      : normalizeUserTextForSend();
     if (!text) return;
-    const { payload, requestStartedAt, userMsgIdx, msgIndex } = prepareSendRequest(text);
+    if (replayIndex !== undefined) {
+      deps.messages.value.splice(replayIndex + 1);
+      deps.clearRenderCache();
+    }
+    const { payload, requestStartedAt, userMsgIdx, msgIndex } = prepareSendRequest(
+      text,
+      replayIndex,
+    );
     let urlPreviewImgs: string[] = [];
     let streamDone = false;
 
@@ -742,6 +739,7 @@ export function useSendStream(deps: UseSendStreamDeps) {
 
   return {
     send,
+    resend: (userIndex: number) => send(userIndex),
     streamStartedAt,
     firstTokenAt,
     sanitizeAssistantContent: sanitizeForTemplate,

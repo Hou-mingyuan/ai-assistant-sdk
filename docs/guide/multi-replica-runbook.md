@@ -27,11 +27,6 @@ helm test <release>
 | 会话存储 | ✅ 自动 | `ai-session:{userId}` | Hash |
 | 会话记忆 | ✅ 自动 | `ai:memory:{sessionId}:messages` / `:facts` | String（TTL 24h） |
 | 配额 / 用量 | ✅ 自动 | `ai-usage:quota` / `ai-usage:u:{tenant}:{date}` / `ai-usage:r:{tenant}:{date}` / `ai-usage:tenants` / `ai-usage:g` | Hash / String / Set |
-| **RAG 向量库** | ❌ **仍是内存** | — | — |
-
-::: warning RAG 向量库例外
-RAG 向量库没有 Redis 变体，仓库也不交付外部向量数据库适配器。多副本 + `rag-enabled=true` 时，必须由宿主自行实现并提供共享 `VectorStore` Bean，再通过持久化、租户、维度和故障契约测试；否则各副本索引互不可见。
-:::
 
 四条 Redis 路径（限流 / 会话 / 记忆 / 配额）均为 **fail-open**：Redis 宕机时不抛错拖垮请求，而是优雅降级（限流/配额放行、会话读空、记忆读空、写不持久化），并按 30 秒节流打告警。生产仍需在 API 网关保留一道硬上限兜底。
 
@@ -131,7 +126,7 @@ Redis 密码建议走 Secret，不要写进 values 明文。
 
 ## 6. 上线前核对清单
 
-1. **启动日志**：`kubectl logs` 搜 `multi-replica`。理想状态是 `TOKEN_USAGE / SESSION / CONVERSATION_MEMORY` 三条告警都消失（只剩 `VECTOR_STORE`，且仅在启用 RAG 时才需处理）。
+1. **启动日志**：`kubectl logs` 搜 `multi-replica`。理想状态是 `TOKEN_USAGE / SESSION / CONVERSATION_MEMORY` 三条告警都消失。
 2. **存储后端自检**：调 `/runtime/config`，确认 `storage.distributed` 为 `true`：
 
 ```bash

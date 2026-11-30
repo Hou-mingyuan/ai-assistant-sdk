@@ -23,6 +23,8 @@ export interface UseChatOrchestratorDeps {
   editingText: Ref<string>;
   clearRenderCache: () => void;
   send: () => Promise<void> | void;
+  /** Replay an existing user turn without changing the current draft. */
+  resend: (userIndex: number) => Promise<void> | void;
   getStreamAbortController: () => AbortController | null;
   setStreamAbortController: (controller: AbortController | null) => void;
   setStreamStoppedByUser: (stopped: boolean) => void;
@@ -59,16 +61,7 @@ export function useChatOrchestrator(deps: UseChatOrchestratorDeps) {
     }
     if (userIdx < 0) return;
 
-    const userMsg = deps.messages.value[userIdx];
-    const userText = userMsg.contentArchive ?? userMsg.content;
-    const cleanText = userText.replace(/^🖼️\s*/, '');
-
-    deps.messages.value.splice(globalIdx, 1);
-    deps.clearRenderCache();
-    deps.input.value = cleanText;
-    nextTick(() => {
-      void deps.send();
-    });
+    void deps.resend(userIdx);
   }
 
   function retryLastError(globalIdx: number) {

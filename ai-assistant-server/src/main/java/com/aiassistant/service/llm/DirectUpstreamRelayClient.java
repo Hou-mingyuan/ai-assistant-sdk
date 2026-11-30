@@ -146,6 +146,10 @@ public class DirectUpstreamRelayClient {
                                     sse ->
                                             parseStreamEvent(
                                                     target.protocol(), sse.data(), inThinking))
+                            .switchIfEmpty(
+                                    Flux.error(
+                                            new IllegalStateException(
+                                                    "Upstream returned no assistant text")))
                             .concatWith(
                                     Flux.defer(
                                             () -> {
@@ -227,6 +231,14 @@ public class DirectUpstreamRelayClient {
     String buildChatUrl(UpstreamTarget target, boolean stream) {
         String clean = stripTrailingSlash(target.baseUri());
         return switch (target.protocol()) {
+            case "openai-responses" -> {
+                String root = clean.replaceFirst("/(?:responses|chat/completions|models)$", "");
+                yield root
+                        + (URI.create(root).getPath().isEmpty()
+                                        || "/".equals(URI.create(root).getPath())
+                                ? "/v1/responses"
+                                : "/responses");
+            }
             case "anthropic" -> {
                 if (clean.endsWith("/messages")) {
                     yield clean;
@@ -276,6 +288,7 @@ public class DirectUpstreamRelayClient {
                 yield versioned + "/models";
             }
             default -> {
+                clean = clean.replaceFirst("/(?:responses|chat/completions)$", "");
                 if (clean.endsWith("/models")) {
                     yield clean;
                 }
@@ -304,6 +317,9 @@ public class DirectUpstreamRelayClient {
             List<String> imageDataList,
             boolean stream) {
         return switch (target.protocol()) {
+            case "openai-responses" ->
+                    buildResponsesBody(
+                            target, systemPrompt, userMessage, history, imageDataList, stream);
             case "anthropic" ->
                     buildAnthropicBody(
                             target, systemPrompt, userMessage, history, imageDataList, stream);
@@ -314,7 +330,7 @@ public class DirectUpstreamRelayClient {
         };
     }
 
-    private ObjectNode buildOpenAiBody(
+    ObjectNode buildOpenAiBody(
             UpstreamTarget target,
             String systemPrompt,
             String userMessage,
@@ -325,6 +341,11 @@ public class DirectUpstreamRelayClient {
                 requestBuilder.buildRequestBody(
                         systemPrompt, userMessage, stream, history, target.model(), imageDataList);
         body.put("model", target.model());
+        if (target.reasoningEffort() != null) {
+            body.put("reasoning_effort", target.reasoningEffort());
+            body.set("max_completion_tokens", body.remove("max_tokens"));
+            body.remove("temperature");
+        }
         return body;
     }
 
@@ -383,6 +404,55 @@ public class DirectUpstreamRelayClient {
                 }
             }
         }
+        return body;
+    }
+
+    ObjectNode buildResponsesBody(
+            UpstreamTarget target,
+            String systemPrompt,
+            String userMessage,
+            List<ChatRequest.MessageItem> history,
+            List<String> imageDataList,
+            boolean stream) {
+        ObjectNode chat =
+                buildOpenAiBody(target, systemPrompt, userMessage, history, imageDataList, stream);
+        ObjectNode body = objectMapper.createObjectNode();
+        body.put("model", target.model());
+        body.put("stream", stream);
+        body.put("store", false);
+        if (target.reasoningEffort() != null) {
+            body.putObject("reasoning").put("effort", target.reasoningEffort());
+        }
+        ArrayNode input = body.putArray("input");
+        List<String> instructions = new ArrayList<>();
+        for (JsonNode message : chat.path("messages")) {
+            String role = message.path("role").asText("user");
+            JsonNode content = message.path("content");
+            if ("system".equals(role)) {
+                if (content.isTextual()) instructions.add(content.asText());
+                continue;
+            }
+            ObjectNode turn = input.addObject();
+            turn.put("role", role);
+            ArrayNode parts = turn.putArray("content");
+            String textType = "assistant".equals(role) ? "output_text" : "input_text";
+            if (content.isTextual()) {
+                parts.addObject().put("type", textType).put("text", content.asText());
+            } else if (content.isArray()) {
+                for (JsonNode part : content) {
+                    if ("image_url".equals(part.path("type").asText())) {
+                        parts.addObject()
+                                .put("type", "input_image")
+                                .put("image_url", part.path("image_url").path("url").asText());
+                    } else if ("text".equals(part.path("type").asText())) {
+                        parts.addObject()
+                                .put("type", textType)
+                                .put("text", part.path("text").asText());
+                    }
+                }
+            }
+        }
+        if (!instructions.isEmpty()) body.put("instructions", String.join("\n\n", instructions));
         return body;
     }
 
@@ -461,13 +531,33 @@ public class DirectUpstreamRelayClient {
         try {
             JsonNode root = objectMapper.readTree(raw);
             return switch (protocol) {
+                case "openai-responses" -> {
+                    if (root.hasNonNull("error"))
+                        throw new IllegalStateException(
+                                "Upstream Responses error: "
+                                        + root.path("error")
+                                                .path("message")
+                                                .asText("Request failed"));
+                    StringBuilder text = new StringBuilder();
+                    for (JsonNode item : root.path("output")) {
+                        for (JsonNode part : item.path("content")) {
+                            if ("output_text".equals(part.path("type").asText()))
+                                text.append(part.path("text").asText(""));
+                            if ("refusal".equals(part.path("type").asText()))
+                                text.append(part.path("refusal").asText(""));
+                        }
+                    }
+                    if (text.isEmpty())
+                        throw new IllegalStateException("Upstream returned no assistant text");
+                    yield text.toString();
+                }
                 case "anthropic" -> extractAnthropicBlocking(root);
                 case "gemini" ->
                         extractGeminiParts(
                                 root.path("candidates").path(0).path("content").path("parts"));
                 default -> extractOpenAiBlocking(root);
             };
-        } catch (Exception e) {
+        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
             throw new IllegalStateException("Failed to parse upstream response JSON", e);
         }
     }
@@ -554,6 +644,31 @@ public class DirectUpstreamRelayClient {
         try {
             JsonNode root = objectMapper.readTree(trimmed);
             List<String> out = new ArrayList<>();
+            if ("openai-responses".equals(protocol)) {
+                String type = root.path("type").asText("");
+                if (root.hasNonNull("error")
+                        || "response.failed".equals(type)
+                        || "response.incomplete".equals(type)
+                        || "error".equals(type)) {
+                    String message = root.path("error").path("message").asText("");
+                    if (message.isEmpty())
+                        message = root.path("response").path("error").path("message").asText("");
+                    if (message.isEmpty())
+                        message =
+                                root.path("response")
+                                        .path("incomplete_details")
+                                        .path("reason")
+                                        .asText("");
+                    if (message.isEmpty()) message = root.path("message").asText(type);
+                    return Flux.error(
+                            new IllegalStateException("Upstream Responses error: " + message));
+                }
+                if ("response.output_text.delta".equals(type)
+                        || "response.refusal.delta".equals(type)) {
+                    emitAnswer(root.path("delta").asText(""), inThinking, out::add);
+                }
+                return Flux.fromIterable(out);
+            }
             switch (protocol) {
                 case "anthropic" -> collectAnthropicStreamChunks(root, inThinking, out::add);
                 case "gemini" -> collectGeminiStreamChunks(root, inThinking, out::add);

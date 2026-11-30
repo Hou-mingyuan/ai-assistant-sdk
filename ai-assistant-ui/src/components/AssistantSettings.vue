@@ -13,27 +13,65 @@
           <AssistantIcon name="sliders-horizontal" :size="15" />
           <span class="ai-settings-title">{{ headingText }}</span>
         </div>
-        <div class="ai-settings-tabs" role="tablist">
+        <div class="ai-settings-tabs">
           <button
             type="button"
-            role="tab"
-            class="ai-settings-tab"
-            :class="{ active: activeTab === 'connection' }"
-            :aria-selected="activeTab === 'connection' ? 'true' : 'false'"
-            @click="activeTab = 'connection'"
-          >
-            {{ isZh ? '模型配置' : 'Model' }}
-          </button>
-          <button
-            type="button"
-            role="tab"
             class="ai-settings-tab"
             :class="{ active: activeTab === 'dock' }"
-            :aria-selected="activeTab === 'dock' ? 'true' : 'false'"
+            :aria-pressed="activeTab === 'dock' ? 'true' : 'false'"
             @click="activeTab = 'dock'"
           >
-            {{ isZh ? '外观与贴边' : 'Appearance' }}
+            {{ isZh ? '外观与隐藏' : 'Appearance' }}
           </button>
+        </div>
+        <div
+          ref="moreMenuRef"
+          class="ai-settings-more-wrap"
+          @keydown.esc.stop.prevent="closeMoreMenu"
+        >
+          <button
+            ref="moreButtonRef"
+            type="button"
+            class="ai-settings-more"
+            :class="{ 'is-active': moreOpen }"
+            :title="moreActionsLabel"
+            :aria-label="moreActionsLabel"
+            :aria-expanded="moreOpen ? 'true' : 'false'"
+            aria-haspopup="menu"
+            @click="moreOpen = !moreOpen"
+          >
+            <AssistantIcon name="ellipsis-vertical" :size="16" />
+          </button>
+          <div
+            v-if="moreOpen"
+            class="ai-settings-more-menu"
+            role="menu"
+            :aria-label="moreActionsLabel"
+          >
+            <button
+              type="button"
+              role="menuitem"
+              class="ai-settings-model-config"
+              @click="onMoreAction('open-model-config')"
+            >
+              <AssistantIcon name="sliders-horizontal" :size="14" />
+              <span>{{ isZh ? '模型配置' : 'Model configuration' }}</span>
+            </button>
+            <button type="button" role="menuitem" @click="onMoreAction('toggle-theme')">
+              <AssistantIcon :name="isDark ? 'sun' : 'moon'" :size="14" />
+              <span>{{ isDark ? t.themeToggleToLight : t.themeToggleToDark }}</span>
+            </button>
+            <button
+              v-if="hasMessages && !loading"
+              type="button"
+              role="menuitem"
+              class="ai-settings-clear"
+              @click="onMoreAction('clear-messages')"
+            >
+              <AssistantIcon name="trash-2" :size="14" />
+              <span>{{ t.clear }}</span>
+            </button>
+          </div>
         </div>
         <button
           type="button"
@@ -45,7 +83,7 @@
         </button>
       </div>
 
-      <!-- Tab 1: Unified Multi-Provider Model & Optional Relay Settings -->
+      <!-- Model configuration is opened from More actions. -->
       <div v-if="activeTab === 'connection'" class="ai-conn-section">
         <DirectProviderPanel
           v-model:providers="draft.providers"
@@ -80,7 +118,7 @@
         </div>
       </div>
 
-      <!-- Tab 2: Theme Color & 6 Edge-Dock Orb Styles -->
+      <!-- Default settings view: theme and edge-dock appearance. -->
       <div v-else class="ai-appearance-section">
         <div class="ai-theme-card" :class="{ 'is-dark': isDark }">
           <div class="ai-theme-card-head">
@@ -108,7 +146,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import AssistantIcon from './AssistantIcon.vue';
 import ColorThemeSwitcher from './ColorThemeSwitcher.vue';
 import DirectProviderPanel from './DirectProviderPanel.vue';
@@ -133,6 +171,8 @@ const props = defineProps<{
   hostAccessToken?: string;
   isDark: boolean;
   isZh: boolean;
+  hasMessages?: boolean;
+  loading?: boolean;
   t: I18nMessages;
 }>();
 
@@ -141,10 +181,16 @@ const emit = defineEmits<{
   'update:themePalette': [value: ThemePresetId];
   'save-connection': [config: ConnectionConfig];
   'reset-connection': [];
+  'toggle-theme': [];
+  'clear-messages': [];
   close: [];
 }>();
 
-const activeTab = ref<'connection' | 'dock'>('connection');
+const activeTab = ref<'connection' | 'dock'>('dock');
+const moreOpen = ref(false);
+const moreMenuRef = ref<HTMLElement | null>(null);
+const moreButtonRef = ref<HTMLButtonElement | null>(null);
+const moreActionsLabel = computed(() => (props.isZh ? '更多操作' : 'More actions'));
 const draft = reactive<ConnectionConfig>(cloneConfig(props.connectionConfig));
 const statusNotice = ref('');
 const statusOk = ref(true);
@@ -166,13 +212,42 @@ watch(
   { deep: true },
 );
 
-const headingText = computed(
-  () => props.t.assistantSettingsTitle || (props.isZh ? '小助手设置' : 'Settings'),
+const headingText = computed(() =>
+  activeTab.value === 'connection'
+    ? props.isZh
+      ? '模型配置'
+      : 'Model configuration'
+    : props.t.assistantSettingsTitle || (props.isZh ? '小助手设置' : 'Settings'),
 );
 const dockHeadingText = computed(
   () =>
     props.t.edgeDockSettingsTitle || (props.isZh ? '悬浮球侧边隐藏样式' : 'Edge-Dock Orb Style'),
 );
+
+function closeMoreMenu() {
+  moreOpen.value = false;
+  moreButtonRef.value?.focus();
+}
+
+function onMoreAction(action: 'open-model-config' | 'toggle-theme' | 'clear-messages') {
+  closeMoreMenu();
+  if (action === 'open-model-config') activeTab.value = 'connection';
+  else if (action === 'toggle-theme') emit('toggle-theme');
+  else emit('clear-messages');
+}
+
+function onOutsidePointerDown(event: PointerEvent) {
+  if (
+    moreOpen.value &&
+    event.target instanceof Node &&
+    !moreMenuRef.value?.contains(event.target)
+  ) {
+    moreOpen.value = false;
+  }
+}
+
+onMounted(() => document.addEventListener('pointerdown', onOutsidePointerDown));
+onBeforeUnmount(() => document.removeEventListener('pointerdown', onOutsidePointerDown));
 
 function onProviderStatus(payload: { ok: boolean; text: string }) {
   statusOk.value = payload.ok;
@@ -249,6 +324,8 @@ function onResetConnection() {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
 }
 .ai-settings-title-wrap {
   display: inline-flex;
@@ -264,6 +341,8 @@ function onResetConnection() {
   border-radius: 8px;
   background: rgba(148, 163, 184, 0.14);
   gap: 2px;
+  margin-left: auto;
+  white-space: nowrap;
 }
 .ai-settings-tab {
   border: 0;
@@ -287,7 +366,13 @@ function onResetConnection() {
   background: #1e293b;
   color: var(--ai-theme-mark-dark, #8fb4ff);
 }
-.ai-settings-close {
+.ai-settings-more-wrap {
+  position: relative;
+  display: inline-flex;
+  flex: 0 0 auto;
+}
+.ai-settings-close,
+.ai-settings-more {
   width: 26px;
   height: 26px;
   border: 0;
@@ -299,10 +384,62 @@ function onResetConnection() {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  flex: 0 0 auto;
 }
-.ai-settings-close:hover {
+.ai-settings-close:hover,
+.ai-settings-more:hover,
+.ai-settings-more.is-active {
   opacity: 1;
   background: rgba(148, 163, 184, 0.16);
+}
+.ai-settings-close:focus-visible,
+.ai-settings-more:focus-visible,
+.ai-settings-more-menu button:focus-visible {
+  outline: 2px solid var(--ai-theme-via, #2457d6);
+  outline-offset: 2px;
+}
+.ai-settings-more-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 1;
+  min-width: 148px;
+  padding: 5px;
+  border: 1px solid var(--ai-color-border-strong, rgba(148, 163, 184, 0.3));
+  border-radius: 10px;
+  background: var(--ai-color-bg-elevated, #ffffff);
+  box-shadow: var(--ai-shadow-md, 0 8px 24px rgba(15, 23, 42, 0.16));
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ai-settings-more-menu button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 32px;
+  padding: 6px 9px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font-size: 12px;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.ai-settings-more-menu button:hover {
+  background: rgba(148, 163, 184, 0.14);
+}
+.ai-settings-more-menu .ai-settings-clear {
+  color: #dc2626;
+}
+.ai-settings-backdrop.ai-dark .ai-settings-more-menu {
+  background: #141923;
+}
+.ai-settings-backdrop.ai-dark .ai-settings-clear {
+  color: #f87171;
 }
 .ai-appearance-section {
   display: flex;

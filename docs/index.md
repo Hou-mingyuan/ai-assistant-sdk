@@ -29,10 +29,10 @@ hero:
 features:
   - title: 即插即用
     details: 一个 Maven 依赖 + 一行配置即可启用，支持 OpenAI / DeepSeek / 通义千问 / GLM 等多种 LLM
-  - title: MCP Server
-    details: 实验性的 HTTP JSON-RPC 子集，仅含 initialize、tools/list、tools/call，默认关闭
+  - title: 文档问答
+    details: 统一附件入口，支持 17 种文档格式的上传、解析、摘要与问答
   - title: 可扩展 SPI
-    details: ChatInterceptor / AssistantCapability / ConversationMemoryProvider 三大扩展点，深度定制
+    details: ChatInterceptor / ToolDefinition / ConversationMemoryProvider 三大扩展点，深度定制
   - title: 可验证的发布候选版
     details: 核心 REST/SSE 有自动化与浏览器测试；上线前仍需按安全、容量和供应商条件逐项验收
 ---

@@ -637,6 +637,9 @@ public class AiAssistantController {
                         return Flux.just("[QUOTA_EXCEEDED] " + e.getMessage());
                     }
                     String msg = e.getMessage();
+                    if (msg != null && msg.startsWith("Upstream ")) {
+                        return Flux.just("[LLM_ERROR] " + msg);
+                    }
                     if (msg != null
                             && (msg.contains("429") || msg.toLowerCase().contains("rate limit"))) {
                         return Flux.just("[RATE_LIMITED] " + msg);

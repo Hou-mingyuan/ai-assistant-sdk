@@ -1,9 +1,9 @@
 import type { App } from 'vue';
 import { createApp } from 'vue';
 import AiAssistant from './components/AiAssistant.vue';
-import type { AiAssistantOptions } from './index';
+import type { AiAssistantOptions } from './types/options';
 
-export type { AiAssistantOptions } from './index';
+export type { AiAssistantOptions } from './types/options';
 
 const defaultOptions: AiAssistantOptions = {
   baseUrl: '/ai-assistant',
@@ -13,14 +13,9 @@ const defaultOptions: AiAssistantOptions = {
   persistHistory: false,
   locale: 'en',
   accessToken: undefined,
-  adminToken: undefined,
-  enableSessionExport: false,
   maxMessagesInMemory: 200,
   maxTotalCharsInMemory: 4_000_000,
   maxUserMessageChars: 120_000,
-  showSystemPromptEditor: true,
-  systemPromptStorageKey: 'ai-assistant-chat-system-prompt',
-  systemPromptMaxInputChars: 4000,
   showModelPicker: true,
   selectedModelStorageKey: 'ai-assistant-selected-model',
 };

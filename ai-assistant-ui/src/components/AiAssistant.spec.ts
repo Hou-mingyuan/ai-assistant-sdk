@@ -105,8 +105,8 @@ describe('AiAssistant streamlined widget', () => {
     await flushPromises();
 
     const tabs = wrapper.findAll('.ai-settings-tab');
-    expect(tabs).toHaveLength(2);
-    await tabs[1].trigger('click');
+    expect(tabs).toHaveLength(1);
+    await tabs[0].trigger('click');
     await flushPromises();
 
     const styleCards = wrapper.findAll('.ai-dock-style-card');
@@ -149,7 +149,25 @@ describe('AiAssistant streamlined widget', () => {
     wrapper.unmount();
   });
 
-  it('uploads pending file with user question to /file/summarize', async () => {
+  it.each([
+    'txt',
+    'md',
+    'markdown',
+    'csv',
+    'tsv',
+    'log',
+    'json',
+    'xml',
+    'html',
+    'htm',
+    'yml',
+    'yaml',
+    'pdf',
+    'docx',
+    'doc',
+    'xlsx',
+    'xls',
+  ])('selects and uploads .%s with a question to /file/summarize', async (extension) => {
     const wrapper = mount(AiAssistant, {
       attachTo: document.body,
       global: {
@@ -166,13 +184,17 @@ describe('AiAssistant streamlined widget', () => {
     firePointer(window, 'pointerup', 10, 10);
     await flushPromises();
 
-    const doc = new File(['hello contract'], 'contract.txt', { type: 'text/plain' });
+    const doc = new File(['hello contract'], `contract.${extension}`, {
+      type: 'application/octet-stream',
+    });
     const fileInput = wrapper.find('.ai-footer input[type="file"]');
+    expect(fileInput.attributes('accept')?.split(',')).toContain(`.${extension}`);
+    expect(fileInput.attributes('accept')?.split(',')).toContain('image/*');
     Object.defineProperty(fileInput.element, 'files', { value: [doc], configurable: true });
     await fileInput.trigger('change');
     await flushPromises();
 
-    expect(wrapper.find('.ai-pending-file').text()).toContain('contract.txt');
+    expect(wrapper.find('.ai-pending-file').text()).toContain(doc.name);
 
     await wrapper.find('textarea.ai-footer-textarea').setValue('What is the termination clause?');
     await wrapper.find('.ai-send').trigger('click');
@@ -182,6 +204,7 @@ describe('AiAssistant streamlined widget', () => {
     expect(summarizeCall).toBeTruthy();
     const sentForm = summarizeCall![1]?.body as FormData;
     expect(sentForm.get('question')).toBe('What is the termination clause?');
+    expect((sentForm.get('file') as File).name).toBe(doc.name);
 
     expect(wrapper.find('.ai-panel').text()).toContain('What is the termination clause?');
     expect(wrapper.find('.ai-panel').text()).toContain(
@@ -256,8 +279,9 @@ describe('AiAssistant streamlined widget', () => {
       await wrapper.find('.ai-header-settings').trigger('click');
       await flushPromises();
 
-      // Simplified settings view shows multi-provider config & Edge Dock tabs directly without backend-mode switch
-      expect(wrapper.findAll('.ai-settings-tab')).toHaveLength(2);
+      expect(wrapper.findAll('.ai-settings-tab')).toHaveLength(1);
+      await wrapper.find('.ai-settings-more').trigger('click');
+      await wrapper.find('.ai-settings-model-config').trigger('click');
       expect(wrapper.findAll('.ai-conn-mode-btn')).toHaveLength(0);
 
       expect(wrapper.findAll('.ai-prov-item')).toHaveLength(1);
@@ -283,10 +307,11 @@ describe('AiAssistant streamlined widget', () => {
       await wrapper.find('.ai-prov-add-model-btn').trigger('click');
       expect(wrapper.findAll('.ai-conn-chip')).toHaveLength(3);
 
-      const chatChip = wrapper
+      const reasonerChip = wrapper
         .findAll('.ai-conn-chip')
-        .find((el) => el.text().trim() === 'deepseek-chat');
-      await chatChip!.trigger('click');
+        .find((el) => el.text().trim() === 'deepseek-reasoner');
+      expect((reasonerChip!.get('input').element as HTMLInputElement).checked).toBe(false);
+      await reasonerChip!.get('input').setValue(true);
 
       await wrapper.find('.ai-conn-btn-primary').trigger('click');
       await flushPromises();
@@ -314,7 +339,19 @@ describe('AiAssistant streamlined widget', () => {
       expect(saved.directBaseUrl).toBe('https://api.deepseek.com/v1');
       expect(saved.directModel).toBe('deepseek-chat');
       expect(saved.directApiKey).toBe('sk-direct-test');
-      expect(wrapper.find('.ai-title-subtitle').text()).toBe('deepseek-chat');
+      expect(wrapper.find('.ai-composer-model-name').text()).toBe('deepseek-chat');
+      expect(wrapper.find('.ai-header .ai-composer-model-trigger').exists()).toBe(false);
+      await wrapper.find('.ai-composer-model-trigger').trigger('click');
+      await wrapper.find('.ai-composer-model-option').trigger('keydown', { key: 'Escape' });
+      expect(wrapper.find('.ai-composer-model-menu').exists()).toBe(false);
+      expect(wrapper.find('.ai-panel').exists()).toBe(true);
+      await wrapper.find('.ai-composer-model-trigger').trigger('click');
+      await wrapper.findAll('.ai-composer-model-option')[2]!.trigger('click');
+      await flushPromises();
+      expect(wrapper.find('.ai-composer-model-name').text()).toBe('deepseek-reasoner');
+      expect(
+        JSON.parse(localStorage.getItem('ai-assistant-connection-config-v1') || '{}').directModel,
+      ).toBe('deepseek-reasoner');
 
       await wrapper.find('textarea.ai-footer-textarea').setValue('你好，测试直连');
       await wrapper.find('.ai-send').trigger('click');
@@ -324,6 +361,7 @@ describe('AiAssistant streamlined widget', () => {
         ([u]) => String(u) === 'https://api.deepseek.com/v1/chat/completions',
       );
       expect(directChatCall).toBeTruthy();
+      expect(JSON.parse(String(directChatCall![1]?.body)).model).toBe('deepseek-reasoner');
       expect((directChatCall![1]?.headers as Record<string, string>).Authorization).toBe(
         'Bearer sk-direct-test',
       );
@@ -376,6 +414,7 @@ describe('AiAssistant streamlined widget', () => {
         const headers = new Headers(init?.headers);
         expect(headers.get('X-AI-Upstream-Key')).toBe('sk-byok-relay');
         expect(headers.get('X-AI-Upstream-Model')).toBe('gpt-5.4-mini');
+        expect(headers.get('X-AI-Upstream-Reasoning-Effort')).toBe('high');
         const stream = new ReadableStream({
           start(controller) {
             controller.enqueue(encoder.encode('data: 代理转发成功\n\n'));
@@ -391,6 +430,7 @@ describe('AiAssistant streamlined widget', () => {
         const headers = new Headers(init?.headers);
         expect(headers.get('X-AI-Upstream-Base-Url')).toBe('https://api.openai.com/v1');
         expect(headers.get('X-AI-Upstream-Key')).toBe('sk-byok-relay');
+        expect(headers.get('X-AI-Upstream-Reasoning-Effort')).toBe('high');
         return new Response(JSON.stringify({ success: true, result: 'PDF 合同条款摘要完成' }), {
           status: 200,
           headers: { 'Content-Type': 'application/json' },
@@ -420,6 +460,9 @@ describe('AiAssistant streamlined widget', () => {
       await wrapper.find('.ai-header-settings').trigger('click');
       await flushPromises();
 
+      await wrapper.find('.ai-settings-more').trigger('click');
+      await wrapper.find('.ai-settings-model-config').trigger('click');
+
       // No server model is configured; relay is available without a capability flag.
       const relayCheckbox = wrapper.find('.ai-prov-relay-toggle input[type="checkbox"]');
       expect(relayCheckbox.exists()).toBe(true);
@@ -434,13 +477,19 @@ describe('AiAssistant streamlined widget', () => {
         .findAll('.ai-conn-chip')
         .find((el) => el.text().trim() === 'gpt-5.4-mini');
       expect(gpt54MiniChip).toBeTruthy();
-      await gpt54MiniChip!.trigger('click');
+      await gpt54MiniChip!.get('input').setValue(true);
+      await wrapper.get('button[aria-label="移除 gpt-4o-mini"]').trigger('click');
+      expect(wrapper.get('.ai-prov-selection-name').text()).toBe('gpt-5.4-mini');
+      expect(wrapper.get('.ai-prov-active-tag').text()).toContain('1');
 
       await wrapper.find('.ai-conn-btn-primary').trigger('click');
       await flushPromises();
       await wrapper.find('.ai-settings-close').trigger('click');
       await flushPromises();
 
+      await wrapper.get('.ai-effort-trigger').trigger('click');
+      await wrapper.get('input[type="range"]').setValue('3');
+      await wrapper.get('input[type="range"]').trigger('keydown', { key: 'Escape' });
       await wrapper.find('textarea.ai-footer-textarea').setValue('你好，经由后端转发');
       await wrapper.find('.ai-send').trigger('click');
       await flushPromises();
@@ -492,9 +541,9 @@ describe('AiAssistant streamlined widget', () => {
       await flushPromises();
 
       const tabs = wrapper.findAll('.ai-settings-tab');
-      expect(tabs).toHaveLength(2);
-      expect(tabs[1].text()).toBe('外观与贴边');
-      await tabs[1].trigger('click');
+      expect(tabs).toHaveLength(1);
+      expect(tabs[0].text()).toBe('外观与隐藏');
+      await tabs[0].trigger('click');
       await flushPromises();
 
       expect(wrapper.find('.ai-theme-card').exists()).toBe(true);
@@ -551,6 +600,7 @@ describe('AiAssistant streamlined widget', () => {
 
       // 1) Non-KV input clicked with form-fill trigger shows status toast instead of failing silently
       await wrapper.find('textarea.ai-footer-textarea').setValue('普通聊天文字');
+      await wrapper.find('.ai-tools-trigger').trigger('click');
       await wrapper.find('.ai-form-fill-trigger').trigger('click');
       await flushPromises();
       expect(wrapper.find('.ai-status-toast').text()).toContain('未识别到');

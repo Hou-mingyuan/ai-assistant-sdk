@@ -4,10 +4,6 @@
  * The product identity is ink black, graphite and white. Semantic status
  * colors remain available for success, warning, danger and information.
  */
-
-/* 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€
- * Global font + smoothing
- * 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€ */
 .ai-assistant-wrapper,
 .ai-assistant-wrapper * {
   font-family: var(--ai-font-display);
@@ -32,10 +28,6 @@
 .ai-form-fill-overlay {
   --ai-bean-mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><path fill='black' d='M32 6c11 0 22 9.5 22 23 0 8-3.6 14.6-8.4 19-3.4 3.1-7.6 4.7-13 4.7-7.4 0-13-3.4-16.8-7.8C11.8 40 9.6 33.4 9.6 27 9.6 14 21 6 32 6Z'/><path fill='white' fill-opacity='0.32' d='M22.5 16c4.3-2 9-2.6 13.4-1.4-5.4 1.6-9.7 5.3-12.4 10-1.8-2.8-2.5-5.8-1-8.6Z'/></svg>");
 }
-
-/* 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€
- * FAB - star-only launcher
- * 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€ */
 /* Liquid glass orb FAB launcher (Plan B) with blinking botvisor mark */
 .ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-fab {
   width: 58px;
@@ -734,19 +726,13 @@
     opacity: 0;
   }
 }
-
-/* 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€
- * Panel 鈥?white surface, rounded, soft shadow
- * 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€ */
 .ai-assistant-wrapper.panel-mounted {
-  width: min(480px, calc(100vw - 24px));
   height: 600px;
 }
 .ai-assistant-wrapper.ai-assistant-wrapper .ai-panel {
   border-radius: var(--ai-radius-xl) !important;
   border: 1px solid var(--ai-color-border) !important;
   background: linear-gradient(180deg, #ffffff 0%, #fafafd 100%) !important;
-  box-shadow: var(--ai-shadow-lg) !important;
   color: var(--ai-color-text-primary);
   overflow: hidden;
 }
@@ -763,8 +749,6 @@
   display: none;
   animation: none;
 }
-
-/* Round 23 — model visibility and diagnostics --------------------------- */
 
 .ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-input-risk {
   display: flex;
@@ -793,23 +777,23 @@
   border-color: rgba(245, 158, 11, 0.18);
   color: #f7cf8f;
 }
-
-/* Round 25 — assistant response metadata -------------------------------- */
 .ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-msg-footer {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   flex-wrap: wrap;
   gap: 8px;
-  max-width: min(720px, calc(100% - 44px));
-  margin: 5px 0 0 42px;
+  max-width: none;
+  margin: 0;
+  padding: 6px 12px;
+  border-top: 1px solid var(--ai-color-divider);
+  background: var(--ai-color-surface);
 }
 
 .ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-msg-meta {
-  display: flex;
+  display: inline-flex;
   flex-wrap: wrap;
-  gap: 5px;
-  max-width: min(720px, calc(100% - 44px));
-  margin: 5px 0 0 42px;
+  max-width: none;
   color: #8a94a8;
 }
 
@@ -819,12 +803,10 @@
   gap: 5px;
   min-width: 0;
   max-width: 220px;
-  height: 22px;
   padding: 0 8px;
   border: 1px solid rgba(17, 17, 17, 0.08);
   border-radius: 999px;
   background: rgba(248, 250, 255, 0.78);
-  font-size: 11px;
   font-weight: 750;
   white-space: nowrap;
   overflow: hidden;
@@ -865,15 +847,10 @@
   background: linear-gradient(180deg, #171717 0%, #0a0a0a 100%) !important;
   border-color: var(--ai-color-border-strong) !important;
 }
-
-/* 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€
- * Header
- * 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€ */
 .ai-assistant-wrapper.ai-assistant-wrapper .ai-header {
   background: transparent !important;
   border-bottom: 1px solid var(--ai-color-divider);
   color: var(--ai-color-text-primary);
-  padding: var(--ai-space-3) var(--ai-space-4) !important;
   gap: var(--ai-space-2);
 }
 .ai-assistant-wrapper.ai-assistant-wrapper .ai-header-spacer {
@@ -913,17 +890,12 @@
   color: var(--ai-color-text-primary);
   background: var(--ai-color-surface);
 }
-
-/* 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€
- * Message list + bubbles
- * 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€ */
 .ai-assistant-wrapper.ai-assistant-wrapper .ai-bubble {
   padding: var(--ai-space-3) var(--ai-space-4) !important;
   border-radius: var(--ai-radius-lg) !important;
   font-size: var(--ai-text-base);
   line-height: var(--ai-leading-loose);
   letter-spacing: var(--ai-tracking-base);
-  box-shadow: var(--ai-shadow-sm);
   max-width: 86%;
 }
 .ai-assistant-wrapper.ai-assistant-wrapper .ai-bubble pre {
@@ -949,7 +921,6 @@
 
 /* Greeting / starter / quick-prompt chips */
 .ai-assistant-wrapper.ai-assistant-wrapper .ai-empty {
-  padding: 10px 12px;
   color: var(--ai-color-text-secondary);
   font-family: var(--ai-font-display);
   text-align: center;
@@ -969,7 +940,6 @@
 }
 .ai-assistant-wrapper.ai-assistant-wrapper .ai-empty p {
   margin: 0;
-  font-size: var(--ai-text-lg);
   font-weight: 600;
   color: var(--ai-color-text-primary);
   background: none;
@@ -998,10 +968,6 @@
   color: var(--ai-color-text-primary) !important;
   background: var(--ai-color-primary-softer) !important;
   transform: translateY(-1px);
-  box-shadow: var(--ai-shadow-sm);
-}
-.ai-assistant-wrapper.ai-assistant-wrapper .ai-empty-starter-icon {
-  color: var(--ai-color-primary);
 }
 .ai-assistant-wrapper [class*='quick-prompt'] button {
   background: var(--ai-color-bg-elevated) !important;
@@ -1019,10 +985,6 @@
   color: var(--ai-color-primary-strong) !important;
   background: var(--ai-color-primary-softer) !important;
 }
-
-/* 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€
- * Footer / input
- * 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€ */
 .ai-assistant-wrapper.ai-assistant-wrapper .ai-footer,
 .ai-assistant-wrapper [class*='ai-footer'] {
   background: var(--ai-color-bg-canvas) !important;
@@ -1033,7 +995,6 @@
   background: var(--ai-color-bg-elevated) !important;
   color: var(--ai-color-text-primary) !important;
   border: 1px solid var(--ai-color-border) !important;
-  border-radius: var(--ai-radius-md) !important;
   padding: var(--ai-space-3) var(--ai-space-4) !important;
   font-family: var(--ai-font-display) !important;
   font-size: var(--ai-text-base);
@@ -1043,13 +1004,9 @@
     box-shadow var(--ai-dur-fast) var(--ai-ease-out);
   resize: none;
 }
-.ai-assistant-wrapper.ai-assistant-wrapper .ai-footer-textarea::placeholder {
-  color: var(--ai-color-text-tertiary);
-}
 .ai-assistant-wrapper.ai-assistant-wrapper .ai-footer-textarea:focus {
   outline: none;
   border-color: var(--ai-color-primary) !important;
-  box-shadow: 0 0 0 3px var(--ai-color-primary-softer) !important;
 }
 .ai-assistant-wrapper [class*='ai-mode-tabs'] {
   display: flex;
@@ -1091,10 +1048,6 @@
     filter var(--ai-dur-fast) var(--ai-ease-out),
     box-shadow var(--ai-dur-fast) var(--ai-ease-out);
 }
-
-/* 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€
- * Slash command panel
- * 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€ */
 .ai-assistant-wrapper [class*='ai-slash'] {
   background: var(--ai-color-bg-elevated) !important;
   border: 1px solid var(--ai-color-border) !important;
@@ -1112,10 +1065,6 @@
   background: var(--ai-color-primary-softer) !important;
   color: var(--ai-color-primary-strong) !important;
 }
-
-/* 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€
- * Dialog (shared with FormAutoFillDialog / KeyboardShortcutsDialog / etc.)
- * 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€ */
 .ai-personalize-overlay {
   background: rgba(15, 23, 42, 0.32) !important;
   backdrop-filter: blur(8px) saturate(140%);
@@ -1157,10 +1106,6 @@
   color: var(--ai-color-text-primary);
   background: var(--ai-color-surface);
 }
-
-/* 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€
- * Form Auto-Fill table
- * 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€ */
 .ai-form-fill-table th {
   background: var(--ai-color-surface) !important;
   color: var(--ai-color-text-tertiary) !important;
@@ -1260,10 +1205,6 @@
 .ai-form-fill-toast-close {
   color: var(--ai-color-text-tertiary) !important;
 }
-
-/* 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€
- * Context menus / popovers
- * 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€ */
 .ai-assistant-wrapper [class*='ai-ctx-menu'],
 .ai-assistant-wrapper [class*='ai-popover'] {
   background: var(--ai-color-bg-elevated) !important;
@@ -1285,10 +1226,6 @@
   background: var(--ai-color-surface) !important;
   color: var(--ai-color-text-primary) !important;
 }
-
-/* 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€
- * Reduced motion safety net
- * 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€ */
 @media (prefers-reduced-motion: reduce) {
   .ai-assistant-wrapper.ai-assistant-wrapper .ai-fab,
   .ai-assistant-wrapper.ai-assistant-wrapper .ai-panel,
@@ -1346,7 +1283,6 @@
   z-index: 40;
 }
 .ai-assistant-wrapper.ai-assistant-wrapper .ai-title::before {
-  width: 20px;
   height: 20px;
   margin-right: 7px;
   vertical-align: -5px;
@@ -1354,7 +1290,6 @@
     drop-shadow(0 1px 2px rgba(15, 23, 42, 0.08));
 }
 .ai-assistant-wrapper.ai-assistant-wrapper .ai-header-actions {
-  gap: 4px;
   margin-left: auto;
 }
 .ai-assistant-wrapper.ai-assistant-wrapper .ai-header-actions > button {
@@ -1375,13 +1310,12 @@
   color: #171717;
 }
 .ai-assistant-wrapper.ai-assistant-wrapper .ai-body {
-  padding: 0 14px 10px !important;
+  padding: 14px 14px 12px !important;
 }
 .ai-assistant-wrapper.ai-assistant-wrapper .ai-empty {
   position: relative;
   overflow: hidden;
   margin: 30px 2px 0;
-  padding: 58px 18px 20px !important;
   min-height: 310px;
   border: 1px solid rgba(17, 17, 17, 0.08);
   border-radius: 30px;
@@ -1394,7 +1328,6 @@
     0 1px 0 rgba(255, 255, 255, 0.92) inset;
 }
 .ai-assistant-wrapper.ai-assistant-wrapper .ai-empty::before {
-  width: 82px;
   height: 82px;
   margin-bottom: 18px;
   background:
@@ -1404,42 +1337,31 @@
     drop-shadow(0 7px 16px color-mix(in srgb, var(--ai-theme-to, #2b2b2b) 24%, transparent));
 }
 .ai-assistant-wrapper.ai-assistant-wrapper .ai-empty p {
-  font-size: 19px !important;
   line-height: 1.25 !important;
 }
 .ai-assistant-wrapper.ai-assistant-wrapper .ai-empty p::before {
   content: 'AI Workspace Copilot';
   display: block;
   margin-bottom: 8px;
-  font-size: 11px;
   font-weight: 700;
-  letter-spacing: 0.11em;
   text-transform: uppercase;
   color: color-mix(in srgb, var(--ai-theme-mark, #171717) 74%, transparent);
 }
 .ai-assistant-wrapper.ai-assistant-wrapper .ai-empty p::after {
   content: '\6211\53EF\4EE5\7FFB\8BD1\3001\6458\8981\3001\5BF9\8BDD\FF0C\4E5F\80FD\5E2E\4F60\81EA\52A8\586B\8868' !important;
-  max-width: 240px;
   margin: 9px auto 0;
-  line-height: 1.68;
 }
 .ai-assistant-wrapper.ai-assistant-wrapper .ai-empty-starter {
-  min-height: 58px;
   padding: 11px 12px;
-  border-radius: 18px;
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.96), rgba(248, 249, 255, 0.9));
   box-shadow:
     0 8px 20px -18px rgba(36, 44, 92, 0.5),
     0 1px 0 rgba(255, 255, 255, 0.95) inset;
 }
 .ai-assistant-wrapper.ai-assistant-wrapper .ai-empty-starter-icon {
-  display: inline-flex;
   width: 24px;
-  height: 24px;
   margin-right: 7px;
-  align-items: center;
   justify-content: center;
-  border-radius: 10px;
   background: rgba(17, 17, 17, 0.08);
 }
 .ai-assistant-wrapper.ai-assistant-wrapper .ai-footer {
@@ -1472,7 +1394,6 @@
 .ai-assistant-wrapper.ai-assistant-wrapper .ai-footer-input-row:focus-within {
   border-color: rgba(17, 17, 17, 0.38);
   background: #ffffff;
-  box-shadow: 0 0 0 4px rgba(17, 17, 17, 0.08);
 }
 .ai-assistant-wrapper.ai-assistant-wrapper .ai-footer-textarea {
   min-height: 36px;
@@ -1548,16 +1469,6 @@
   background: rgba(255, 255, 255, 0.05) !important;
   border-color: rgba(255, 255, 255, 0.08) !important;
 }
-
-/* --------------------------------------------------------------------------
- * Iteration pass: micro-polish (CSS-only, no Vue changes).
- *  - Bean orb soft glow halo (idle pulse)
- *  - Starter card refined hover (accent left rail + smoother lift)
- *  - Input row focus ring slightly stronger but still restrained
- *  - Mode segment active underline indicator
- *  - Send button press spring with brief glow burst
- *  - Model select chevron rotation on open
- * -------------------------------------------------------------------------- */
 
 /* Bean orb idle halo --------------------------------------------------- */
 .ai-assistant-wrapper.ai-assistant-wrapper .ai-empty {
@@ -1710,13 +1621,6 @@
     0 6px 16px -10px rgba(38, 38, 38, 0.4) !important;
 }
 
-/* --------------------------------------------------------------------------
- * Iteration pass: Doubao-faithful empty state
- *  - Skill chip strip (horizontal, tone-tinted, hover lift)
- *  - Rich starter cards: icon + title + 1-line description
- *  - Tighter visual rhythm: greeting → chips → cards
- * -------------------------------------------------------------------------- */
-
 /* Tone palette tokens used by chips + starter cards. Keep these grouped at
  * the top so adjusting brand tones is a one-stop edit. */
 .ai-assistant-wrapper.ai-assistant-wrapper .ai-empty {
@@ -1865,14 +1769,6 @@
   color: #95a0bd;
 }
 
-/* --------------------------------------------------------------------------
- * Iteration pass: Doubao-faithful input toolbar
- *  - Quick toggle row above input: 深度思考 + 联网搜索 (off=ghost, on=tinted)
- *  - Larger mic button + dramatic recording state (red ripple ring)
- *  - Send button "ready" pulse when textarea has content (CSS :has)
- *  - Cleaner placeholder text colour
- * -------------------------------------------------------------------------- */
-
 /* Quick toggles row ------------------------------------------------------ */
 
 /* Active (toggled-on) states — distinct tone per toggle for instant recognition */
@@ -1942,16 +1838,6 @@
     animation: none !important;
   }
 }
-
-/* --------------------------------------------------------------------------
- * Iteration pass: Doubao-faithful message bubbles + bean avatar
- *  - Assistant avatar = small bean mascot (consistent with FAB + empty-state orb)
- *  - Avatar always visible next to assistant bubbles (override legacy hide)
- *  - Bubble rounded-asymmetric corners + breathing padding
- *  - User bubble: brighter brand gradient + white text + clean shadow
- *  - Subtle hover lift for both roles
- *  - Larger inter-message gap for conversation breathing room
- * -------------------------------------------------------------------------- */
 
 /* Assistant avatar = star-only brand mark ------------------------------- */
 .ai-assistant-wrapper.ai-assistant-wrapper .ai-msg.assistant .ai-assistant-avatar,
@@ -2074,59 +1960,70 @@
   color: #e5e5e5 !important;
 }
 
-/* Message action rail --------------------------------------------------- */
-.ai-assistant-wrapper.ai-assistant-wrapper .ai-msg-actions {
-  display: inline-flex !important;
-  align-items: center;
-  gap: 3px !important;
-  min-height: var(--ai-message-action-rail-height, 28px);
-  padding: var(--ai-message-action-rail-padding, 3px) !important;
-  border: 1px solid rgba(17, 17, 17, 0.08);
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.82);
-  box-shadow:
-    0 8px 18px -14px rgba(36, 44, 92, 0.32),
-    0 1px 0 rgba(255, 255, 255, 0.9) inset;
-  backdrop-filter: blur(12px) saturate(150%);
-  -webkit-backdrop-filter: blur(12px) saturate(150%);
-}
-
+/* Message action rail (Plan C labeled inline footer controls) ---------- */
 .ai-assistant-wrapper.ai-assistant-wrapper .ai-msg.assistant .ai-msg-actions {
-  margin: 5px 0 0 42px !important;
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  opacity: 1;
 }
 
-.ai-assistant-wrapper.ai-assistant-wrapper .ai-msg-footer .ai-msg-actions {
-  margin: 0 !important;
-}
-
+.ai-assistant-wrapper.ai-assistant-wrapper .ai-msg.assistant .ai-msg-actions,
+.ai-assistant-wrapper.ai-assistant-wrapper .ai-msg-footer .ai-msg-actions,
 .ai-assistant-wrapper.ai-assistant-wrapper .ai-msg.user .ai-msg-actions {
-  align-self: flex-end;
-  margin-top: 5px !important;
+  margin: 0;
 }
 
-.ai-assistant-wrapper.ai-assistant-wrapper .ai-msg-copy,
-.ai-assistant-wrapper.ai-assistant-wrapper .ai-msg-form-fill,
-.ai-assistant-wrapper.ai-assistant-wrapper .ai-msg-regenerate,
+.ai-assistant-wrapper.ai-assistant-wrapper .ai-msg.assistant .ai-msg-copy,
+.ai-assistant-wrapper.ai-assistant-wrapper .ai-msg.assistant .ai-msg-form-fill,
+.ai-assistant-wrapper.ai-assistant-wrapper .ai-msg.assistant .ai-msg-regenerate,
 .ai-assistant-wrapper.ai-assistant-wrapper .ai-msg-edit {
-  width: var(--ai-message-action-size, 24px) !important;
-  height: var(--ai-message-action-size, 24px) !important;
-  min-width: var(--ai-message-action-size, 24px) !important;
-  padding: 0 !important;
-  border: 0 !important;
-  border-radius: 999px !important;
-  background: transparent !important;
-  color: #737b8f !important;
-  font-size: 0 !important;
-  box-shadow: none !important;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  width: auto;
+  height: 26px;
+  min-width: max-content;
+  flex: 0 0 auto;
+  align-self: center;
+  margin: 0;
+  padding: 0 7px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ai-color-text-secondary);
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1;
+  box-shadow: none;
+  cursor: pointer;
+  white-space: nowrap;
+  opacity: 1;
 }
 
-.ai-assistant-wrapper.ai-assistant-wrapper .ai-msg-copy:hover,
-.ai-assistant-wrapper.ai-assistant-wrapper .ai-msg-form-fill:hover,
-.ai-assistant-wrapper.ai-assistant-wrapper .ai-msg-regenerate:hover,
+.ai-assistant-wrapper.ai-assistant-wrapper .ai-msg.assistant .ai-msg-form-fill {
+  color: var(--ai-theme-mark, #171717);
+  font-weight: 600;
+}
+
+.ai-assistant-wrapper.ai-assistant-wrapper .ai-msg.assistant .ai-msg-copy:hover,
+.ai-assistant-wrapper.ai-assistant-wrapper .ai-msg.assistant .ai-msg-form-fill:hover,
+.ai-assistant-wrapper.ai-assistant-wrapper .ai-msg.assistant .ai-msg-regenerate:hover,
 .ai-assistant-wrapper.ai-assistant-wrapper .ai-msg-edit:hover {
-  background: rgba(17, 17, 17, 0.1) !important;
-  color: #171717 !important;
-  transform: translateY(-1px);
+  background: var(--ai-color-surface-strong);
+  color: var(--ai-color-text-primary);
+}
+
+.ai-assistant-wrapper .ai-msg-footer button svg,
+.ai-assistant-wrapper .ai-footer-secondary-actions button svg {
+  flex: 0 0 auto;
 }
 
 .ai-assistant-wrapper.ai-assistant-wrapper .ai-msg-action-text {
@@ -2174,15 +2071,6 @@
     animation: none !important;
   }
 }
-
-/* --------------------------------------------------------------------------
- * Iteration pass: Header + slash command panel + quick prompts polish
- *  - Header: more spacious, prominent "+" new-session, status dot, group hover
- *  - Settings dropdown: rounded items, brand-tinted hover, smooth fade-in
- *  - Slash popup: Doubao-style card with icon block + name + desc
- *  - Quick prompts (post-message): chip-pill treatment with brand tint hover
- *  - Header title: subtle online/active status dot (decorative, always green)
- * -------------------------------------------------------------------------- */
 
 /* Header: title + status dot ------------------------------------------- */
 .ai-assistant-wrapper.ai-assistant-wrapper .ai-title {
@@ -2370,24 +2258,25 @@
   border-color: rgba(255, 255, 255, 0.08) !important;
 }
 .ai-assistant-wrapper.ai-dark.ai-assistant-wrapper .ai-msg-actions {
-  background: rgba(20, 21, 28, 0.72) !important;
-  border-color: rgba(255, 255, 255, 0.08);
-  box-shadow:
-    0 10px 22px -16px rgba(0, 0, 0, 0.6),
-    0 1px 0 rgba(255, 255, 255, 0.05) inset;
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
 }
 .ai-assistant-wrapper.ai-dark.ai-assistant-wrapper .ai-msg-copy,
 .ai-assistant-wrapper.ai-dark.ai-assistant-wrapper .ai-msg-form-fill,
 .ai-assistant-wrapper.ai-dark.ai-assistant-wrapper .ai-msg-regenerate,
 .ai-assistant-wrapper.ai-dark.ai-assistant-wrapper .ai-msg-edit {
-  color: #a9b2c8 !important;
+  color: #a9b2c8;
+}
+.ai-assistant-wrapper.ai-dark.ai-assistant-wrapper .ai-msg-form-fill {
+  color: var(--ai-theme-mark-dark, #e5e5e5);
 }
 .ai-assistant-wrapper.ai-dark.ai-assistant-wrapper .ai-msg-copy:hover,
 .ai-assistant-wrapper.ai-dark.ai-assistant-wrapper .ai-msg-form-fill:hover,
 .ai-assistant-wrapper.ai-dark.ai-assistant-wrapper .ai-msg-regenerate:hover,
 .ai-assistant-wrapper.ai-dark.ai-assistant-wrapper .ai-msg-edit:hover {
-  background: rgba(163, 163, 163, 0.12) !important;
-  color: #e5e5e5 !important;
+  background: rgba(255, 255, 255, 0.08);
+  color: #f5f5f5;
 }
 .ai-assistant-wrapper.ai-dark.ai-assistant-wrapper .ai-scroll-bottom-btn {
   border-color: rgba(163, 163, 163, 0.28) !important;
@@ -2422,41 +2311,6 @@
     transition: none !important;
   }
 }
-
-/* ==========================================================================
- * Iteration pass 6: critical layout fix — empty state was squashing the new
- * skill chips + rich starter cards into 3-14px tall slivers that overflow:
- * hidden then clipped.  Root cause traced via Playwright getComputedStyle:
- *  - `09-modern-overhaul.css` (.ai-empty) sets `display: flex; flex: 1; min-
- *    height: 200px; justify-content: center; overflow: hidden`
- *  - `.ai-body` only feeds it ~200px because `.ai-panel` is height-locked
- *    at 520px (PANEL_H constant) and header + footer eat ~320px
- *  - children inherit default `flex-shrink: 1` and get squeezed
- *
- * Fix (two parts):
- *  (A) Structural: `.ai-empty` loses the height cap + `flex-shrink:0` on
- *      children so chips/cards keep their natural height.
- *  (B) Tightening: shrink the greeting block + chip/card vertical rhythm
- *      so the WHOLE empty state (greeting + chips + starters) lives inside
- *      the available ~200px of `.ai-body` height without needing to scroll.
- *      Brand mark + subtitle stay visible but get tighter typography.
- *
- * This is a fix, not new design — visual intent unchanged from rounds 2-5.
- * ========================================================================== */
-
-/* IMPORTANT — specificity boost: hosts (e.g. playground main.ts) sometimes
- * import BOTH our raw src CSS and the built dist/style.css. The dist file
- * re-declares the older 09-modern rules AFTER our rules, beating us on
- * source-order tie. To stay deterministic regardless of host import order,
- * we triple the wrapper class to push specificity from (0,0,3,0) to
- * (0,0,4,0), which wins over any prior `.ai-assistant-wrapper.ai-assistant-
- * wrapper .ai-empty {…}` declaration. */
-
-/* (A) structural — strip the dominating "gradient pill" visual that was
- * eating ~40% of panel vertical space. Empty state now reads as a
- * lightweight inline greeting strip, not a card that monopolises the
- * body. Container stays `flex: 1 1 auto + overflow: hidden` so layout
- * stays predictable (no overflow into footer). */
 .ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-empty {
   justify-content: flex-start !important;
   align-items: center !important;
@@ -2467,9 +2321,6 @@
   overflow: hidden !important;
   margin: 4px 2px 0 !important;
   padding: 8px 8px 6px !important;
-  /* kill the heavy radial-gradient pill background + thick border + shadow
-   * that lived in 99-enterprise-overhaul.css:788. Keep a faint accent
-   * for warmth but lose the bordered card feel. */
   border: 0 !important;
   border-radius: 14px !important;
   background: radial-gradient(circle at 50% 4%, rgba(38, 38, 38, 0.05), transparent 60%) !important;
@@ -2501,103 +2352,36 @@
 
 /* Starter strip scroll-bar hiding */
 
-/* ==========================================================================
- * Iteration pass 8 — slim deep-think / web-search toggles
- *
- * Symptom: user feedback "深度思考和联网搜索占的空间太大了" — the two
- * pills above the input row were 28px high with emoji-in-circle decoration
- * and heavy box-shadows, eating ~40px of vertical real estate from the input.
- *
- * Fix: collapse to low-key hairline pills.
- *   - height 28→22
- *   - font 12/600 → 11/500
- *   - padding 4-12-4-8 → 2-8-2-6, gap 6→4
- *   - icon: kill the 18px circle background, render emoji raw at 12px
- *   - box-shadow → none (rely on border + active-state tint only)
- *   - row gap 6→4, row margin-bottom 8→4
- *   - active tones kept but glow rings trimmed for a quieter "on" state
- * ========================================================================== */
-
-/* ==========================================================================
- * Iteration pass 8b — float quick-toggles ABOVE the .ai-footer card
- *
- * Symptom (round 2): user feedback "这两个胶囊外面不要有那个灰色的框,
- * 这两个胶囊就在下面输入框上方就行" — the two pills still appeared
- * "wrapped" because they sat inside the .ai-footer card (which has its own
- * white-gradient background + ink hairline + 24px radius). Visually the
- * pills looked like they were boxed by the footer card.
- *
- * Fix: absolute-position the quick-toggle row so it floats above the footer
- * card with NO container frame. Pills sit naked on the panel background,
- * just above the input row.
- *
- *   - position: absolute, bottom: calc(100% + 4px) — float above footer
- *   - background: transparent — no container chrome
- *   - row inherits .ai-footer's left/right alignment via left: 9px
- *   - z-index 2 to render above the footer's border/shadow
- *
- * The row remains outside the composer chrome, while the footer reserves one
- * responsive control row so messages can never scroll underneath it.
- * ========================================================================== */
-
-/* Round 9: make translate/summarize mode feel like one compact input unit. */
-
 .ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-attach-image {
   background: rgba(17, 17, 17, 0.04) !important;
   color: #6b7280 !important;
 }
-
-/* ==========================================================================
- * Round 10 — command dock + status rail
- *
- * Goal: make the bottom area feel like a deliberate AI command surface instead
- * of a textarea with scattered buttons. The input gets the strongest visual
- * gravity, the tool icons sit on a shared rail, and mode/model/context sit on a
- * quieter status shelf below it.
- * ========================================================================== */
 .ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-footer-input-row {
   gap: 10px !important;
-  padding: 10px 10px 10px 12px !important;
   border: 1px solid rgba(17, 17, 17, 0.16) !important;
-  border-radius: 24px !important;
   background:
     radial-gradient(circle at 12% 0%, rgba(17, 17, 17, 0.08), transparent 34%),
     linear-gradient(180deg, #ffffff 0%, #f8faff 100%) !important;
-  box-shadow:
-    0 18px 42px -30px rgba(38, 47, 86, 0.46),
-    0 1px 0 rgba(255, 255, 255, 0.96) inset !important;
 }
 
 .ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-footer-input-row:focus-within {
   border-color: rgba(17, 17, 17, 0.42) !important;
-  box-shadow:
-    0 0 0 4px rgba(17, 17, 17, 0.09),
-    0 22px 46px -30px rgba(17, 17, 17, 0.5),
-    0 1px 0 rgba(255, 255, 255, 0.98) inset !important;
 }
 
 .ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-footer-textarea {
-  min-height: 42px !important;
   padding: 8px 2px 6px !important;
   color: #202638 !important;
 }
 
 .ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-footer-send-group {
   align-self: flex-end;
-  gap: 4px !important;
   padding: 4px !important;
   border: 1px solid rgba(17, 17, 17, 0.1);
-  border-radius: 18px;
   background: rgba(255, 255, 255, 0.82);
-  box-shadow:
-    0 8px 20px -16px rgba(36, 44, 92, 0.45),
-    0 1px 0 rgba(255, 255, 255, 0.92) inset;
 }
 
 .ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-attach-image {
-  width: 28px;
   height: 28px;
-  min-width: 28px;
   border-radius: 8px;
   background: transparent;
 }
@@ -2608,9 +2392,7 @@
 }
 
 .ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-send {
-  width: 38px !important;
   height: 38px !important;
-  min-width: 38px !important;
   border-radius: 16px !important;
 }
 
@@ -2625,14 +2407,6 @@
   background: rgba(255, 255, 255, 0.055) !important;
   border-color: rgba(255, 255, 255, 0.1) !important;
 }
-
-/* ==========================================================================
- * Round 11 — input hierarchy cleanup
- *
- * Move mode/model/context into a quiet control shelf above the input, then
- * separate secondary tools from the primary send action. The footer now reads:
- * context controls -> optional advanced tools -> prompt composer -> send.
- * ========================================================================== */
 .ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-footer {
   display: flex !important;
   flex-direction: column !important;
@@ -2644,7 +2418,6 @@
 }
 
 .ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-footer-send-group {
-  gap: 6px !important;
   padding: 0 !important;
   border: 0 !important;
   border-radius: 0 !important;
@@ -2655,14 +2428,9 @@
 .ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-footer-secondary-actions {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
   padding: 3px;
   border: 1px solid rgba(17, 17, 17, 0.1);
-  border-radius: 16px;
   background: rgba(255, 255, 255, 0.76);
-  box-shadow:
-    0 8px 20px -18px rgba(36, 44, 92, 0.45),
-    0 1px 0 rgba(255, 255, 255, 0.9) inset;
 }
 
 .ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-footer-secondary-actions:empty {
@@ -2670,9 +2438,7 @@
 }
 
 .ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-attach-image {
-  width: 28px;
   height: 28px;
-  min-width: 28px;
 }
 
 .ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-attach-image svg {
@@ -2680,9 +2446,7 @@
 }
 
 .ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-send {
-  width: 40px !important;
   height: 40px !important;
-  min-width: 40px !important;
   border-radius: 17px !important;
 }
 
@@ -2691,12 +2455,9 @@
   background: rgba(255, 255, 255, 0.055) !important;
   border-color: rgba(255, 255, 255, 0.1) !important;
 }
-
-/* Round 14 — keep the composer usable on narrow panels ------------------ */
 .ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-footer-input-row {
   display: grid !important;
   grid-template-columns: minmax(0, 1fr);
-  align-items: end;
   row-gap: 4px !important;
   column-gap: 0 !important;
 }
@@ -2707,7 +2468,6 @@
   width: 100% !important;
   min-width: 0 !important;
   max-width: none !important;
-  min-height: 42px !important;
   max-height: 92px !important;
   overflow-y: auto !important;
   flex: 1 1 auto !important;
@@ -2723,19 +2483,15 @@
 .ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-footer-send-group {
   grid-column: 1;
   grid-row: 2;
-  justify-self: end;
+  justify-self: stretch;
   align-self: end;
   flex: 0 0 auto !important;
-  max-width: max-content;
 }
 
 .ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-footer-secondary-actions {
   flex: 0 0 auto;
   gap: 2px !important;
-  padding: 3px 5px !important;
 }
-
-/* Round 15 — one calm focus treatment for the composer ------------------ */
 .ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-footer-textarea {
   -webkit-appearance: none;
   appearance: none;
@@ -2755,10 +2511,6 @@
   background:
     radial-gradient(circle at 14% 0%, rgba(38, 38, 38, 0.06), transparent 34%),
     linear-gradient(180deg, #ffffff 0%, #fbfcff 100%) !important;
-  box-shadow:
-    0 10px 24px -22px rgba(17, 17, 17, 0.32),
-    0 1px 0 rgba(255, 255, 255, 0.96) inset,
-    0 0 0 1px rgba(38, 38, 38, 0.05) inset !important;
 }
 
 .ai-assistant-wrapper.ai-dark.ai-assistant-wrapper.ai-assistant-wrapper
@@ -2772,14 +2524,8 @@
     0 1px 0 rgba(255, 255, 255, 0.05) inset,
     0 0 0 1px rgba(163, 163, 163, 0.08) inset !important;
 }
-
-/* Round 16 — readable assistant markdown -------------------------------- */
 .ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-bubble {
   word-break: break-word;
-}
-
-.ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-bubble p {
-  margin: 0 0 0.68em;
 }
 
 .ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-bubble p:last-child,
@@ -2793,12 +2539,10 @@
 
 .ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-bubble ul,
 .ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-bubble ol {
-  margin: 0.42em 0 0.78em;
   padding-left: 1.25em;
 }
 
 .ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-bubble li {
-  margin: 0.22em 0;
   padding-left: 0.08em;
 }
 
@@ -2829,10 +2573,8 @@
 
 .ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-bubble th,
 .ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-bubble td {
-  padding: 8px 10px;
   border-bottom: 1px solid rgba(15, 23, 42, 0.07);
   color: #303749;
-  font-size: 12.5px;
   line-height: 1.48;
   text-align: left;
   white-space: nowrap;
@@ -2850,7 +2592,6 @@
 
 .ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-bubble pre {
   margin: 0.82em 0 !important;
-  padding: 12px 14px !important;
   border-color: rgba(17, 17, 17, 0.1) !important;
   border-radius: 14px !important;
   background: linear-gradient(
@@ -2906,17 +2647,8 @@
 }
 
 .ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-attach-image {
-  width: 28px;
   height: 28px;
-  min-width: 28px;
 }
-
-/* ==========================================================================
- * Round 12 — compact conversation search
- *
- * Keep the common search path visible and move advanced match modes into a
- * small filter popover. This prevents Aa/W/.* from competing with navigation.
- * ========================================================================== */
 
 .ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-search-hl {
   padding: 0 2px;
@@ -2943,8 +2675,6 @@
   background: rgba(163, 163, 163, 0.28);
   color: #f5f5f5;
 }
-
-/* Round 18 — sessions drawer density + hierarchy ------------------------ */
 .ai-personalize-overlay.ai-sessions-drawer-overlay .ai-sessions-drawer {
   width: min(520px, calc(100vw - 28px)) !important;
   max-width: 520px !important;
@@ -3163,10 +2893,6 @@
   background: rgba(255, 255, 255, 0.04);
   color: #aab3c8;
 }
-
-/* Round 19 — compact Markdown formatting toolbar (toggled via ⋮) ------- */
-
-/* Round 21 — code block cards + action rail ----------------------------- */
 .ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-code-wrap {
   position: relative;
   margin: 0.82em 0;
@@ -3328,23 +3054,25 @@
   background: linear-gradient(to bottom, transparent, rgba(12, 13, 20, 0.98) 88%);
 }
 
-/* Round 22 — execution, errors, upload, slash, motion polish ------------ */
-
 .ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-retry-btn {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  margin: 8px 0 0 42px;
-  padding: 7px 11px;
-  border: 1px solid rgba(244, 63, 94, 0.14);
-  border-radius: 999px;
-  background: rgba(244, 63, 94, 0.08);
+  gap: 5px;
+  margin: 0;
+  padding: 4px 10px;
+  border: 1px solid rgba(225, 29, 72, 0.24);
+  border-radius: 7px;
+  background: #ffffff;
   color: #be123c;
-  font-size: 12px;
-  font-weight: 700;
+  font-size: 11.5px;
+  font-weight: 600;
   cursor: pointer;
   min-width: var(--ai-retry-control-size, auto);
-  min-height: var(--ai-retry-control-size, auto);
+  min-height: 24px;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease,
+    border-color 0.15s ease;
 }
 
 .ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-retry-btn:hover {
@@ -3452,8 +3180,6 @@
   border-color: rgba(163, 163, 163, 0.22);
   color: #e5e5e5;
 }
-
-/* Round 20 — narrow panel responsive polish ----------------------------- */
 @media (max-width: 430px) {
   .ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-header {
     min-height: 44px;
@@ -3545,50 +3271,29 @@
   }
 }
 
-/* Round 26 — compact composer control shelf ----------------------------- */
-.ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-footer {
-  padding: 7px !important;
-}
-
 @media (max-width: 430px) {
   .ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-footer {
     padding: 6px !important;
   }
 }
-
-/* Round 27 — keep compact controls readable ----------------------------- */
 .ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-footer {
   overflow: visible !important;
 }
-
-/* Round 28 — flatten composer card stack -------------------------------- */
 .ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-footer {
-  padding: 8px !important;
-  border: 1px solid rgba(17, 17, 17, 0.1) !important;
-  border-radius: 24px !important;
-  background: rgba(255, 255, 255, 0.86) !important;
-  box-shadow:
-    0 18px 46px -36px rgba(36, 44, 92, 0.42),
-    0 1px 0 rgba(255, 255, 255, 0.86) inset !important;
+  border: 0 !important;
+  background: transparent !important;
 }
 
 .ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-footer-input-row {
-  margin-top: 7px;
-  padding: 8px 8px 8px 10px !important;
-  border: 1px solid rgba(17, 17, 17, 0.13) !important;
-  border-radius: 20px !important;
-  background: linear-gradient(
-    180deg,
-    rgba(255, 255, 255, 0.78),
-    rgba(249, 250, 255, 0.66)
-  ) !important;
-  box-shadow: none !important;
+  margin-top: 0;
+  border: 1px solid var(--ai-color-border-strong) !important;
+  background: var(--ai-color-bg-elevated) !important;
+  box-shadow: var(--ai-shadow-sm) !important;
 }
 
 .ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-footer-input-row:focus-within {
   border-color: rgba(38, 38, 38, 0.28) !important;
   background: rgba(255, 255, 255, 0.88) !important;
-  box-shadow: 0 0 0 1px rgba(38, 38, 38, 0.06) inset !important;
 }
 
 .ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-footer-send-group,
@@ -3603,16 +3308,12 @@
 }
 
 .ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-attach-image {
-  width: 28px;
   height: 28px;
-  min-width: 28px;
   border-radius: 8px;
 }
 
 .ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-send {
-  width: 40px !important;
   height: 40px !important;
-  min-width: 40px !important;
   border-radius: 999px !important;
 }
 
@@ -3626,8 +3327,6 @@
   border-color: rgba(255, 255, 255, 0.1) !important;
 }
 
-/* Round 29 — flatten search and message surfaces ------------------------ */
-
 .ai-assistant-wrapper.ai-assistant-wrapper .ai-bubble {
   box-shadow: none !important;
 }
@@ -3637,8 +3336,6 @@
   background: transparent;
   box-shadow: none;
 }
-
-/* Round 30 — no visible divider lines ----------------------------------- */
 .ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-panel,
 .ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-header,
 .ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-footer,
@@ -3668,14 +3365,10 @@
 .ai-assistant-wrapper.ai-dark.ai-assistant-wrapper.ai-assistant-wrapper .ai-footer-input-row {
   background: rgba(255, 255, 255, 0.045) !important;
 }
-
-/* Round 31 — compact composer vertical footprint ------------------------ */
 .ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-footer {
   padding: 5px !important;
   border-radius: 20px !important;
 }
-
-/* Round 32 — remove the composer card edge so the input area blends into the panel. */
 .ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-footer {
   border: 0 !important;
   background: transparent !important;
@@ -3693,7 +3386,6 @@
   min-height: 34px !important;
   max-height: 78px !important;
   padding: 5px 2px 4px !important;
-  font-size: 13px !important;
   line-height: 20px !important;
 }
 
@@ -3727,8 +3419,6 @@
     max-height: 72px !important;
   }
 }
-
-/* Round 32 — compact top chrome for more conversation space ------------- */
 .ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-header {
   min-height: var(--ai-header-min-height, 34px) !important;
   padding: 5px 10px 3px !important;
@@ -3764,15 +3454,10 @@
   }
 }
 
-/* Round 33 — collapsed composer status rail ----------------------------- */
-
 .ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-footer-input-row {
   margin-top: 2px !important;
 }
-
-/* Round 34 — denser empty state and message rhythm ---------------------- */
 .ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-empty {
-  width: 100%;
   padding: 16px 12px 10px;
 }
 
@@ -3809,7 +3494,6 @@
 }
 
 .ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-assistant-avatar {
-  width: 28px;
   height: 28px;
   margin-right: 6px;
 }
@@ -3839,10 +3523,6 @@
 
 /* Empty state task launcher ---------------------------------------------- */
 
-/* Round 34 - keep key window controls directly reachable ---------------- */
-
-/* Round 35 - calmer response typography and safer content wrapping ------- */
-
 .ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-bubble p {
   margin: 0 0 0.56em;
 }
@@ -3855,19 +3535,6 @@
   color: #1f2433;
   font-weight: 750;
   line-height: 1.32;
-}
-
-.ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-bubble h1 {
-  font-size: 15px;
-}
-
-.ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-bubble h2 {
-  font-size: 14px;
-}
-
-.ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-bubble h3,
-.ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-bubble h4 {
-  font-size: 13px;
 }
 
 .ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-bubble ul,
@@ -3920,14 +3587,12 @@
 
 .ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-msg.assistant .ai-bubble,
 .ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-msg.user .ai-bubble {
-  font-size: 12.5px !important;
   line-height: 1.58 !important;
   overflow-wrap: anywhere;
   word-break: normal;
 }
 
 .ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-msg.assistant .ai-bubble {
-  max-width: min(100%, 78ch) !important;
   padding: 9px 12px !important;
 }
 
@@ -3941,8 +3606,6 @@
   max-width: min(72%, 56ch) !important;
   padding: 8px 11px !important;
 }
-
-/* Round 36 - adaptive reading scale for compact vs fullscreen panels ----- */
 .ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper {
   --ai-response-font-size: clamp(12.25px, calc(11px + 0.35cqw), 13.35px);
   --ai-response-line-height: 1.58;
@@ -4002,10 +3665,6 @@
   line-height: 21px !important;
 }
 
-/* Round 37 - upload status should explain what is happening -------------- */
-
-/* Round 38 - long replies start as a scan-friendly reading preview ------- */
-
 /* Keep the model picker above the floating quick tools. Both controls are
  * anchored around the composer, so the menu must reserve the same responsive
  * control height and expand inward from the trigger instead of past the panel. */
@@ -4061,26 +3720,140 @@
 
 .ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-title-meta {
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
+  align-items: center;
+  flex: 0 1 auto !important;
   min-width: 0;
-  gap: 1px;
+  min-height: 37px;
+  gap: 18px;
 }
 
 .ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-title-text {
+  flex: 0 0 auto !important;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-title-subtitle {
-  font-size: 10.5px;
-  font-weight: 500;
-  line-height: 1.2;
-  color: var(--ai-color-text-tertiary);
+.ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-composer-model-picker {
+  position: relative;
+  display: inline-flex;
+  min-width: 0;
+  margin-inline: 6px;
+  color: var(--ai-color-text-secondary);
+  font-size: 13px;
+}
+
+.ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-composer-model-name {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-composer-model-chevron {
+  flex: 0 0 auto;
+  width: 13px;
+  height: 13px;
+}
+
+.ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper
+  .ai-composer-model-picker
+  .ai-composer-model-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  width: auto;
+  max-width: 100%;
+  height: var(--ai-send-size, 34px);
+  min-height: 0;
+  margin: 0;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  color: var(--ai-color-text-secondary) !important;
+  box-shadow: none;
+  transform: none;
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px !important;
+  line-height: 18px;
+}
+
+.ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper
+  .ai-composer-model-trigger:disabled {
+  cursor: default;
+}
+
+.ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper
+  .ai-composer-model-trigger:focus-visible {
+  outline: none;
+  box-shadow: inset 0 -1px currentColor;
+}
+
+.ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-composer-model-menu {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  right: 0;
+  z-index: 50;
+  width: max-content;
+  min-width: 100%;
+  max-width: 260px;
+  max-height: min(300px, 50vh);
+  overflow: auto;
+  padding: 6px;
+  box-sizing: border-box;
+  border: 1px solid var(--ai-color-border);
+  border-radius: 10px;
+  background: var(--ai-color-bg-elevated);
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.14);
+}
+
+.ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper
+  .ai-composer-model-menu
+  > .ai-composer-model-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  height: auto;
+  min-height: 32px;
+  padding: 6px 10px !important;
+  border: 0 !important;
+  border-radius: 6px !important;
+  background: transparent !important;
+  color: var(--ai-color-text-secondary) !important;
+  font: inherit;
+  font-size: 13px !important;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-composer-model-option > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-composer-model-option > svg {
+  flex: 0 0 auto;
+}
+
+.ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper
+  .ai-composer-model-menu
+  > .ai-composer-model-option:is(:hover, :focus-visible, [aria-checked='true']) {
+  background: var(--ai-color-bg-hover) !important;
+  color: var(--ai-color-text-primary) !important;
+}
+
+.ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper
+  .ai-composer-model-option:focus-visible {
+  outline: 1px solid currentColor;
+  outline-offset: -1px;
 }
 
 .ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-header-brand-badge,
@@ -4241,6 +4014,7 @@
 .ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-header-actions {
   display: inline-flex;
   align-items: center;
+  flex: 0 0 auto !important;
   gap: 4px;
 }
 
@@ -4340,7 +4114,7 @@
   margin: 2px auto 0;
   max-width: 100%;
   font-size: 11.5px;
-  font-weight: 400;
+  font-weight: 600;
   line-height: 1.35;
   color: var(--ai-color-text-secondary);
 }
@@ -4416,59 +4190,230 @@
 }
 
 .ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-footer {
-  padding: 6px 10px 10px;
+  padding: 6px 12px 12px;
 }
 
 .ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-footer-input-row {
-  margin-top: 2px;
-  padding: 8px 8px 8px 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  margin-top: 0;
+  padding: 10px 10px 8px 12px;
   border-radius: 16px;
-  border: 1px solid var(--ai-color-border);
+  border: 1px solid var(--ai-color-border-strong);
   background: var(--ai-color-bg-elevated);
   box-shadow: var(--ai-shadow-sm);
 }
 
+.ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-footer-textarea {
+  width: 100%;
+  flex: 0 0 auto;
+}
+
+.ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-footer-send-group {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding-top: 6px;
+  border-top: 1px solid var(--ai-color-divider);
+}
+
+.ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-footer-secondary-actions {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  padding: 0;
+  gap: 5px;
+}
+
 .ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-footer-input-row:focus-within {
-  border-color: var(--ai-color-border-emphasis);
+  border-color: color-mix(in srgb, var(--ai-theme-via, #171717) 48%, transparent);
   background: var(--ai-color-bg-elevated);
   box-shadow:
-    0 0 0 3px var(--ai-color-primary-softer),
+    0 0 0 3px color-mix(in srgb, var(--ai-theme-via, #171717) 14%, transparent),
     var(--ai-shadow-sm);
 }
 
-.ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-attach-image {
-  width: var(--ai-secondary-action-size, 28px);
-  height: var(--ai-secondary-action-size, 28px);
-  min-width: var(--ai-secondary-action-size, 28px);
-  padding: 0;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
+.ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-attach-file,
+.ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-attach-image,
+.ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-form-fill-trigger {
+  width: auto;
+  height: 26px;
+  min-width: 0;
+  padding: 0 8px;
+  border: 1px solid var(--ai-color-border);
+  border-radius: 7px;
+  background: var(--ai-color-surface);
   box-shadow: none;
   color: var(--ai-color-text-secondary);
+  font-size: 11.5px;
+  font-weight: 500;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  gap: 4px;
+  white-space: nowrap;
   transition:
     background-color 0.16s ease,
+    border-color 0.16s ease,
     color 0.16s ease;
 }
 
-.ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-attach-image:hover {
-  background: var(--ai-color-surface-strong);
-  color: var(--ai-color-text-primary);
+.ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper
+  .ai-attach-file:hover:not(:disabled),
+.ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper
+  .ai-attach-image:hover:not(:disabled),
+.ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper
+  .ai-form-fill-trigger:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--ai-theme-via, #171717) 34%, transparent);
+  background: color-mix(in srgb, var(--ai-theme-via, #171717) 10%, transparent);
+  color: var(--ai-theme-mark, #171717);
   box-shadow: none;
 }
 
-.ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-attach-image:focus-visible {
+.ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-attach-image:focus-visible,
+.ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-attach-file:focus-visible,
+.ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper
+  .ai-form-fill-trigger:focus-visible {
   outline: none;
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--ai-theme-via, #171717) 26%, transparent);
+}
+
+/* Card message stream and user metadata */
+.ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-msg.user {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+
+.ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-user-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding-right: 2px;
+  font-size: 11px;
+  color: var(--ai-color-text-tertiary);
+}
+
+.ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-assistant-card {
+  width: 100%;
+  border-radius: 14px;
+  border: 1px solid var(--ai-color-border-strong);
+  background: var(--ai-color-bg-elevated);
+  box-shadow: var(--ai-shadow-sm);
+  overflow: hidden;
+}
+
+.ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-assistant-card.is-error {
+  border-color: rgba(220, 38, 38, 0.28);
+}
+
+.ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-assistant-card-body {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 10px 12px;
+}
+
+.ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-assistant-card-main {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper
+  .ai-msg.assistant
+  .ai-assistant-card-main
+  > .ai-bubble {
+  max-width: 100% !important;
+  width: auto;
+  padding: 0 !important;
+  margin: 0;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+.ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper
+  .ai-assistant-card.is-error
+  .ai-bubble {
+  color: #b91c1c;
+}
+
+.ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-error-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  background: rgba(239, 68, 68, 0.14);
+  color: #dc2626;
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper
+  .ai-assistant-card
+  .ai-assistant-avatar {
+  margin: 1px 0 0;
+  width: 22px;
+  height: 22px;
+}
+
+.ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper
+  .ai-assistant-card.is-error
+  .ai-msg-footer {
+  background: rgba(239, 68, 68, 0.06);
+  border-top-color: rgba(220, 38, 38, 0.18);
+}
+
+.ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-msg-footer-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper
+  .ai-assistant-card.is-error
+  .ai-msg-footer-meta {
+  margin-left: 0;
+}
+
+.ai-assistant-wrapper.ai-dark.ai-assistant-wrapper.ai-assistant-wrapper
+  .ai-assistant-card.is-error {
+  border-color: rgba(248, 113, 113, 0.32);
+}
+
+.ai-assistant-wrapper.ai-dark.ai-assistant-wrapper.ai-assistant-wrapper
+  .ai-assistant-card.is-error
+  .ai-bubble {
+  color: #fca5a5;
+}
+
+.ai-assistant-wrapper.ai-dark.ai-assistant-wrapper.ai-assistant-wrapper
+  .ai-assistant-card.is-error
+  .ai-msg-footer {
+  background: rgba(239, 68, 68, 0.1);
+  border-top-color: rgba(248, 113, 113, 0.22);
+}
+
+.ai-assistant-wrapper.ai-dark.ai-assistant-wrapper.ai-assistant-wrapper .ai-retry-btn {
+  background: rgba(225, 29, 72, 0.16);
+  border-color: rgba(248, 113, 113, 0.34);
+  color: #fecdd3;
 }
 
 .ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-send {
   width: var(--ai-send-size, 34px);
   height: var(--ai-send-size, 34px);
   min-width: var(--ai-send-size, 34px);
+  min-height: var(--ai-send-size, 34px);
+  padding: 0;
   border-radius: 999px;
 }
 
@@ -4484,7 +4429,7 @@
 }
 
 .ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-send:not(:disabled):hover {
-  transform: translateY(-1px) scale(1.04);
+  transform: scale(1.04);
   box-shadow: 0 8px 20px -4px color-mix(in srgb, var(--ai-theme-via, #171717) 55%, transparent);
 }
 
@@ -4502,4 +4447,56 @@
   .ai-assistant-wrapper .ai-brand-mark * {
     animation: none;
   }
+}
+
+.ai-assistant-wrapper .ai-composer-tools {
+  position: relative;
+  flex: none;
+  margin-right: auto;
+}
+.ai-assistant-wrapper .ai-composer-tools > .ai-tools-trigger {
+  display: grid;
+  place-items: center;
+  width: var(--ai-send-size, 34px);
+  height: var(--ai-send-size, 34px);
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--ai-color-text-secondary);
+  cursor: pointer;
+}
+.ai-assistant-wrapper .ai-tools-trigger:is(:hover, :focus-visible, [aria-expanded='true']) {
+  background: var(--ai-color-bg-hover);
+  color: var(--ai-color-text-primary);
+}
+.ai-assistant-wrapper .ai-tools-popover {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 0;
+  z-index: 50;
+  min-width: 132px;
+  padding: 5px;
+  border: 1px solid var(--ai-color-border);
+  border-radius: 12px;
+  background: var(--ai-color-bg-elevated);
+  box-shadow: 0 6px 24px rgba(15, 23, 42, 0.14);
+}
+.ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-tools-popover > button {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 9px;
+  width: 100%;
+  height: 32px;
+  padding: 0 10px !important;
+  border: 0 !important;
+  border-radius: 7px !important;
+  background: transparent !important;
+  box-shadow: none;
+}
+.ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper
+  .ai-tools-popover
+  > button:is(:hover, :focus-visible) {
+  background: var(--ai-color-bg-hover) !important;
 }

@@ -24,9 +24,12 @@
 import type { ParsedPair } from './parser';
 import type { FormField } from './scanner';
 
-export type MatchStrategy = 'exact' | 'contains' | 'synonym' | 'substring' | 'levenshtein' | 'none';
+export type MatchStrategy =
+  'exact' | 'contains' | 'synonym' | 'substring' | 'levenshtein' | 'none' | 'llm';
 
 export interface MatchResult {
+  /** Row-scoped candidates for table filling. */
+  candidateFieldIds?: string[];
   pair: ParsedPair;
   field: FormField | null;
   confidence: number;

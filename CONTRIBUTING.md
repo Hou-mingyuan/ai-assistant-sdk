@@ -125,7 +125,7 @@ Rules:
 Open a PR against `main` from a feature branch named with the same scope:
 
 ```text
-feat/K57-mcp-streaming
+feat/file-upload-validation
 fix/sse-windows-line-endings
 refactor/llm-service-pipeline
 ```
@@ -206,13 +206,12 @@ When you have a feature in mind, the routing rule of thumb is:
 | The change is mostly… | Land it in… |
 |---|---|
 | A new HTTP route the server should expose | `ai-assistant-server/.../controller/` |
-| Business orchestration logic (prompt assembly, RAG, agents) | `ai-assistant-server/.../service/` |
+| Business orchestration logic (prompt assembly, document parsing, chat) | `ai-assistant-server/.../service/` |
 | A new LLM provider | a new `ChatCompletionClient` implementation, register via `@ConditionalOnMissingBean` |
 | A new safety / quota / audit rule | `ai-assistant-server/.../security/` or `audit/` or `stats/` |
 | A reusable client-side capability (no DOM) | a new composable under `ai-assistant-ui/src/composables/` |
 | A specific UI piece | a new Vue component under `ai-assistant-ui/src/components/` |
 | A new visual layer | a new `NN-name.css` slice under `ai-assistant-ui/src/components/styles/` — but please first see if existing token-level changes would do |
-| A connector to an external data system | a new `DataConnector` under `ai-assistant-server/.../connector/` |
 | Cross-cutting documentation | a new page under `docs/guide/` or `docs/api/` with a link from `docs/.vitepress/config.ts` |
 
 When in doubt, open a draft PR with an outline and tag a maintainer for
