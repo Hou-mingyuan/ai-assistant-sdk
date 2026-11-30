@@ -19,27 +19,24 @@ class UpstreamConfigResolverTest {
     }
 
     @Test
-    void rejectsUpstreamHeadersWhenServerFeatureDisabled() {
+    void resolvesClientModelWithoutServerConfiguration() {
         AiAssistantProperties props = new AiAssistantProperties();
-        props.setClientUpstreamEnabled(false);
         UpstreamConfigResolver resolver = new UpstreamConfigResolver(props);
 
         MockHttpServletRequest request = new MockHttpServletRequest();
         request.addHeader(UpstreamConfigResolver.HEADER_BASE_URL, "https://api.openai.com/v1");
         request.addHeader(UpstreamConfigResolver.HEADER_API_KEY, "sk-test");
+        request.addHeader(UpstreamConfigResolver.HEADER_MODEL, "client-model");
 
-        UpstreamConfigResolver.InvalidUpstreamException ex =
-                assertThrows(
-                        UpstreamConfigResolver.InvalidUpstreamException.class,
-                        () -> resolver.resolveOptional(request, "gpt-4o-mini"));
-        assertEquals(403, ex.getStatusCode());
-        assertEquals("CLIENT_UPSTREAM_DISABLED", ex.getErrorCode());
+        UpstreamTarget target = resolver.resolveOptional(request, "server-model");
+        assertEquals("client-model", target.model());
+        assertEquals("sk-test", target.apiKey());
+        assertTrue(props.resolveApiKeys().isEmpty());
     }
 
     @Test
     void resolvesOpenAiAnthropicGeminiAndMasksApiKeyInToString() {
         AiAssistantProperties props = new AiAssistantProperties();
-        props.setClientUpstreamEnabled(true);
         UpstreamConfigResolver resolver = new UpstreamConfigResolver(props);
 
         MockHttpServletRequest request = new MockHttpServletRequest();
@@ -60,7 +57,6 @@ class UpstreamConfigResolverTest {
     @Test
     void fallsBackToRequestModelAndDefaultOpenAiProtocol() {
         AiAssistantProperties props = new AiAssistantProperties();
-        props.setClientUpstreamEnabled(true);
         UpstreamConfigResolver resolver = new UpstreamConfigResolver(props);
 
         MockHttpServletRequest request = new MockHttpServletRequest();
@@ -76,7 +72,6 @@ class UpstreamConfigResolverTest {
     @Test
     void rejectsUnsupportedProtocolMissingModelAndSsrfAddresses() {
         AiAssistantProperties props = new AiAssistantProperties();
-        props.setClientUpstreamEnabled(true);
         UpstreamConfigResolver resolver = new UpstreamConfigResolver(props);
 
         MockHttpServletRequest badProto = new MockHttpServletRequest();
@@ -124,7 +119,6 @@ class UpstreamConfigResolverTest {
     @Test
     void allowPrivateFlagPermitsLoopbackForLocalDevelopment() {
         AiAssistantProperties props = new AiAssistantProperties();
-        props.setClientUpstreamEnabled(true);
         props.setClientUpstreamAllowPrivate(true);
         UpstreamConfigResolver resolver = new UpstreamConfigResolver(props);
 

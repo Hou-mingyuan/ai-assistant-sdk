@@ -240,7 +240,6 @@
             :connection-config="connectionConfig"
             :host-base-url="options.baseUrl"
             :host-access-token="options.accessToken"
-            :backend-supports-client-upstream="backendSupportsClientUpstream"
             :is-dark="isDark"
             :is-zh="(options.locale || 'en') === 'zh'"
             :t="t"
@@ -457,8 +456,6 @@ function reportAssistantError(source: string, message: string) {
 /* Connection & Models */
 const hostBaseUrlRef = computed(() => options.baseUrl);
 const hostAccessTokenRef = computed(() => options.accessToken);
-const backendSupportsClientUpstream = ref(false);
-let backendCapabilityProbed = false;
 const {
   connectionConfig,
   isDirectMode,
@@ -473,12 +470,7 @@ const {
   effectiveToken,
   saveConnectionConfig,
   resetConnectionConfig,
-} = useConnectionConfig(
-  hostBaseUrlRef,
-  hostAccessTokenRef,
-  undefined,
-  backendSupportsClientUpstream,
-);
+} = useConnectionConfig(hostBaseUrlRef, hostAccessTokenRef);
 
 const showModelPickerResolved = computed(() => options.showModelPicker !== false);
 const selectedModelStorageKeyResolved = computed(
@@ -501,26 +493,9 @@ if (isDirectMode.value) {
   syncDirectModelState();
 }
 
-async function probeBackendUpstreamCapability(baseUrl: string, token?: string) {
-  if (!baseUrl || backendCapabilityProbed) return;
-  backendCapabilityProbed = true;
-  try {
-    const res = await fetchModels(baseUrl, token);
-    if (res.success && res.clientUpstreamEnabled) {
-      backendSupportsClientUpstream.value = true;
-    }
-  } catch {
-    /* ignore capability probe failure */
-  }
-}
-
 async function refreshChatModels(force = false) {
   if (isDirectMode.value) {
     syncDirectModelState();
-    const backendUrl = effectiveBackendUrl.value;
-    if (backendUrl) {
-      void probeBackendUpstreamCapability(backendUrl, effectiveBackendToken.value || undefined);
-    }
     return;
   }
   const baseUrl = effectiveBaseUrl.value;
@@ -528,14 +503,10 @@ async function refreshChatModels(force = false) {
   modelsFetched = true;
   try {
     const res = await fetchModels(baseUrl, effectiveToken.value || undefined);
-    if (res.success && res.clientUpstreamEnabled) {
-      backendSupportsClientUpstream.value = true;
-      backendCapabilityProbed = true;
-      if ((!res.models || res.models.length === 0) && !hasSavedConfig()) {
-        connectionConfig.value = { ...connectionConfig.value, mode: 'direct' };
-        syncDirectModelState();
-        return;
-      }
+    if (res.success && Array.isArray(res.models) && res.models.length === 0 && !hasSavedConfig()) {
+      connectionConfig.value = { ...connectionConfig.value, mode: 'direct' };
+      syncDirectModelState();
+      return;
     }
     if (!res.success || !Array.isArray(res.models)) {
       if (force) {
@@ -733,19 +704,9 @@ function handleSaveConnection(next: ConnectionConfig) {
   const prev = connectionConfig.value;
   const backendConnChanged =
     prev.backendBaseUrl !== next.backendBaseUrl || prev.backendToken !== next.backendToken;
-  if (backendConnChanged) {
-    backendCapabilityProbed = false;
-    backendSupportsClientUpstream.value = false;
-  }
   saveConnectionConfig(next);
   if (next.mode === 'direct') {
     syncDirectModelState();
-    if (effectiveBackendUrl.value && !backendCapabilityProbed) {
-      void probeBackendUpstreamCapability(
-        effectiveBackendUrl.value,
-        effectiveBackendToken.value || undefined,
-      );
-    }
     return;
   }
   if (backendConnChanged || !modelsFetched) {
@@ -757,8 +718,6 @@ function handleSaveConnection(next: ConnectionConfig) {
 function handleResetConnection() {
   resetConnectionConfig();
   modelsFetched = false;
-  backendCapabilityProbed = false;
-  backendSupportsClientUpstream.value = false;
   modelChoices.value = [];
   selectedChatModel.value = '';
   void refreshChatModels(true);

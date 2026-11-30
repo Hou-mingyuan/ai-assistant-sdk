@@ -11,8 +11,8 @@ import java.util.Set;
 /**
  * 解析并校验前端透传的 {@code X-AI-Upstream-*} 请求头（protocol / baseUrl / apiKey / model）。
  *
- * <p>当请求未携带任何 {@code X-AI-Upstream-*} 头时返回 {@code null}，由原有服务端配置兜底执行；一旦携带任意上游头，即严格检查服务端开关、协议白名单以及
- * {@link SsrfPolicy} 防护，确保既可按用户配置动态转发，又不引入 SSRF 漏洞。
+ * <p>当请求未携带任何 {@code X-AI-Upstream-*} 头时返回 {@code null}，由原有服务端配置执行；携带上游配置时直接按前端选择转发， 并保留协议校验和
+ * {@link SsrfPolicy} 防护。
  */
 public class UpstreamConfigResolver {
 
@@ -83,14 +83,6 @@ public class UpstreamConfigResolver {
                         || modelHeader != null;
         if (!anyUpstreamHint) {
             return null;
-        }
-
-        if (!properties.isClientUpstreamEnabled()) {
-            throw new InvalidUpstreamException(
-                    403,
-                    "CLIENT_UPSTREAM_DISABLED",
-                    "Client-supplied upstream routing is disabled on this server (set"
-                            + " ai-assistant.client-upstream-enabled=true)");
         }
 
         String normalizedProtocol = protocol == null ? "openai" : protocol.toLowerCase(Locale.ROOT);

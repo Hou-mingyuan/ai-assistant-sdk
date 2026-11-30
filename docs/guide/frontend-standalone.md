@@ -15,12 +15,15 @@ http://localhost:8080/ai-assistant
 生产环境建议至少配置：
 
 ```text
-AI_ASSISTANT_API_KEY=sk-your-key
 AI_ASSISTANT_ACCESS_TOKEN=change-me
 AI_ASSISTANT_ALLOWED_ORIGINS=https://your-frontend.example.com
 AI_ASSISTANT_RATE_LIMIT=60
 SPRING_PROFILES_ACTIVE=prod
 ```
+
+模型在助手界面设置中填写供应商、Base URL、API Key 和模型，点击「保存并应用」即可使用。有 `baseUrl` 时默认经独立服务转发，无需额外开关，也无需填写后台模型环境变量。仅在后端需要提供统一模型时，才配置可选的 `AI_ASSISTANT_PROVIDER`、`AI_ASSISTANT_API_KEY`、`AI_ASSISTANT_BASE_URL` 和 `AI_ASSISTANT_MODEL`。
+
+界面模型连接保存在当前浏览器；更换浏览器或清除本地存储后需要重新配置。模型 API Key 与用于访问独立服务的 `accessToken` 分别配置。
 
 如果前端本地开发地址是 `http://localhost:5173`，需要把它加入 `AI_ASSISTANT_ALLOWED_ORIGINS`。
 

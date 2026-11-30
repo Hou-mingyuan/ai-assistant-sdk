@@ -583,9 +583,6 @@
               "$ref": "#/components/schemas/ModelDetail"
             }
           },
-          "clientUpstreamEnabled": {
-            "type": "boolean"
-          },
           "error": {
             "type": "string"
           }

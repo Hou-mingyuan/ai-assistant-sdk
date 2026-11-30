@@ -26,23 +26,44 @@ import reactor.core.publisher.Flux;
 class LlmServiceTest {
 
     @Test
-    void constructorRequiresAtLeastOneApiKey() throws Exception {
-        AiAssistantProperties properties = baseProperties();
-        properties.setApiKey("");
-        properties.setApiKeys(List.of());
+    void clientModelSupportsChatAndStreamWithoutServerCredentials() throws Exception {
+        AiAssistantProperties properties = new AiAssistantProperties();
+        CapturingChatClient serverClient = new CapturingChatClient();
+        LlmService service = newService(properties, serverClient);
+        com.aiassistant.service.llm.DirectUpstreamRelayClient relay =
+                mock(com.aiassistant.service.llm.DirectUpstreamRelayClient.class);
+        com.aiassistant.service.llm.UpstreamTarget target =
+                new com.aiassistant.service.llm.UpstreamTarget(
+                        "openai",
+                        java.net.URI.create("https://api.openai.com/v1"),
+                        "sk-client-test",
+                        "client-model");
+        when(relay.complete(
+                        org.mockito.ArgumentMatchers.eq(target),
+                        org.mockito.ArgumentMatchers.any(),
+                        org.mockito.ArgumentMatchers.eq("hello"),
+                        org.mockito.ArgumentMatchers.any(),
+                        org.mockito.ArgumentMatchers.any()))
+                .thenReturn("client reply");
+        when(relay.stream(
+                        org.mockito.ArgumentMatchers.eq(target),
+                        org.mockito.ArgumentMatchers.any(),
+                        org.mockito.ArgumentMatchers.eq("hello"),
+                        org.mockito.ArgumentMatchers.any(),
+                        org.mockito.ArgumentMatchers.any()))
+                .thenReturn(Flux.just("client ", "stream"));
+        service.setUpstreamRelayClient(relay);
 
-        assertThrows(
-                IllegalArgumentException.class,
-                () ->
-                        new LlmService(
-                                properties,
-                                urlFetchService(),
-                                new CapturingChatClient(),
-                                null,
-                                null,
-                                null,
-                                null,
-                                null));
+        assertEquals(
+                "client reply",
+                service.chatWithUpstream("hello", null, null, target, null, null, null));
+        assertEquals(
+                List.of("client ", "stream"),
+                service.chatStreamWithUpstream("hello", null, null, target, null, null, null)
+                        .collectList()
+                        .block());
+        assertTrue(properties.resolveApiKeys().isEmpty());
+        assertTrue(serverClient.requests.isEmpty());
     }
 
     @Test

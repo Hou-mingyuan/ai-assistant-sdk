@@ -12,13 +12,12 @@
 - [ ] 如果同步 Docker Hub，确认已配置 `DOCKERHUB_USERNAME`、`DOCKERHUB_TOKEN` 和可选的 `DOCKERHUB_REPOSITORY`。
 - [ ] 记录当前部署的镜像名、标签和 Git commit。
 
-## 必填环境变量
+## 接口与模型配置
 
-- [ ] `AI_ASSISTANT_API_KEY` 已配置。
-- [ ] `AI_ASSISTANT_PROVIDER` 与目标模型供应商一致。
-- [ ] `AI_ASSISTANT_BASE_URL` 在使用代理网关或兼容 API 时已配置。
-- [ ] `AI_ASSISTANT_MODEL` 已显式确认，或接受 provider 默认模型。
 - [ ] `AI_ASSISTANT_CONTEXT_PATH` 和前端 `baseUrl` 一致。
+- [ ] 在助手设置中配置供应商、Base URL、API Key 和模型，并点击「保存并应用」。有后端地址时默认经后端转发，无需在后台重复填写模型或启用转发开关。
+- [ ] 已确认界面模型连接保存在当前浏览器，更换浏览器或清除本地存储后需要重新配置。
+- [ ] 仅在后端提供统一模型时，配置 `AI_ASSISTANT_PROVIDER`、`AI_ASSISTANT_API_KEY`、必要的 `AI_ASSISTANT_BASE_URL` 和 `AI_ASSISTANT_MODEL`；这些参数不是界面模型模式的部署必填项。
 
 ## 鉴权和跨域
 
@@ -26,10 +25,10 @@
 - [ ] 前端通过 `X-AI-Token` 传递访问 Token。
 - [ ] `AI_ASSISTANT_ALLOW_QUERY_TOKEN_AUTH=false`。
 - [ ] `AI_ASSISTANT_ALLOWED_ORIGINS` 使用明确域名，不使用 `*`。
-- [ ] Kubernetes / Helm 部署时，`AI_ASSISTANT_API_KEY`、`AI_ASSISTANT_ACCESS_TOKEN`、`AI_ASSISTANT_ADMIN_TOKEN` 和 `AI_ASSISTANT_RUNTIME_CONFIG_SECRET_KEY` 通过 Secret 注入，不写入普通 ConfigMap 或镜像。
+- [ ] Kubernetes / Helm 部署时，访问 Token 通过 Secret 注入；只有配置后台统一模型、管理令牌或后台运行时密钥持久化时，才另外注入对应的 `AI_ASSISTANT_API_KEY`、`AI_ASSISTANT_ADMIN_TOKEN` 或 `AI_ASSISTANT_RUNTIME_CONFIG_SECRET_KEY`，不写入普通 ConfigMap 或镜像。
 - [ ] 如果生产环境需要统一助手角色，`AI_ASSISTANT_ALLOW_CLIENT_SYSTEM_PROMPT=false`，前端同步关闭 `showSystemPromptEditor`。
-- [ ] 如果允许前端运行时修改模型供应商配置，已设置独立 `AI_ASSISTANT_ADMIN_TOKEN`，并只在可信管理入口传入前端 `adminToken`。
-- [ ] 如果要求运行时模型 API key 重启后仍保留，已设置高强度 `AI_ASSISTANT_RUNTIME_CONFIG_SECRET_KEY`；否则确认 key 只保存在内存。
+- [ ] 只有通过管理接口修改后台统一模型时，才设置独立 `AI_ASSISTANT_ADMIN_TOKEN`，并只在可信管理入口传入前端 `adminToken`；普通助手设置中保存当前浏览器的模型连接不需要管理令牌。
+- [ ] 只有后台运行时模型 API key 需要重启后保留时，才设置高强度 `AI_ASSISTANT_RUNTIME_CONFIG_SECRET_KEY`；此配置不用于保存浏览器中的模型连接。
 - [ ] 管理端、连接器管理和 MCP Server 未暴露，除非已有额外鉴权保护。
 - [ ] 代理、网关和应用日志都不会记录 `X-AI-Token`、模型 API Key 或上游 Authorization 头。
 - [ ] 公开前端包里没有写死长期高权限 Token；如需前端直接传 Token，优先使用短期令牌。
@@ -94,7 +93,8 @@
 ## Actuator 和健康检查
 
 - [ ] 对外只暴露必要健康检查路径，例如 `/actuator/health`、`/actuator/info` 和 `/ai-assistant/health`。
-- [ ] Kubernetes 或容器平台的 liveness、readiness 路径与实际 `AI_ASSISTANT_CONTEXT_PATH` 一致。
+- [ ] Kubernetes 或容器平台使用轻量 `${AI_ASSISTANT_CONTEXT_PATH}/health` 或已启用的 `/actuator/health/liveness`、`/actuator/health/readiness` 作为探针，接口路径与实际部署一致。
+- [ ] 已知当前限制：未配置后台模型凭据且未使用 Demo 时，模型健康指标会使聚合 `/actuator/health` 返回 `DOWN` / HTTP 503；界面模型请求不会回写这些后台凭据。此时不将聚合端点作为唯一探针，也不通过重复配置后台 Key 来掩盖该问题。模型可用性通过界面真实对话单独验证。
 - [ ] `/actuator/info` 中的镜像名、版本、修订号和构建时间可用于定位当前运行版本。
 - [ ] 不把 `/actuator/env`、`/actuator/configprops`、`/actuator/heapdump` 等敏感端点暴露到公网。
 - [ ] 如果平台统一接管健康检查，仍保留一个轻量业务健康接口用于排查助手上下文路径是否正确。
@@ -102,17 +102,19 @@
 ## 上线前验证
 
 - [ ] `docker compose -f docker-compose.prod.yml config` 通过。
-- [ ] 生产配置安全基线检查通过：
+- [ ] 按本清单核对模型配置方式、访问令牌、CORS 和资源限制。使用后台统一模型时，可执行现有生产配置检查：
 
 ```bash
 node scripts/production-config-lint.mjs --strict --file .env
 ```
 
-- [ ] 如需把该检查串入统一健康检查，已运行：
+- [ ] 如需将后台统一模型配置检查串入项目检查，可执行：
 
 ```bash
 node scripts/project-health-check.mjs --prod-config --strict
 ```
+
+当前这两个检查命令仍要求后台 API Key：界面模型模式会因 `missing-api-key` 失败，不能将该结果视为服务无法启动或要求重复配置后台模型。此模式按本清单逐项核对，并单独处理脚本输出的其他问题；不要填入虚假 Key，也不要把该脚本作为界面模型模式的唯一发布门禁。
 
 - [ ] 容器启动后执行烟测：
 

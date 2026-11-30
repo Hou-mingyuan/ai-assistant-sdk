@@ -131,7 +131,9 @@ ai-assistant:
   context-path: /ai-assistant
 ```
 
-真实模型配置：
+使用界面模型：在小助手设置中填写供应商、Base URL、API Key 和模型，保存并应用后立即使用。Starter 无需配置服务端模型，也无需启用额外开关；配置了助手后端地址时，聊天与文件处理默认经该后端转发。
+
+服务端统一模型配置（可选）：
 
 ```yaml
 ai-assistant:
@@ -198,15 +200,15 @@ Web Component 复用同一后端、认证头、租户头和 SSE 契约。完整�
 
 ## 安全边界
 
-Demo 默认允许本地零密钥体验；对外部署前至少配置：
+模型在助手界面配置时，后台无需填写模型连接参数。对外部署前至少配置服务访问令牌和 CORS：
 
 ```text
-AI_ASSISTANT_PROVIDER=<真实 provider>
-AI_ASSISTANT_API_KEY=<密钥管理系统注入>
 AI_ASSISTANT_ACCESS_TOKEN=<高强度随机值>
 AI_ASSISTANT_ALLOWED_ORIGINS=https://your-frontend.example
 AI_ASSISTANT_ALLOW_QUERY_TOKEN_AUTH=false
 ```
+
+只有后端需要提供统一模型时，才填写可选的 `AI_ASSISTANT_PROVIDER`、`AI_ASSISTANT_API_KEY`、`AI_ASSISTANT_BASE_URL` 和 `AI_ASSISTANT_MODEL`。界面模型连接保存在当前浏览器；清除本地存储或更换浏览器后需要重新配置。
 
 Admin、MCP、连接器管理、Headless 抓取和 RAG 默认关闭。`X-Tenant-Id` 只建立请求级租户上下文，不能代替宿主的登录、RBAC 和资源所有权检查。上线前逐项执行[生产检查清单](docs/guide/production-checklist.md)。
 

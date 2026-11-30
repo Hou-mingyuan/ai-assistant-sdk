@@ -33,6 +33,7 @@ class AiAssistantControllerTest {
         usageStats = new UsageStats();
         urlFetchService = mock(UrlFetchService.class);
         props = new AiAssistantProperties();
+        props.setApiKey("sk-server-test");
         controller =
                 new AiAssistantController(
                         llmService,
@@ -663,8 +664,9 @@ class AiAssistantControllerTest {
     }
 
     @Test
-    void chatAndStreamForwardClientUpstreamHeadersWhenEnabled() {
-        props.setClientUpstreamEnabled(true);
+    void chatAndStreamUseClientModelWithoutServerConfiguration() {
+        props.setApiKey(null);
+        props.setModel(null);
         org.springframework.mock.web.MockHttpServletRequest httpReq =
                 new org.springframework.mock.web.MockHttpServletRequest();
         httpReq.addHeader(
@@ -698,20 +700,9 @@ class AiAssistantControllerTest {
     }
 
     @Test
-    void chatRejectsClientUpstreamWhenDisabledOrSsrfTargeted() {
-        org.springframework.mock.web.MockHttpServletRequest disabledReq =
-                new org.springframework.mock.web.MockHttpServletRequest();
-        disabledReq.addHeader(
-                com.aiassistant.service.llm.UpstreamConfigResolver.HEADER_BASE_URL,
-                "https://api.openai.com/v1");
+    void chatRejectsSsrfTargetedClientUpstream() {
         ChatRequest req = new ChatRequest();
         req.setText("hi");
-
-        var disabledResp = controller.chat(req, disabledReq);
-        assertEquals(403, disabledResp.getStatusCode().value());
-        assertEquals("CLIENT_UPSTREAM_DISABLED", disabledResp.getBody().getErrorCode());
-
-        props.setClientUpstreamEnabled(true);
         org.springframework.mock.web.MockHttpServletRequest ssrfReq =
                 new org.springframework.mock.web.MockHttpServletRequest();
         ssrfReq.addHeader(
@@ -727,7 +718,6 @@ class AiAssistantControllerTest {
 
     @Test
     void discoverModelsProxiesClientUpstreamThroughService() {
-        props.setClientUpstreamEnabled(true);
         when(llmService.discoverUpstreamModels(any()))
                 .thenReturn(List.of("deepseek-chat", "deepseek-reasoner"));
 

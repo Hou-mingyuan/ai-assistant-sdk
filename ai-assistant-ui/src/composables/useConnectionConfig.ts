@@ -265,7 +265,6 @@ export function useConnectionConfig(
   hostBaseUrl: Ref<string | undefined>,
   hostAccessToken: Ref<string | undefined>,
   storageKey = CONNECTION_CONFIG_KEY,
-  backendSupportsClientUpstream?: Ref<boolean>,
 ) {
   const connectionConfig = ref<ConnectionConfig>(loadStoredConnectionConfig(storageKey));
 
@@ -339,7 +338,7 @@ export function useConnectionConfig(
     if (!isDirectMode.value || !effectiveBackendUrl.value) return false;
     const pref = connectionConfig.value.directProxyViaBackend;
     if (typeof pref === 'boolean') return pref;
-    return backendSupportsClientUpstream?.value === true;
+    return true;
   });
   const upstreamRequestConfig = computed(() => {
     if (!isRelayViaBackend.value) return undefined;

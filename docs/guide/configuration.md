@@ -12,14 +12,16 @@ AI Assistant SDK 的配置分为三层：
 
 ### Starter 集成
 
-零密钥开发先显式选择 Demo Provider：
+模型在助手界面配置时，Starter 无需配置 `provider`、`api-key`、`base-url` 或 `model`，也无需额外启用转发开关。在设置中填写供应商连接和模型，点击「保存并应用」即可使用。有助手后端地址时，模型发现、聊天与文件处理默认经后端转发，后台不重复保存这份模型配置。
+
+需要确定性的本地演示输出时，可以显式选择 Demo Provider：
 
 ```yaml
 ai-assistant:
   provider: demo
 ```
 
-该模式返回明确标识的确定性本地输出。真实模型配置才需要供应商和 API Key：
+该模式返回明确标识的确定性本地输出。需要由服务端提供统一模型时，才填写以下可选连接配置：
 
 ```yaml
 ai-assistant:
@@ -40,15 +42,22 @@ ai-assistant:
 
 ### 独立服务
 
-独立服务使用根目录 `.env.example` 中的环境变量，模板默认可直接运行 Demo。真实 Provider 的最小配置通常是：
+独立服务使用根目录 `.env.example` 中的环境变量，模板默认可直接运行 Demo。真实模型同样可以在助手界面配置并保存；后台的 `AI_ASSISTANT_PROVIDER`、`AI_ASSISTANT_API_KEY`、`AI_ASSISTANT_BASE_URL` 和 `AI_ASSISTANT_MODEL` 均为可选的统一模型参数。
+
+对外部署需要配置服务访问令牌和允许的前端来源：
 
 ```text
-AI_ASSISTANT_API_KEY=sk-your-key
+AI_ASSISTANT_ACCESS_TOKEN=your-client-token
+AI_ASSISTANT_ALLOWED_ORIGINS=https://your-frontend.example.com
+```
+
+只有后端需要提供统一模型时，才另外填写：
+
+```text
 AI_ASSISTANT_PROVIDER=openai
 AI_ASSISTANT_BASE_URL=https://api.openai.com/v1
+AI_ASSISTANT_API_KEY=sk-your-key
 AI_ASSISTANT_MODEL=gpt-4o-mini
-AI_ASSISTANT_ACCESS_TOKEN=change-me
-AI_ASSISTANT_ALLOWED_ORIGINS=http://localhost:5173
 ```
 
 本地启动后默认访问：
@@ -72,7 +81,9 @@ app.use(AiAssistant, {
 
 ## 后端配置分层
 
-### 必填与模型连接
+### 后台统一模型连接（可选）与接口路径
+
+下表的 `provider`、`api-key`、`api-keys`、`base-url` 和 `model` 只用于后台统一模型。模型在助手界面配置时无需填写这些参数；连接保存在当前浏览器，不会写回后端配置，也不要求管理令牌。
 
 | 配置项 | 默认值 | 说明 | 建议 |
 | --- | --- | --- | --- |
@@ -203,11 +214,10 @@ AI_ASSISTANT_MULTIPART_MAX_REQUEST_SIZE=10MB
 
 ## 生产配置基线
 
-生产环境至少确认以下项：
+模型在助手界面配置时，生产基线只需要服务访问、跨域和资源配置：
 
 ```yaml
 ai-assistant:
-  api-key: ${AI_ASSISTANT_API_KEY}
   access-token: ${AI_ASSISTANT_ACCESS_TOKEN}
   allowed-origins: https://your-frontend.example.com
   rate-limit: 60
@@ -215,10 +225,10 @@ ai-assistant:
   url-fetch-ssrf-protection: true
   allow-query-token-auth: false
   admin-enabled: false
-  admin-token: ${AI_ASSISTANT_ADMIN_TOKEN}
-  runtime-config-secret-key: ${AI_ASSISTANT_RUNTIME_CONFIG_SECRET_KEY}
 ```
 
-`admin-token` 只有在启用管理接口或运行时模型配置时才必须设置；`runtime-config-secret-key` 只有在运行时模型 API key 需要重启后保留时才必须设置。多副本部署时，`rate-limit-distributed=true` 只有在运行时存在 Redis 客户端并配置了 Redis 连接后才会真正接管限流；否则请在 API 网关或平台层统一限流。
+后台统一模型才需要另外填写可选的 `provider`、`api-key`、`base-url` 和 `model`。只有启用管理接口或通过管理接口修改后台统一模型时，才设置 `admin-token`；只有后台运行时模型 API key 需要重启后保留时，才设置 `runtime-config-secret-key`。普通助手设置中的浏览器模型连接不需要这两项，也不会由它们保存。
+
+多副本部署时，`rate-limit-distributed=true` 只有在运行时存在 Redis 客户端并配置了 Redis 连接后才会真正接管限流；否则请在 API 网关或平台层统一限流。
 
 如果必须开放管理接口、连接器管理、MCP Server 或 Headless 抓取，请先确保调用方鉴权、网络边界、日志审计和限流策略已经就位。上线前建议再按 [生产上线清单](./production-checklist) 逐项检查。

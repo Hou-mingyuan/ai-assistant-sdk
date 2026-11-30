@@ -53,7 +53,6 @@
           v-model:proxy-via-backend="draft.directProxyViaBackend"
           v-model:backend-base-url="draft.backendBaseUrl"
           v-model:backend-token="draft.backendToken"
-          :backend-supports-client-upstream="backendSupportsClientUpstream"
           :host-base-url="hostBaseUrl"
           :host-access-token="hostAccessToken"
           :is-dark="isDark"
@@ -132,7 +131,6 @@ const props = defineProps<{
   connectionConfig: ConnectionConfig;
   hostBaseUrl?: string;
   hostAccessToken?: string;
-  backendSupportsClientUpstream?: boolean;
   isDark: boolean;
   isZh: boolean;
   t: I18nMessages;

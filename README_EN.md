@@ -119,7 +119,9 @@ ai-assistant:
   context-path: /ai-assistant
 ```
 
-Real-provider configuration:
+Configure a provider, Base URL, API key, and model in the assistant settings, then click Save & Apply. No server model configuration or relay feature switch is required. When a backend URL is available, chat and file processing use that backend with the selected client configuration.
+
+Optional shared server-model configuration:
 
 ```yaml
 ai-assistant:
@@ -186,15 +188,15 @@ Local in-memory RAG, caller-planned Agent execution, the MCP JSON-RPC subset, We
 
 ## Security boundary
 
-Demo defaults are for local zero-key use. Before exposing a real provider, set at least:
+When models are configured in the assistant UI, no server model connection settings are required. Before exposing the service, configure its access token and CORS:
 
 ```text
-AI_ASSISTANT_PROVIDER=<real provider>
-AI_ASSISTANT_API_KEY=<injected by a secret store>
 AI_ASSISTANT_ACCESS_TOKEN=<strong random value>
 AI_ASSISTANT_ALLOWED_ORIGINS=https://your-frontend.example
 AI_ASSISTANT_ALLOW_QUERY_TOKEN_AUTH=false
 ```
+
+Set `AI_ASSISTANT_PROVIDER`, `AI_ASSISTANT_API_KEY`, `AI_ASSISTANT_BASE_URL`, and `AI_ASSISTANT_MODEL` only for an optional shared server model. UI connection settings are stored in the current browser; configure them again after clearing local storage or switching browsers.
 
 Admin, MCP, connector management, headless fetching, and RAG are disabled by default. `X-Tenant-Id` establishes request-scoped tenant context; it does not replace host login, RBAC, or resource ownership checks. Follow the [production checklist](docs/guide/production-checklist.md).
 

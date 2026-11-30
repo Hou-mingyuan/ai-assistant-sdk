@@ -23,14 +23,13 @@ management:
 
 ai-assistant:
   # The deterministic demo provider keeps this example safe and zero-key by default.
-  # For live AI, override provider/api-key/base-url/model with environment variables.
+  # Configure a live model in the assistant UI; no server model settings are required.
+  # Environment overrides remain available for an optional shared server model.
   provider: ${AI_ASSISTANT_PROVIDER:demo}
   api-key: ${AI_ASSISTANT_API_KEY:}
   base-url: ${AI_ASSISTANT_BASE_URL:}
   model: ${AI_ASSISTANT_MODEL:}
   context-path: /ai-assistant
-  # 允许前端用户在浏览器填写自己的模型与 API Key，并经由后端安全转发（支持 PDF/Word/Excel 且防跨域）
-  client-upstream-enabled: ${AI_ASSISTANT_CLIENT_UPSTREAM_ENABLED:true}
   headless-fetch-enabled: false
   websocket-enabled: false
   admin-enabled: false

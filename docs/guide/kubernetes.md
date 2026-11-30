@@ -5,7 +5,8 @@
 ## 部署前检查
 
 - 已准备可用镜像。
-- 已通过 Secret 注入 `AI_ASSISTANT_API_KEY`。
+- 已在助手设置中保存供应商连接和模型；界面模型模式不要求后端配置模型参数。
+- 仅在后端提供统一模型时，通过 Secret 注入可选的 `AI_ASSISTANT_API_KEY`，并设置对应 provider、Base URL 和 model。
 - 已通过 Secret 注入 `AI_ASSISTANT_ACCESS_TOKEN`。
 - 已配置明确的 CORS 白名单，不在生产使用 `*`。
 - 已确认服务只暴露必要端口。
@@ -23,12 +24,13 @@ SPRING_PROFILES_ACTIVE=prod
 
 ```bash
 helm upgrade --install ai-assistant ./helm/ai-assistant \
-  --set secrets.apiKey=sk-your-key \
   --set secrets.accessToken=your-client-token \
   --set env.AI_ASSISTANT_ALLOWED_ORIGINS=https://your-frontend.example.com
 ```
 
-如果开启 Admin 或允许前端运行时修改模型配置，还应设置独立管理令牌，避免管理面回退到普通访问令牌：
+模型在助手界面配置时，`secrets.apiKey` 保持空值即可。只有后台统一模型需要额外设置 `secrets.apiKey`、`env.AI_ASSISTANT_PROVIDER`、`env.AI_ASSISTANT_BASE_URL` 和 `env.AI_ASSISTANT_MODEL`；界面保存的模型连接不会写入集群 Secret。
+
+只有开启 Admin 或通过管理接口修改后台统一模型时，才需要独立管理令牌；普通助手设置中保存当前浏览器的模型连接不需要它：
 
 ```bash
 helm upgrade --install ai-assistant ./helm/ai-assistant \
@@ -40,13 +42,15 @@ helm upgrade --install ai-assistant ./helm/ai-assistant \
 
 ## 健康检查
 
-建议使用：
+仓库 Helm chart 的 liveness 和 readiness 都使用轻量接口，默认路径为：
 
 ```text
-/actuator/health
+/ai-assistant/health
 ```
 
-如果修改了 `AI_ASSISTANT_CONTEXT_PATH`，请同步检查 Ingress、探针和前端 `baseUrl`。
+如果修改了 `AI_ASSISTANT_CONTEXT_PATH`，chart 中的探针路径会随之变化；Ingress 和前端 `baseUrl` 也要同步调整。轻量接口只表示服务运行正常，不代表模型供应商可达；模型连通性通过助手界面中的真实对话验证。
+
+当前模型健康指标存在已知限制：未配置后台凭据且未使用 Demo 时，聚合 `/actuator/health` 会返回 `DOWN` / HTTP 503，即使界面模型可正常经后端转发。因此不要把聚合端点直接替换为 chart 的唯一探针；此限制不要求补配后台模型。
 
 ## 生产注意事项
 
@@ -60,9 +64,16 @@ helm upgrade --install ai-assistant ./helm/ai-assistant \
 - Actuator 默认只暴露 `health,info`。如果要暴露 `metrics`，应放在内网、监控系统网络或网关鉴权之后；不要公开 `env`、`configprops`、`heapdump` 等敏感端点。
 - 如果启用 Admin、连接器管理、MCP Server、Headless 抓取或 RAG 录入接口，应同时确认调用方鉴权、网络边界、审计日志和限流策略。
 
-多副本上线前建议运行配置检查，并把结果作为发布门禁：
+多副本上线前建议运行副本配置检查：
 
 ```bash
 node scripts/multi-replica-config-lint.mjs --replicas 2 --strict
+```
+
+使用后台统一模型时，还可运行生产配置检查：
+
+```bash
 node scripts/project-health-check.mjs --prod-config --strict
 ```
+
+当前生产配置检查尚未适配界面模型模式，后台 Key 留空会触发 `missing-api-key`。界面模型模式按 [生产上线检查清单](./production-checklist) 核对访问令牌、CORS 和其他检查结果，并完成真实模型对话验证；无需为通过脚本而补配后台模型。

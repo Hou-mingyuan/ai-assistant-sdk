@@ -273,7 +273,7 @@ T2 重构后，自动装配按职能拆为 7 个 sibling Configuration，由主�
 
 ```mermaid
 flowchart LR
-    main["AiAssistantAutoConfiguration<br/>(主入口 57 行)<br/>@ConditionalOnClass(WebClient)<br/>@Conditional(ApiKeyConfigured)"]
+    main["AiAssistantAutoConfiguration<br/>@ConditionalOnClass(WebClient)<br/>无需服务端模型凭据"]
 
     main -- @Import --> llm["LlmAutoConfiguration<br/>(141 行)<br/>ChatCompletionClient · LlmService<br/>ToolRegistry · ModelRouter · Agent<br/>Resilience4j"]
     main -- @Import --> web["WebAutoConfiguration<br/>(265 行)<br/>所有 Controller · CORS · ExceptionHandler<br/>Capabilities · Plugin · MCP · WebSocket"]

@@ -87,13 +87,13 @@ env:
   JAVA_OPTS: -Xms256m -Xmx512m -XX:+UseG1GC -XX:+UseStringDeduplication -XX:+ExitOnOutOfMemoryError
 
 secrets:
-  # Required: model provider API key, rendered as AI_ASSISTANT_API_KEY.
+  # Optional shared server-model key, rendered as AI_ASSISTANT_API_KEY; leave empty for UI models.
   apiKey: ""
   # Required in production unless an upstream gateway fully owns authentication.
   accessToken: ""
   # Recommended when AI_ASSISTANT_ADMIN_ENABLED=true so Admin never falls back to accessToken.
   adminToken: ""
-  # Set when runtime model API keys must survive restarts.
+  # Set when shared server-model API keys managed at runtime must survive restarts; not for browser storage.
   runtimeConfigSecretKey: ""
 
 redis:
