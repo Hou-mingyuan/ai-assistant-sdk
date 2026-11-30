@@ -31,13 +31,14 @@ Do **not** mix Starter and standalone URLs in one frontend without aligning `bas
 
 - Docker Desktop or Docker Engine + Compose v2
 - Node.js 22 when running the repository smoke scripts
-- No provider key is required for the explicit deterministic Demo mode; a valid key is required only for a real provider
+- No server provider key is required. Configure a live provider connection in the assistant UI, or use the explicit deterministic Demo mode.
 
 ### Quick start
 
 ```bash
 copy .env.example .env
-# .env.example starts in explicit Demo mode. For a real provider, set provider, base URL, model and key.
+# .env.example starts in explicit Demo mode. Configure a live model in the assistant UI.
+# Server provider, base URL, model and key are optional shared-model settings.
 docker compose up -d --build
 ```
 
@@ -62,7 +63,7 @@ docker compose -f docker-compose.ghcr.yml up -d
 docker compose -f docker-compose.prod.yml up -d
 ```
 
-Set explicit `AI_ASSISTANT_ALLOWED_ORIGINS`, strong `AI_ASSISTANT_ACCESS_TOKEN`, and disable admin/MCP/connector management unless protected. See [`.env.example`](.env.example).
+The production Compose template requires `AI_ASSISTANT_ALLOWED_ORIGINS` and `AI_ASSISTANT_ACCESS_TOKEN`. Server model settings, including `AI_ASSISTANT_API_KEY`, are optional. Configure the provider connection and selected model in the assistant UI, then click Save & Apply; the settings remain in that browser and do not require an Admin token. Only a shared server model needs backend provider/key/base URL/model settings. Keep admin/MCP/connector management disabled unless protected. See [`.env.example`](.env.example).
 
 ## 3. Demo / portfolio flow
 
@@ -70,7 +71,7 @@ Full walkthrough: **[docs/DEMO.md](docs/DEMO.md)** (Chinese, portfolio-oriented)
 
 ### Zero-key smoke (no LLM billing)
 
-The service starts with the explicit deterministic `demo` provider when `AI_ASSISTANT_API_KEY` is empty. Both blocking chat and SSE are exercised through the real application stack; the response is visibly marked as Demo/mock output.
+The supplied `.env.example` explicitly selects `AI_ASSISTANT_PROVIDER=demo`, so a fresh copy starts the deterministic local provider without a server API key. Both blocking chat and SSE are exercised through the real application stack; the response is visibly marked as Demo/mock output. For live responses, save a provider connection and selected model in the assistant UI.
 
 ```bash
 cp .env.example .env
@@ -96,8 +97,8 @@ Opens **http://localhost:3000/** (backend proxied at `/ai-assistant`). Runs `scr
 
 ### Real-provider streaming demo (API key required)
 
-1. Set `AI_ASSISTANT_API_KEY` in `.env` and restart compose.
-2. Open the Playground floating assistant → ask a question → confirm SSE on `/stream`.
+1. Open the Playground assistant settings, configure the provider connection, API key and model, then click Save & Apply. No backend model settings or restart are needed.
+2. Ask a question → confirm SSE on `/stream`.
 3. Optional: RAG (`AI_ASSISTANT_RAG_ENABLED=true`) and sample doc ingest via Admin API (dev only).
 
 ### Auth-enabled smoke
@@ -114,15 +115,20 @@ Replace `change-me` with your configured `AI_ASSISTANT_ACCESS_TOKEN` when auth i
 
 ```bash
 curl -sf http://localhost:8080/ai-assistant/health
-curl -sf http://localhost:8080/actuator/health
+curl -sf http://localhost:8080/actuator/health/liveness
+curl -sf http://localhost:8080/actuator/health/readiness
 node scripts/project-health-check.mjs --docs   # documentation site
 ```
+
+Known limitation: without server credentials and outside Demo mode, the provider health indicator makes aggregate `/actuator/health` report `DOWN` / HTTP 503 even when a UI-configured model can relay requests. Use the lightweight or enabled liveness/readiness endpoints for service probes, and verify the selected model with a real UI conversation. This does not require adding server model settings.
+
+The current production config linter also reports `missing-api-key` when a UI-only deployment leaves the server key blank; its `--strict` result is not a standalone release gate for this mode. Review the other findings and follow the [production checklist](docs/guide/production-checklist.md) without adding a dummy key.
 
 ### Common issues
 
 | Symptom | Action |
 | --- | --- |
-| `api-key must be configured` | Set `AI_ASSISTANT_API_KEY` in `.env` or `application.yml` |
+| No model credentials for a request | Configure the model in assistant settings and click Save & Apply; `AI_ASSISTANT_API_KEY` is only needed for an optional shared server model |
 | 401 Unauthorized | Send `X-AI-Token`; disable query-token auth in prod |
 | CORS errors | Set `AI_ASSISTANT_ALLOWED_ORIGINS` to exact browser origin |
 | SSE stalls behind nginx | Disable proxy buffering on stream paths |

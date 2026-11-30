@@ -46,8 +46,7 @@ import org.springframework.data.redis.core.StringRedisTemplate;
  * shape-of-wiring axes that matter in practice:
  *
  * <ol>
- *   <li>{@link AiAssistantAutoConfiguration.ApiKeyConfigured} gates the whole module — verify both
- *       activation paths and the negative case.
+ *   <li>Startup without server-side model credentials and with optional host-supplied credentials.
  *   <li>Default beans (no host overrides) actually materialise the controllers, services and
  *       filters a host application expects on the bus.
  *   <li>{@code @ConditionalOnMissingBean} actually defers to user beans for the substitution
@@ -130,11 +129,18 @@ class AiAssistantAutoConfigurationTest {
                     .withSystemProperties("ai.assistant.runtime.config.path=" + runtimeConfigPath);
 
     @Test
-    void autoConfigurationDoesNotActivateWhenNoApiKeyConfigured() {
+    void autoConfigurationStartsWithoutServerModelConfiguration() {
         contextRunner.run(
                 context -> {
-                    assertThat(context).doesNotHaveBean(LlmService.class);
-                    assertThat(context).doesNotHaveBean(AiAssistantProperties.class);
+                    assertThat(context).hasSingleBean(LlmService.class);
+                    assertThat(context).hasSingleBean(AiAssistantProperties.class);
+                    assertThat(context.getBean(AiAssistantProperties.class).resolveApiKeys())
+                            .isEmpty();
+                    assertThat(
+                                    context.getBean(AiAssistantController.class)
+                                            .listModels()
+                                            .getModels())
+                            .isEmpty();
                 });
     }
 
@@ -384,24 +390,20 @@ class AiAssistantAutoConfigurationTest {
     }
 
     @Test
-    void clientUpstreamEnabledActivatesStarterWithoutServerApiKeyOrModel() {
-        contextRunner
-                .withPropertyValues("ai-assistant.client-upstream-enabled=true")
-                .run(
-                        context -> {
-                            assertThat(context).hasSingleBean(AiAssistantController.class);
-                            assertThat(context).hasSingleBean(FileUploadController.class);
-                            assertThat(context).hasSingleBean(SseStreamController.class);
-                            assertThat(context).hasSingleBean(LlmService.class);
-                            assertThat(context)
-                                    .hasSingleBean(
-                                            com.aiassistant.service.llm.UpstreamConfigResolver
-                                                    .class);
-                            assertThat(context)
-                                    .hasSingleBean(
-                                            com.aiassistant.service.llm.DirectUpstreamRelayClient
-                                                    .class);
-                        });
+    void clientConfiguredModelsStartWithoutMeterRegistryOrServerCredentials() {
+        noMeterRegistryContextRunner.run(
+                context -> {
+                    assertThat(context).hasSingleBean(AiAssistantController.class);
+                    assertThat(context).hasSingleBean(FileUploadController.class);
+                    assertThat(context).hasSingleBean(SseStreamController.class);
+                    assertThat(context).hasSingleBean(LlmService.class);
+                    assertThat(context)
+                            .hasSingleBean(
+                                    com.aiassistant.service.llm.UpstreamConfigResolver.class);
+                    assertThat(context)
+                            .hasSingleBean(
+                                    com.aiassistant.service.llm.DirectUpstreamRelayClient.class);
+                });
     }
 
     /**

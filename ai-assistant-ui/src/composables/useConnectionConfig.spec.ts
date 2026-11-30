@@ -90,11 +90,10 @@ describe('useConnectionConfig', () => {
     expect(reloaded.activeProtocol.value).toBe('anthropic');
   });
 
-  it('activates isRelayViaBackend automatically when backend advertises clientUpstreamEnabled or manually overridden', () => {
+  it('uses the saved client model through the host backend without probing a feature switch', () => {
     const hostUrl = ref('/ai-assistant');
     const hostToken = ref('host-tok');
-    const backendCaps = ref(false);
-    const state = useConnectionConfig(hostUrl, hostToken, CONNECTION_CONFIG_KEY, backendCaps);
+    const state = useConnectionConfig(hostUrl, hostToken);
     const def = createDefaultConnectionConfig();
 
     state.saveConnectionConfig({
@@ -103,12 +102,6 @@ describe('useConnectionConfig', () => {
       providers: [{ ...def.providers[0], apiKey: 'sk-relay-user', activeModel: 'gpt-5.4-mini' }],
     });
 
-    // Without server capability advertisement, auto mode stays browser-direct for backward compatibility
-    expect(state.isRelayViaBackend.value).toBe(false);
-    expect(state.upstreamRequestConfig.value).toBeUndefined();
-
-    // Once backend reports clientUpstreamEnabled=true, relay enables automatically with backend URL/token
-    backendCaps.value = true;
     expect(state.isRelayViaBackend.value).toBe(true);
     expect(state.effectiveBackendUrl.value).toBe('/ai-assistant');
     expect(state.effectiveBackendToken.value).toBe('host-tok');
@@ -119,7 +112,16 @@ describe('useConnectionConfig', () => {
       model: 'gpt-5.4-mini',
     });
 
-    // Explicit opt-out overrides capability detection back to browser-direct
+    const reloaded = useConnectionConfig(hostUrl, hostToken);
+    expect(reloaded.isRelayViaBackend.value).toBe(true);
+    expect(reloaded.upstreamRequestConfig.value).toEqual(state.upstreamRequestConfig.value);
+
+    hostUrl.value = '';
+    expect(state.isRelayViaBackend.value).toBe(false);
+    expect(state.upstreamRequestConfig.value).toBeUndefined();
+    hostUrl.value = '/ai-assistant';
+
+    // An explicit browser-direct preference is still respected.
     state.saveConnectionConfig({
       ...state.connectionConfig.value,
       directProxyViaBackend: false,

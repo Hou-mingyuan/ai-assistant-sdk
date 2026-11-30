@@ -487,7 +487,6 @@ public class AiAssistantController {
         result.put("status", "running");
         result.put("provider", assistantProperties.getProvider());
         result.put("mode", assistantProperties.isDemoProvider() ? "demo" : "live");
-        result.put("clientUpstreamEnabled", assistantProperties.isClientUpstreamEnabled());
         result.put("mock", assistantProperties.isDemoProvider());
         result.put("model", assistantProperties.resolveModel());
         String webSearchProvider = assistantProperties.getUrlFetch().getWebSearchProvider();
@@ -527,39 +526,32 @@ public class AiAssistantController {
     @io.swagger.v3.oas.annotations.Operation(
             summary = "List available models",
             description =
-                    "Returns models allowed by `ai-assistant.allowed-models` config; "
-                            + "falls back to the single default model when not configured.")
+                    "Returns server-configured models allowed by `ai-assistant.allowed-models`; "
+                            + "returns an empty list when no server model credentials are configured.")
     @GetMapping("/models")
     public ModelsListResponse listModels(
             @RequestParam(value = "probe", required = false, defaultValue = "false")
                     boolean probe) {
-        boolean clientUpstream = assistantProperties.isClientUpstreamEnabled();
         boolean serverKeyConfigured =
                 assistantProperties.isDemoProvider()
                         || !assistantProperties.resolveApiKeys().isEmpty();
-        if (clientUpstream && !serverKeyConfigured) {
-            ModelsListResponse resp =
-                    ModelsListResponse.ok(java.util.List.of(), "", java.util.List.of());
-            resp.setClientUpstreamEnabled(true);
-            return resp;
+        if (!serverKeyConfigured) {
+            return ModelsListResponse.ok(java.util.List.of(), "", java.util.List.of());
         }
         var models = assistantProperties.listModelsForClient();
-        ModelsListResponse resp =
-                probe
-                        ? ModelsListResponse.ok(
+        return probe
+                ? ModelsListResponse.ok(
+                        models,
+                        assistantProperties.resolveModel(),
+                        modelCapabilityRegistry.describeAllWithVisionProbe(
+                                assistantProperties.getProvider(),
                                 models,
-                                assistantProperties.resolveModel(),
-                                modelCapabilityRegistry.describeAllWithVisionProbe(
-                                        assistantProperties.getProvider(),
-                                        models,
-                                        this::probeVisionCapability))
-                        : ModelsListResponse.ok(
-                                models,
-                                assistantProperties.resolveModel(),
-                                modelCapabilityRegistry.describeAll(
-                                        assistantProperties.getProvider(), models));
-        resp.setClientUpstreamEnabled(clientUpstream);
-        return resp;
+                                this::probeVisionCapability))
+                : ModelsListResponse.ok(
+                        models,
+                        assistantProperties.resolveModel(),
+                        modelCapabilityRegistry.describeAll(
+                                assistantProperties.getProvider(), models));
     }
 
     public ModelsListResponse listModels() {

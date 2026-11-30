@@ -9,7 +9,6 @@ public class ModelsListResponse {
     private List<String> models;
     private String defaultModel;
     private List<ModelDetail> modelDetails;
-    private boolean clientUpstreamEnabled;
 
     public static ModelsListResponse ok(
             List<String> models, String defaultModel, List<ModelDetail> modelDetails) {
@@ -54,14 +53,6 @@ public class ModelsListResponse {
 
     public void setModelDetails(List<ModelDetail> modelDetails) {
         this.modelDetails = modelDetails;
-    }
-
-    public boolean isClientUpstreamEnabled() {
-        return clientUpstreamEnabled;
-    }
-
-    public void setClientUpstreamEnabled(boolean clientUpstreamEnabled) {
-        this.clientUpstreamEnabled = clientUpstreamEnabled;
     }
 
     public static class ModelDetail {

@@ -271,7 +271,6 @@ const props = defineProps<{
   providers: DirectProviderConfig[];
   activeProviderId: string;
   proxyViaBackend?: boolean;
-  backendSupportsClientUpstream?: boolean;
   backendBaseUrl?: string;
   hostBaseUrl?: string;
   backendToken?: string;
@@ -298,7 +297,7 @@ const effectiveRelayToken = computed(
 
 const isProxyChecked = computed(() => {
   if (typeof props.proxyViaBackend === 'boolean') return props.proxyViaBackend;
-  return props.backendSupportsClientUpstream === true && !!effectiveRelayUrl.value;
+  return !!effectiveRelayUrl.value;
 });
 
 function onToggleProxy(checked: boolean) {

@@ -16,13 +16,24 @@ copy .env.example .env
 
 `.env.example` 默认是零密钥 Demo，可直接启动。Demo Provider 会走完整 `/chat` 与 `/stream` 链路，同时在健康、元数据和正文中明确标识为 mock。
 
-切换真实 Provider 时再修改：
+使用真实模型时，在助手界面设置中填写供应商、Base URL、API Key 和模型，点击「保存并应用」即可使用。配置了助手后端地址时，模型发现、聊天和文件处理默认经该后端转发，无需额外开关，也无需后台重复配置模型。
+
+模型连接保存在当前浏览器；更换浏览器或清除本地存储后需要重新配置。这里的模型 API Key 与访问助手服务的 `AI_ASSISTANT_ACCESS_TOKEN` 是两项独立凭据。
+
+对外部署时配置服务访问令牌和允许的前端来源：
 
 ```text
-AI_ASSISTANT_API_KEY=sk-your-key
+AI_ASSISTANT_ALLOWED_ORIGINS=https://your-frontend.example.com
+AI_ASSISTANT_ACCESS_TOKEN=your-client-token
+```
+
+只有需要后端向调用方提供统一模型时，才在 `.env` 中填写以下可选项：
+
+```text
 AI_ASSISTANT_PROVIDER=openai
-AI_ASSISTANT_ALLOWED_ORIGINS=http://localhost:5173
-AI_ASSISTANT_ACCESS_TOKEN=change-me
+AI_ASSISTANT_BASE_URL=https://api.openai.com/v1
+AI_ASSISTANT_API_KEY=sk-your-key
+AI_ASSISTANT_MODEL=gpt-4o-mini
 ```
 
 启动服务：
@@ -41,7 +52,8 @@ http://localhost:8080/ai-assistant
 
 ```bash
 curl http://localhost:8080/ai-assistant/health
-curl http://localhost:8080/actuator/health
+curl http://localhost:8080/actuator/health/liveness
+curl http://localhost:8080/actuator/health/readiness
 ```
 
 Demo 模式自动烟测（8 项，包含存活/就绪探针、同步聊天和 SSE）：
@@ -101,7 +113,7 @@ docker compose -f docker-compose.ghcr.yml up -d
 docker compose -f docker-compose.prod.yml up -d
 ```
 
-这个模板会强制要求 `AI_ASSISTANT_API_KEY`、`AI_ASSISTANT_ACCESS_TOKEN` 和 `AI_ASSISTANT_ALLOWED_ORIGINS`，并默认启用 `SPRING_PROFILES_ACTIVE=prod` 结构化 JSON 日志。
+这个模板会强制要求 `AI_ASSISTANT_ACCESS_TOKEN` 和 `AI_ASSISTANT_ALLOWED_ORIGINS`，并默认启用 `SPRING_PROFILES_ACTIVE=prod` 结构化 JSON 日志。`AI_ASSISTANT_API_KEY` 可留空，模型在助手界面配置；仅后端统一模型需要填写后台模型连接参数。
 
 如果要指定镜像标签：
 
@@ -218,11 +230,14 @@ JSON 日志会包含 `service`、`requestId`、`traceId`、`spanId`、`tenantId`
 GET /ai-assistant/health
 ```
 
-Actuator 健康检查：
+Actuator 存活/就绪检查（仓库服务默认启用）：
 
 ```text
-GET /actuator/health
+GET /actuator/health/liveness
+GET /actuator/health/readiness
 ```
+
+聚合健康状态可通过 `GET /actuator/health` 排查。当前模型健康指标存在已知限制：未配置后台凭据且未使用 Demo 时，它会使聚合端点返回 `DOWN` / HTTP 503；界面模型不会回写后台凭据。因此界面模型模式不要只依赖聚合端点作为存活或就绪判据，也无需为此补配后台模型。轻量探针与下面的烟测只验证服务链路，模型连通性需在助手界面保存连接后发送真实对话验证。
 
 版本与构建信息：
 

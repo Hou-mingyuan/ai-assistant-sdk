@@ -100,10 +100,7 @@ public class LlmService {
             ConversationMemoryProvider memoryProvider,
             List<ChatInterceptor> interceptors,
             AuditEventStore auditEventStore) {
-        this.keyRotator =
-                properties.isClientUpstreamEnabled()
-                        ? ApiKeyRotator.lazy(properties::resolveLlmCredentials)
-                        : new ApiKeyRotator(properties::resolveLlmCredentials);
+        this.keyRotator = ApiKeyRotator.lazy(properties::resolveLlmCredentials);
         this.llmCache = new LlmResponseCache();
         this.requestBuilder = new LlmRequestBuilder(properties, objectMapper, toolRegistry);
         this.upstreamRelayClient =

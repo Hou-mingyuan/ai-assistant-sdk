@@ -243,9 +243,20 @@ vars.DOCKERHUB_REPOSITORY
 `docker-compose.prod.yml` 会强制要求：
 
 ```text
-AI_ASSISTANT_API_KEY
 AI_ASSISTANT_ACCESS_TOKEN
 AI_ASSISTANT_ALLOWED_ORIGINS
 ```
 
-如果缺少变量，`docker compose -f docker-compose.prod.yml config` 会直接失败。这是预期行为，用来避免生产环境裸奔。
+缺少这两项时，`docker compose -f docker-compose.prod.yml config` 会失败。`AI_ASSISTANT_API_KEY` 可留空，模型在助手界面配置；只有后端需要提供统一模型时才填写后台模型连接参数。
+
+## 11. 未配置后台模型时 Actuator 返回 DOWN
+
+当前模型健康指标会检查后台统一模型。未配置后台凭据且未使用 Demo 时，聚合 `/actuator/health` 会返回 `DOWN` / HTTP 503，并给出 `No API key configured`，即使界面模型已可正常转发。界面配置保存在浏览器，不会写回后台凭据。
+
+使用 `${AI_ASSISTANT_CONTEXT_PATH}/health` 检查助手服务链路，或使用已启用的 `/actuator/health/liveness`、`/actuator/health/readiness` 检查应用存活与就绪；仓库 Helm chart 默认使用前者。模型可用性在助手界面保存连接后，通过一次真实对话验证。此问题不要求重新配置后台模型。
+
+## 12. 界面模型模式的生产配置检查报 missing-api-key
+
+当前 `scripts/production-config-lint.mjs` 仍按后台统一模型检查 `AI_ASSISTANT_API_KEY`。界面模型模式下，这项为空会报告 `missing-api-key`，`--strict` 会失败；`scripts/project-health-check.mjs --prod-config --strict` 也会受到影响。
+
+此项是检查脚本尚未适配界面模型模式的限制，不是服务启动要求。不要填入虚假 Key 以通过检查；按 [生产上线检查清单](./production-checklist) 核对访问令牌、CORS 和其他检查结果，并完成真实模型对话验证。其他鉴权、跨域或资源配置错误仍需逐项处理。

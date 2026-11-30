@@ -39,11 +39,13 @@ target/ai-assistant-service-1.0.1.jar
 
 ```bash
 copy .env.example .env
-# 编辑 .env，至少设置 AI_ASSISTANT_API_KEY
+# 对外部署时设置访问令牌和 CORS；模型在助手界面配置，后台模型参数可留空。
 docker compose up -d --build
 ```
 
-启动后可以执行轻量烟测，确认健康检查、Actuator liveness、鉴权行为和运行时配置摘要正常：
+模型在助手界面设置中填写供应商、Base URL、API Key 和模型，点击「保存并应用」即可使用。有助手后端地址时默认经后端转发，无需额外开关。后台 `AI_ASSISTANT_PROVIDER`、`AI_ASSISTANT_API_KEY`、`AI_ASSISTANT_BASE_URL` 和 `AI_ASSISTANT_MODEL` 只在后端提供统一模型时填写。界面连接保存在当前浏览器，更换浏览器或清除本地存储后需要重新配置。
+
+启动后可以执行轻量烟测，确认健康检查、Actuator 存活/就绪探针、鉴权行为和运行时配置摘要正常：
 
 ```bash
 node scripts/smoke-standalone-service.mjs http://localhost:8080/ai-assistant change-me
@@ -83,12 +85,13 @@ Kubernetes 部署可以使用仓库内 Helm chart：
 
 ```bash
 helm upgrade --install ai-assistant ./helm/ai-assistant \
-  --set secrets.apiKey=sk-your-key \
   --set secrets.accessToken=your-client-token \
   --set env.AI_ASSISTANT_ALLOWED_ORIGINS=https://your-frontend.example.com
 ```
 
-Chart 已包含 Deployment、Service、可选 Ingress 和可选 HPA，探针路径会跟随 `env.AI_ASSISTANT_CONTEXT_PATH`。
+`secrets.apiKey` 保持空值即可使用界面模型；仅后台统一模型需要额外设置它及对应的 provider、Base URL 和 model。
+
+Chart 已包含 Deployment、Service、可选 Ingress 和可选 HPA，探针默认使用 `/ai-assistant/health`，并会跟随 `env.AI_ASSISTANT_CONTEXT_PATH`。未配置后台凭据且未使用 Demo 时，当前聚合 `/actuator/health` 会受模型健康指标影响返回 `DOWN` / HTTP 503，不将它作为界面模型模式的唯一探针。详见 [部署排障](../docs/guide/troubleshooting.md)。
 
 可以通过 `.env` 调整宿主机端口、模型请求参数、功能开关和资源限制。例如：
 

@@ -44,14 +44,13 @@ info:
 # 可作为生产环境的快速核对依据。
 # ============================================================
 ai-assistant:
-  # ── LLM Provider（必填）──────────────────────────────────
+  # ── 服务端统一模型（可选，前端配置模型时无需填写）────────
   provider: ${AI_ASSISTANT_PROVIDER:demo}          # demo（明确模拟）/openai/deepseek/tongyi/...
-  api-key: ${AI_ASSISTANT_API_KEY:}                # 必填：模型 API Key（生产请走 Vault / K8s Secret）
+  api-key: ${AI_ASSISTANT_API_KEY:}                # 仅使用服务端统一模型时填写
   base-url: ${AI_ASSISTANT_BASE_URL:}              # 可选：自定义 API 地址，缺省按 provider 推断
   model: ${AI_ASSISTANT_MODEL:}                    # 可选：默认模型；不填则使用 provider 默认值
   context-path: ${AI_ASSISTANT_CONTEXT_PATH:/ai-assistant}
-  # ── 前端自带模型/Key 后端代理转发 ──────────────────────────
-  client-upstream-enabled: ${AI_ASSISTANT_CLIENT_UPSTREAM_ENABLED:false}       # 开启后支持前端自带 Key/模型经后端无跨域转发 + PDF/Word/Excel 解析
+  # 前端提供的模型与 Key 随请求转发，无需服务端模型配置。
   client-upstream-allow-private: ${AI_ASSISTANT_CLIENT_UPSTREAM_ALLOW_PRIVATE:false} # 仅内网直连私有地址时按需开启
 
   # ── 模型调用参数 ─────────────────────────────────────────

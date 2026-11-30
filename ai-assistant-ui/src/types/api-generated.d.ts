@@ -628,7 +628,6 @@ export interface components {
             models?: string[];
             defaultModel?: string;
             modelDetails?: components["schemas"]["ModelDetail"][];
-            clientUpstreamEnabled?: boolean;
             error?: string;
         };
         UpstreamDiscoverRequest: {

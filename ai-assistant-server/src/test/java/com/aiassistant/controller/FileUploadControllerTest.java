@@ -117,10 +117,9 @@ class FileUploadControllerTest {
     }
 
     @Test
-    void summarizePdfForwardsExtractedTextViaClientUpstreamWhenEnabled() throws Exception {
+    void summarizePdfUsesClientModelWithoutServerConfiguration() throws Exception {
         com.aiassistant.config.AiAssistantProperties props =
                 new com.aiassistant.config.AiAssistantProperties();
-        props.setClientUpstreamEnabled(true);
         FileParserService parser = mock(FileParserService.class);
         LlmService llm = mock(LlmService.class);
         FileUploadController controller =
@@ -155,10 +154,9 @@ class FileUploadControllerTest {
     }
 
     @Test
-    void summarizeRejectsClientUpstreamWhenDisabled() {
+    void summarizeRejectsIncompleteClientModelBeforeParsingFile() {
         com.aiassistant.config.AiAssistantProperties props =
                 new com.aiassistant.config.AiAssistantProperties();
-        props.setClientUpstreamEnabled(false);
         FileParserService parser = mock(FileParserService.class);
         LlmService llm = mock(LlmService.class);
         FileUploadController controller =
@@ -172,12 +170,11 @@ class FileUploadControllerTest {
         org.springframework.mock.web.MockHttpServletRequest httpReq =
                 new org.springframework.mock.web.MockHttpServletRequest();
         httpReq.addHeader(
-                com.aiassistant.service.llm.UpstreamConfigResolver.HEADER_BASE_URL,
-                "https://api.openai.com/v1");
+                com.aiassistant.service.llm.UpstreamConfigResolver.HEADER_PROTOCOL, "openai");
 
         var response = controller.summarizeFile(file, null, "gpt-4o", httpReq);
-        assertEquals(403, response.getStatusCode().value());
-        assertEquals("CLIENT_UPSTREAM_DISABLED", response.getBody().getErrorCode());
+        assertEquals(400, response.getStatusCode().value());
+        assertEquals("INVALID_UPSTREAM_CONFIG", response.getBody().getErrorCode());
         verifyNoInteractions(parser, llm);
     }
 }

@@ -2,19 +2,15 @@ package com.aiassistant.autoconfigure;
 
 import com.aiassistant.config.AiAssistantProperties;
 import org.springframework.boot.autoconfigure.AutoConfigureAfter;
-import org.springframework.boot.autoconfigure.condition.AnyNestedCondition;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.autoconfigure.data.redis.RedisAutoConfiguration;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
-import org.springframework.context.annotation.Conditional;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
 import org.springframework.web.reactive.function.client.WebClient;
 
 /**
- * Spring Boot 自动配置入口：当 {@code ai-assistant.api-key}、{@code ai-assistant.api-keys} 任一存在， 或显式选择
- * {@code provider=demo}，且 classpath 含 WebClient 时激活。
+ * Spring Boot 自动配置入口：classpath 含 WebClient 时激活，无需预先配置服务端模型或 API Key。 前端可随请求传入模型配置，由后端解析和转发。
  *
  * <p>Refactor (T2)：原本 909 行单文件已按职能拆为 7 份兄弟 Configuration，通过 {@link Import} 聚合：
  *
@@ -36,8 +32,7 @@ import org.springframework.web.reactive.function.client.WebClient;
  *       fetch、Headless（Playwright）、HealthScheduler
  * </ul>
  *
- * <p>本类只保留触发条件、Properties 启用、6 个 sibling 的 import 与一个内部嵌套条件类， 行为与原 909 行单文件 100%
- * 等价（同样的 @ConditionalOn*、同样的 Bean 顺序、同样的 Bean 名称）。
+ * <p>本类聚合 Properties 启用与各职能 Configuration，模型凭据在实际调用时解析。
  *
  * <p>宿主方应用方式不变：在 {@code spring.factories} / {@code AutoConfiguration.imports} 里仍然只引用本类， 6 个 sibling
  * Configuration 会自动跟随激活。
@@ -45,7 +40,6 @@ import org.springframework.web.reactive.function.client.WebClient;
 @Configuration(proxyBeanMethods = false)
 @AutoConfigureAfter(RedisAutoConfiguration.class)
 @EnableConfigurationProperties(AiAssistantProperties.class)
-@Conditional(AiAssistantAutoConfiguration.ApiKeyConfigured.class)
 @ConditionalOnClass(WebClient.class)
 @Import({
     AiAssistantLlmAutoConfiguration.class,
@@ -54,27 +48,4 @@ import org.springframework.web.reactive.function.client.WebClient;
     AiAssistantStorageAutoConfiguration.class,
     AiAssistantObservabilityAutoConfiguration.class,
 })
-public class AiAssistantAutoConfiguration {
-
-    /** 触发条件：配置真实凭据，或显式选择无外部调用的 demo provider。 */
-    static class ApiKeyConfigured extends AnyNestedCondition {
-        ApiKeyConfigured() {
-            super(ConfigurationPhase.PARSE_CONFIGURATION);
-        }
-
-        @ConditionalOnProperty(prefix = "ai-assistant", name = "api-key")
-        static class HasApiKey {}
-
-        @ConditionalOnProperty(prefix = "ai-assistant", name = "api-keys[0]")
-        static class HasApiKeys {}
-
-        @ConditionalOnProperty(prefix = "ai-assistant", name = "provider", havingValue = "demo")
-        static class HasDemoProvider {}
-
-        @ConditionalOnProperty(
-                prefix = "ai-assistant",
-                name = "client-upstream-enabled",
-                havingValue = "true")
-        static class HasClientUpstream {}
-    }
-}
+public class AiAssistantAutoConfiguration {}

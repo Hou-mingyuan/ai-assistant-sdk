@@ -30,14 +30,12 @@
 </dependency>
 ```
 
-在 `application.yml`（或环境变量）中配置：
+模型连接在小助手界面配置，后端无需填写供应商、模型或 API Key，也无需启用转发开关。后端按接入需要配置接口路径和访问令牌：
 
 ```yaml
 ai-assistant:
-  provider: deepseek          # openai / deepseek / qwen / glm / ollama 等
-  api-key: sk-your-api-key    # 勿提交到 Git
   context-path: /ai-assistant
-  access-token: change-me     # 生产环境务必修改
+  access-token: change-me     # 与前端 accessToken 对应；宿主统一鉴权时由宿主处理
 ```
 
 启动应用后，以下端点自动可用：
@@ -90,9 +88,10 @@ createApp(App)
 ## 第 3 步：验证（1 分钟）
 
 1. 打开前端页面，点击右下角悬浮球。
-2. 输入任意问题，确认出现 **流式打字机** 效果。
-3. 浏览器 Network 面板应看到 `POST /ai-assistant/stream` 返回 `text/event-stream`。
-4. 命令行快速探活：
+2. 在小助手设置中填写供应商连接、API Key 和模型，点击「保存并应用」。
+3. 输入任意问题，确认出现 **流式打字机** 效果。
+4. 浏览器 Network 面板应看到 `POST /ai-assistant/stream` 返回 `text/event-stream`。
+5. 命令行快速探活：
 
 ```bash
 curl http://localhost:8080/ai-assistant/health
@@ -120,7 +119,7 @@ ai-assistant:
 
 | 现象 | 处理 |
 | --- | --- |
-| 启动报 `api-key must be configured` | 补全 `ai-assistant.api-key` 或对应环境变量 |
+| 请求提示没有可用模型凭据 | 在助手设置中配置模型并保存；后端统一模型配置为可选 |
 | 前端 401 | 检查 `accessToken` 与后端 `access-token` 是否一致 |
 | 跨域错误 | 配置 `allowed-origins` 为前端域名 |
 | 流式无输出 | 确认 `baseUrl` 指向正确，且网关未缓冲 SSE |

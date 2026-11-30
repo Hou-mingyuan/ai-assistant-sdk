@@ -271,6 +271,7 @@ describe('AiAssistant streamlined widget', () => {
 
       expect(wrapper.findAll('.ai-prov-item')).toHaveLength(2);
 
+      await wrapper.find('.ai-prov-relay-toggle input[type="checkbox"]').setValue(false);
       await wrapper.find('.ai-conn-secret-wrap input.ai-conn-input').setValue('sk-direct-test');
       await wrapper.find('.ai-conn-mini-btn').trigger('click');
       await flushPromises();
@@ -346,7 +347,7 @@ describe('AiAssistant streamlined widget', () => {
     }
   });
 
-  it('auto-enables backend relay when backend reports clientUpstreamEnabled=true so chat and PDF upload route through backend without CORS', async () => {
+  it('uses the configured client model for chat and PDF upload without a backend model or feature switch', async () => {
     localStorage.clear();
     const encoder = new TextEncoder();
     const fetchSpy = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -357,7 +358,6 @@ describe('AiAssistant streamlined widget', () => {
             success: true,
             models: [],
             defaultModel: '',
-            clientUpstreamEnabled: true,
           }),
           { status: 200, headers: { 'Content-Type': 'application/json' } },
         );
@@ -420,7 +420,7 @@ describe('AiAssistant streamlined widget', () => {
       await wrapper.find('.ai-header-settings').trigger('click');
       await flushPromises();
 
-      // Backend returned clientUpstreamEnabled=true & models=[], so Direct mode + Relay toggle are active
+      // No server model is configured; relay is available without a capability flag.
       const relayCheckbox = wrapper.find('.ai-prov-relay-toggle input[type="checkbox"]');
       expect(relayCheckbox.exists()).toBe(true);
       expect((relayCheckbox.element as HTMLInputElement).checked).toBe(true);

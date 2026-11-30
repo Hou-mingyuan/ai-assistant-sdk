@@ -44,7 +44,6 @@ class DirectUpstreamRelayClientTest {
     @Test
     void completeAndStreamWorkAcrossOpenAiAnthropicAndGemini() throws Exception {
         AiAssistantProperties props = new AiAssistantProperties();
-        props.setClientUpstreamEnabled(true);
 
         // 1. OpenAI blocking + streaming with reasoning_content
         AtomicReference<ClientRequest> captured = new AtomicReference<>();
@@ -152,7 +151,6 @@ class DirectUpstreamRelayClientTest {
     @Test
     void blocksDnsRebindingToPrivateAddressAndRedactsKeyInErrors() {
         AiAssistantProperties props = new AiAssistantProperties();
-        props.setClientUpstreamEnabled(true);
         DirectUpstreamRelayClient.DnsResolver internalDns =
                 host ->
                         new InetAddress[] {
