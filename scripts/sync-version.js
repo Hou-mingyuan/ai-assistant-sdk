@@ -33,7 +33,6 @@ syncPomProjectVersion('../ai-assistant-demo/pom.xml', mavenVersion)
 syncPomParentVersion('../ai-assistant-observability-support/pom.xml', mavenVersion)
 syncEmbeddedVersion('../helm/ai-assistant/Chart.yaml', /(appVersion:\s*")[^"]+(")/, releaseVersion)
 syncEmbeddedVersion('../helm/ai-assistant/values.yaml', /(\n\s*tag:\s*")[^"]+(")/, releaseVersion)
-syncEmbeddedVersion('../ai-assistant-server/src/main/java/com/aiassistant/mcp/McpServerController.java', /(SERVER_VERSION\s*=\s*")[^"]+(")/, releaseVersion)
 syncEmbeddedVersion('../ai-assistant-server/src/main/java/com/aiassistant/config/OpenApiConfiguration.java', /(\.version\(")[^"]+("\))/, releaseVersion)
 syncEmbeddedVersion('../ai-assistant-observability-support/src/main/java/com/aiassistant/autoconfigure/AiAssistantOpenApiAutoConfiguration.java', /(\.version\(")[^"]+("\))/, releaseVersion)
 

@@ -39,3 +39,5 @@ node scripts/bundle-composition-report.mjs
 ```
 
 PDF/Office 解析使用的 PDFBox/POI 应随依赖安全扫描维护。多副本存储还需完成实际连接与跨副本读写验证。
+
+构建后运行 `node scripts/refresh-release-baselines.mjs --check` 检查包体变化。确认体积增量合理后，运行 `node scripts/refresh-release-baselines.mjs` 更新 `scripts/.bundle-size-baseline.json`，并随改动审查基线差异。
