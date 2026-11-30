@@ -95,50 +95,17 @@
       :class="{
         'is-error': !loading && isErrorMessage(msg),
         'is-streaming': isActiveStreaming(displayOffset + renderedStart + idx, msg),
+        'is-waiting':
+          isActiveStreaming(displayOffset + renderedStart + idx, msg) &&
+          !hasVisibleContent(msg.content),
       }"
     >
       <div class="ai-assistant-card-body">
         <span v-if="!loading && isErrorMessage(msg)" class="ai-error-badge" aria-hidden="true">
           <AssistantIcon name="triangle-alert" :size="15" />
         </span>
-        <span
-          v-else-if="isActiveStreaming(displayOffset + renderedStart + idx, msg)"
-          class="ai-assistant-avatar ai-assistant-avatar-loading"
-          aria-hidden="true"
-        >
-          <BrandMark
-            class="ai-assistant-avatar-icon"
-            :size="15"
-            active
-            data-assistant-icon="sparkles"
-          />
-        </span>
 
         <div class="ai-assistant-card-main">
-          <div
-            v-if="
-              isActiveStreaming(displayOffset + renderedStart + idx, msg) &&
-              !hasVisibleContent(msg.content)
-            "
-            class="ai-thinking-bubble"
-            role="status"
-            aria-live="polite"
-          >
-            <span class="ai-thinking-orb" aria-hidden="true"></span>
-            <span class="ai-thinking-text">{{ t.replying }}</span>
-          </div>
-          <div
-            v-if="
-              isActiveStreaming(displayOffset + renderedStart + idx, msg) &&
-              !hasVisibleContent(msg.content)
-            "
-            class="ai-skeleton"
-            aria-hidden="true"
-          >
-            <span class="ai-skeleton-line"></span>
-            <span class="ai-skeleton-line"></span>
-            <span class="ai-skeleton-line ai-skeleton-line-sm"></span>
-          </div>
           <!-- eslint-disable vue/no-v-html -- 渲染内容已由 useAiMarkdownRenderer 统一清洗 -->
           <div
             v-if="
@@ -161,8 +128,11 @@
             v-if="isActiveStreaming(displayOffset + renderedStart + idx, msg)"
             class="ai-stream-row"
           >
+            <span v-if="!hasVisibleContent(msg.content)" class="ai-wait-label" role="status">
+              {{ t.replying }}
+            </span>
             <span
-              v-if="hasVisibleContent(msg.content) && streamStartedAt != null && streamingNowMs > 0"
+              v-else-if="streamStartedAt != null && streamingNowMs > 0"
               class="ai-stream-progress"
               role="status"
               aria-live="polite"
@@ -301,7 +271,6 @@ import type { Message } from '../types/message';
 import type { I18nMessages } from '../utils/i18n/types';
 import type { VirtualWindow } from '../composables/useMessageVirtualScroll';
 import AssistantIcon from './AssistantIcon.vue';
-import BrandMark from './BrandMark.vue';
 
 const props = defineProps({
   messages: {

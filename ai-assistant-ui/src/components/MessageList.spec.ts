@@ -53,8 +53,10 @@ describe('MessageList', () => {
       streamingNowMs: 1500,
     });
 
-    expect(wrapper.find('.ai-thinking-bubble').exists()).toBe(true);
-    expect(wrapper.find('.ai-skeleton').exists()).toBe(true);
+    expect(wrapper.get('.is-waiting [role="status"]').text()).toBe(getMessages('en').replying);
+    await wrapper.setProps({ messages: [{ role: 'assistant', content: 'Hello' }] });
+    expect(wrapper.find('.is-waiting').exists()).toBe(false);
+    expect(wrapper.get('.ai-bubble').text()).toBe('Hello');
     await wrapper.find('.ai-msg-stop').trigger('click');
     expect(wrapper.emitted('stop-generate')).toHaveLength(1);
   });

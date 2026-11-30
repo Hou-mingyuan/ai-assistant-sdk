@@ -4299,9 +4299,10 @@
 }
 
 .ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-assistant-card {
+  --ai-card-inset: 13px;
   width: 100%;
   border-radius: 14px;
-  border: 1px solid var(--ai-color-border-strong);
+  border: 1px solid color-mix(in srgb, var(--ai-theme-mark) 14%, var(--ai-color-border-strong));
   background: var(--ai-color-bg-elevated);
   box-shadow: var(--ai-shadow-sm);
   overflow: hidden;
@@ -4315,7 +4316,7 @@
   display: flex;
   align-items: flex-start;
   gap: 9px;
-  padding: 10px 12px;
+  padding: 13px var(--ai-card-inset);
 }
 
 .ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-assistant-card-main {
@@ -4356,12 +4357,70 @@
   margin-top: 1px;
 }
 
+.ai-assistant-wrapper .ai-assistant-card .ai-stream-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ai-assistant-wrapper .ai-assistant-card .ai-msg-stop {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin: 0 0 0 auto;
+  padding: 4px 7px;
+  border: 1px solid var(--ai-color-border-strong);
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ai-color-text-secondary);
+}
+
+.ai-assistant-wrapper .ai-msg-stop::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border: 1px solid currentColor;
+  border-radius: 2px;
+}
+
+.ai-assistant-wrapper .is-waiting .ai-assistant-card-main::after {
+  content: '';
+  display: block;
+  height: 2px;
+  margin-top: 12px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, transparent, var(--ai-theme-mark), transparent) no-repeat
+    var(--ai-ray-position, -60%) center / 37% 100% var(--ai-color-divider);
+  animation: ai-reply-ray 2.2s ease-in-out infinite;
+}
+
+@keyframes ai-reply-ray {
+  from {
+    background-position-x: -60%;
+  }
+  to {
+    background-position-x: 160%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ai-assistant-wrapper .is-waiting .ai-assistant-card-main::after {
+    --ai-ray-position: 50%;
+    animation: none;
+  }
+}
+
 .ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper
-  .ai-assistant-card
-  .ai-assistant-avatar {
-  margin: 1px 0 0;
-  width: 22px;
-  height: 22px;
+  .ai-assistant-card:not(.is-error)
+  > .ai-msg-footer {
+  margin-inline: var(--ai-card-inset);
+  padding: 7px 0;
+  background: transparent;
+}
+
+.ai-assistant-wrapper .ai-msg.assistant .ai-assistant-card .ai-msg-footer .ai-msg-form-fill {
+  background: color-mix(in srgb, var(--ai-theme-mark) 8%, transparent);
 }
 
 .ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper
