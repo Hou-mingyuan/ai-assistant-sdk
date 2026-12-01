@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { TEXT_FILE_EXTENSIONS } from './fileTypes';
 import {
   buildOpenAiMessages,
+  buildResponsesBody,
   fetchOpenAiModels,
   fetchProviderModels,
   readTextFileForDirectQa,
@@ -13,6 +15,94 @@ import {
 describe('directOpenAi helpers', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
+  });
+
+  it('builds Responses input with history, instructions and image bytes', () => {
+    expect(
+      resolveProviderEndpoint('https://api.example/v1/responses', 'openai-responses', 'models'),
+    ).toBe('https://api.example/v1/models');
+    expect(resolveProviderEndpoint('https://api.example', 'openai-responses', 'chat')).toBe(
+      'https://api.example/v1/responses',
+    );
+    expect(
+      buildResponsesBody('vision-model', {
+        action: 'chat',
+        text: 'Read this image',
+        systemPrompt: 'Be precise',
+        history: [
+          { role: 'user', content: 'hello' },
+          { role: 'assistant', content: 'hi' },
+        ],
+        imageDataList: ['data:image/png;base64,abc'],
+      }),
+    ).toEqual({
+      model: 'vision-model',
+      stream: true,
+      store: false,
+      instructions: 'Be precise',
+      input: [
+        { role: 'user', content: [{ type: 'input_text', text: 'hello' }] },
+        { role: 'assistant', content: [{ type: 'output_text', text: 'hi' }] },
+        {
+          role: 'user',
+          content: [
+            { type: 'input_text', text: 'Read this image' },
+            { type: 'input_image', image_url: 'data:image/png;base64,abc' },
+          ],
+        },
+      ],
+    });
+  });
+
+  it('streams real Responses event shapes and propagates failed/incomplete replies', async () => {
+    const encoder = new TextEncoder();
+    const fetchMock = vi.fn(
+      async (_input: RequestInfo | URL, _init?: RequestInit) =>
+        new Response(
+          new ReadableStream({
+            start(controller) {
+              controller.enqueue(
+                encoder.encode(
+                  'event: response.output_text.delta\ndata: {"type":"response.output_text.delta","delta":"43"}\n\nevent: response.completed\ndata: {"type":"response.completed","response":{}}\n\n',
+                ),
+              );
+              controller.close();
+            },
+          }),
+          { headers: { 'Content-Type': 'text/event-stream' } },
+        ),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const run = async () => {
+      let text = '';
+      for await (const chunk of streamDirectProviderChat(
+        'openai-responses',
+        'https://api.example/v1',
+        { action: 'chat', text: '17+26', model: 'gpt-model' },
+        'test-key',
+      ))
+        text += chunk;
+      return text;
+    };
+    expect(await run()).toBe('43');
+    expect(String(fetchMock.mock.calls[0]?.[0])).toBe('https://api.example/v1/responses');
+    for (const type of ['response.failed', 'response.incomplete']) {
+      fetchMock.mockImplementation(
+        async () =>
+          new Response(
+            `data: ${JSON.stringify({ type, response: { error: { message: 'client_not_allowed' } } })}\n\n`,
+            { headers: { 'Content-Type': 'text/event-stream' } },
+          ),
+      );
+      await expect(run()).rejects.toThrow('client_not_allowed');
+    }
+    fetchMock.mockImplementation(
+      async () =>
+        new Response('data: {"type":"response.completed"}\n\n', {
+          headers: { 'Content-Type': 'text/event-stream' },
+        }),
+    );
+    await expect(run()).rejects.toThrow('no assistant text');
   });
 
   it('normalizes OpenAI-compatible base URLs for chat completions and models', () => {
@@ -99,6 +189,21 @@ describe('directOpenAi helpers', () => {
     expect(output).toBe('你好，世界');
   });
 
+  it.each(TEXT_FILE_EXTENSIONS)(
+    'reads .%s text files without relying on browser MIME',
+    async (ext) => {
+      const file = new File(['条款：30 天内处理。'], `contract.${ext.toUpperCase()}`, {
+        type: 'application/octet-stream',
+      });
+      const result = await readTextFileForDirectQa(file, '处理期限？');
+      expect(result.ok).toBe(true);
+      if (result.ok) {
+        expect(result.promptText).toContain('条款：30 天内处理。');
+        expect(result.promptText).toContain('处理期限？');
+      }
+    },
+  );
+
   it('reads plain text files for direct Q&A and rejects binary Office/PDF files clearly', async () => {
     const txt = new File(['Termination notice is 30 days.'], 'contract.txt', {
       type: 'text/plain',
@@ -113,6 +218,15 @@ describe('directOpenAi helpers', () => {
     const pdf = new File(['%PDF-1.7'], 'doc.pdf', { type: 'application/pdf' });
     const errRes = await readTextFileForDirectQa(pdf);
     expect(errRes.ok).toBe(false);
+  });
+
+  it('does not read a PDF or unsupported extension as text based on MIME alone', async () => {
+    for (const name of ['report.pdf', 'run.exe']) {
+      const result = await readTextFileForDirectQa(
+        new File(['binary'], name, { type: 'text/plain' }),
+      );
+      expect(result.ok).toBe(false);
+    }
   });
 
   it('supports Anthropic Messages and Google Gemini protocols for endpoints, models, and streaming', async () => {

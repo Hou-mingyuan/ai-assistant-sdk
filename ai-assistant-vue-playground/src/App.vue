@@ -1069,20 +1069,15 @@ async function runSmokeChecks() {
       },
     },
     {
-      name: "provider health",
-      label: "Demo provider",
-      endpoint: "GET /health/provider",
+      name: "model discovery",
+      label: "Demo models",
+      endpoint: "GET /models",
       run: async () => {
-        const r = await fetch(`${base}/health/provider`);
+        const r = await fetch(`${base}/models`);
         if (!r.ok) return false;
         const body = await r.json();
-        providerReady.value = body?.status === "UP";
-        return (
-          body?.status === "UP" &&
-          body?.provider === "demo" &&
-          body?.mode === "demo" &&
-          body?.mock === true
-        );
+        providerReady.value = Array.isArray(body?.models) && body.models.includes(body.defaultModel);
+        return providerReady.value;
       },
     },
     {

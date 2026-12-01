@@ -13,6 +13,7 @@ echo "Building @ai-assistant/vue and Web Component assets..."
 )
 
 echo "Packaging the Starter host example..."
+java scripts/InstallSpringLts.java
 mvn -pl ai-assistant-demo -am -DskipTests package
 
 JAR=""

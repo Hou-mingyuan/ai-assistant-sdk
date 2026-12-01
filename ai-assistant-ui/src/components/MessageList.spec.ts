@@ -53,8 +53,10 @@ describe('MessageList', () => {
       streamingNowMs: 1500,
     });
 
-    expect(wrapper.find('.ai-thinking-bubble').exists()).toBe(true);
-    expect(wrapper.find('.ai-skeleton').exists()).toBe(true);
+    expect(wrapper.get('.is-waiting [role="status"]').text()).toBe(getMessages('en').replying);
+    await wrapper.setProps({ messages: [{ role: 'assistant', content: 'Hello' }] });
+    expect(wrapper.find('.is-waiting').exists()).toBe(false);
+    expect(wrapper.get('.ai-bubble').text()).toBe('Hello');
     await wrapper.find('.ai-msg-stop').trigger('click');
     expect(wrapper.emitted('stop-generate')).toHaveLength(1);
   });
@@ -84,5 +86,28 @@ describe('MessageList', () => {
 
     await wrapper.find('.ai-edit-cancel').trigger('click');
     expect(wrapper.emitted('cancel-edit')).toHaveLength(1);
+  });
+
+  it('integrates retry button and copy button inside error assistant card footer', async () => {
+    const wrapper = mountList(
+      [
+        {
+          role: 'assistant',
+          content: 'Error: HTTP 500',
+          timestamp: Date.now(),
+          meta: { elapsedMs: 120 },
+        },
+      ],
+      {
+        isErrorMessage: () => true,
+        formAutoFillEnabled: true,
+      },
+    );
+
+    expect(wrapper.find('.ai-assistant-card.is-error').exists()).toBe(true);
+    expect(wrapper.find('.ai-msg-form-fill').exists()).toBe(false);
+    expect(wrapper.find('.ai-msg-regenerate').exists()).toBe(false);
+    await wrapper.find('.ai-msg-footer .ai-retry-btn').trigger('click');
+    expect(wrapper.emitted('retry-last-error')?.[0]).toEqual([0]);
   });
 });

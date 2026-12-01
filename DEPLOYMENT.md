@@ -63,7 +63,7 @@ docker compose -f docker-compose.ghcr.yml up -d
 docker compose -f docker-compose.prod.yml up -d
 ```
 
-The production Compose template requires `AI_ASSISTANT_ALLOWED_ORIGINS` and `AI_ASSISTANT_ACCESS_TOKEN`. Server model settings, including `AI_ASSISTANT_API_KEY`, are optional. Configure the provider connection and selected model in the assistant UI, then click Save & Apply; the settings remain in that browser and do not require an Admin token. Only a shared server model needs backend provider/key/base URL/model settings. Keep admin/MCP/connector management disabled unless protected. See [`.env.example`](.env.example).
+The production Compose template requires `AI_ASSISTANT_ALLOWED_ORIGINS` and `AI_ASSISTANT_ACCESS_TOKEN`. Server model settings, including `AI_ASSISTANT_API_KEY`, are optional. Configure the provider connection and selected model in the assistant UI, then click Save & Apply; the settings remain in that browser. Only a shared server model needs backend provider/key/base URL/model settings. See [`.env.example`](.env.example).
 
 ## 3. Demo / portfolio flow
 
@@ -99,7 +99,6 @@ Opens **http://localhost:3000/** (backend proxied at `/ai-assistant`). Runs `scr
 
 1. Open the Playground assistant settings, configure the provider connection, API key and model, then click Save & Apply. No backend model settings or restart are needed.
 2. Ask a question → confirm SSE on `/stream`.
-3. Optional: RAG (`AI_ASSISTANT_RAG_ENABLED=true`) and sample doc ingest via Admin API (dev only).
 
 ### Auth-enabled smoke
 

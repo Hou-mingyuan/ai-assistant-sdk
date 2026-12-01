@@ -1,338 +1,52 @@
-# 调用链路序列图
+# 核心调用时序
 
-本页用 Mermaid 序列图描述 AI Assistant SDK 4 条最核心的调用链路：
-
-1. [同步对话 `/chat`](#1-同步对话-chat)
-2. [流式输出 `/stream`（SSE）](#2-流式输出-streamsse)
-3. [RAG 检索增强](#3-rag-检索增强)
-4. [调用方计划驱动的多步执行](#4-调用方计划驱动的多步执行)
-
-每条链路都标注了 **请求耗时占比** 与 **可观测点**（Metrics / Audit / Event），便于排障与性能优化。
-
-> 本文档由 T6 任务产出，与 [`architecture.md`](architecture.md) 的 Component 图配合阅读。
-
----
-
-## 1. 同步对话 `/chat`
-
-最常用入口：单轮 LLM 调用，返回完整响应字符串。
+## 对话与流式输出
 
 ```mermaid
 sequenceDiagram
-    autonumber
-    actor User as 浏览器<br/>(Vue 插件)
-    participant Filter as Filter 链<br/>(Tracing→Tenant→Auth→<br/>RateLimit→RequestId→Sse→<br/>ApiVer→Admin)
-    participant Ctrl as AiAssistantController
-    participant Limits as ChatInputLimits
-    participant Llm as LlmService<br/>(745 行业务编排)
-    participant Memory as ConversationMemory<br/>(Redis > JDBC > 内存)
-    participant Quota as TokenUsageTracker
-    participant Router as ModelRouter
-    participant Compose as PromptComposer
-    participant Enrich as RequestEnricher
-    participant Content as ContentFilter<br/>(PII + 注入检测)
-    participant UrlFetch as UrlFetchService
-    participant Block as BlockingLlmCallExecutor
-    participant Client as ChatCompletionClient<br/>(OpenAiCompatible)
-    participant LLM as LLM API
-    participant Post as ResponsePostProcessor
-    participant Audit as AuditEventStore
-    participant Stats as UsageStats
-
-    User->>+Filter: POST /ai-assistant/chat<br/>{action,text,history,model,...}
-    Note over Filter: ① 追踪 trace_id<br/>② 解析 X-Tenant-Id<br/>③ 校验 X-AI-Token<br/>④ 限流（每分钟 60 次/IP）<br/>⑤ 注入 X-Request-Id 响应头
-    Filter->>+Ctrl: 转发请求
-
-    Ctrl->>Limits: validateTotalChars(req)
-    alt 超过 chat.max-total-chars (默认 300k)
-        Limits-->>Ctrl: too-large
-        Ctrl-->>User: 400 INPUT_TOO_LARGE
-    end
-
-    alt action == "translate"
-        Ctrl->>Llm: translate(text, targetLang, model)
-    else action == "summarize"
-        Ctrl->>Llm: summarize(text, model)
-    else action == "chat" (默认)
-        Ctrl->>+Llm: chat(text, history, sysPrompt,<br/>model, images, sessionId, pageCtx)
-
-        Llm->>Memory: getHistory(sessionId, tenant)
-        Memory-->>Llm: 短期滑动窗口 + 长期事实
-
-        Llm->>Quota: checkQuota(tenant, today)
-        alt 配额超限
-            Quota-->>Llm: QuotaExceededException
-            Llm-->>Ctrl: 抛异常
-            Ctrl-->>User: 429 QUOTA_EXCEEDED
-        end
-
-        Llm->>Router: route(taskType, tenant, estTokens)
-        Router-->>Llm: RoutingDecision{modelId, reason, abGroup}
-
-        Llm->>Compose: composeMessages(...)<br/>system + history + user
-        Compose-->>Llm: List<Message>
-
-        Llm->>Enrich: enrich(messages, ...)
-        Note over Enrich: ① 注入 page context blocks<br/>② 注入 cross-memory 事实<br/>③ 注入 RAG 检索结果（如启用）<br/>④ 注入 prompt template 渲染结果
-        opt 用户输入含 http(s) URL
-            Enrich->>UrlFetch: fetchOrCached(url)
-            UrlFetch->>UrlFetch: ssrf check + dns 黑名单
-            UrlFetch->>UrlFetch: HTTP GET (限 512KB / 15s)
-            UrlFetch-->>Enrich: 摘要文本（max 24k 字符）
-        end
-        Enrich-->>Llm: enriched messages
-
-        Llm->>Content: maskPii(messages) + detectInjection(text)
-        Note over Content: PII：5 类（手机/身份证/银行卡/邮箱/IP）<br/>注入：26 条规则（仅 log warn，不阻断）
-        Content-->>Llm: messages（已脱敏）
-
-        Llm->>+Block: complete(requestBody, apiKey)
-        Block->>+Client: complete(json, apiKey)
-        Client->>+LLM: POST /chat/completions<br/>Authorization: Bearer ***
-        LLM-->>-Client: 200 {choices:[{message:...}]}
-        Client-->>-Block: assistantText
-        Block-->>-Llm: assistantText
-
-        Llm->>Post: process(assistantText)
-        Note over Post: ① 抽取 <think> 块<br/>② 去除危险标签<br/>③ trim trailing whitespace
-        Post-->>Llm: 清理后文本
-
-        Llm->>Quota: recordUsage(tenant, promptTokens, completionTokens)
-        Llm->>Memory: appendMessage(sessionId, user+assistant)
-        Llm->>Audit: append(AuditEvent{trace, tenant, action, tokens})
-
-        Llm-->>-Ctrl: 业务响应字符串
-    end
-
-    Ctrl->>Stats: recordCall(action)
-    Ctrl-->>-Filter: ChatResponse.ok(result, meta)
-    Filter-->>-User: 200 {success:true, data, runtime:{...}}
+    participant UI as Vue / Java Client
+    participant API as Controller / Filters
+    participant LLM as LlmService
+    participant Upstream as 模型供应商
+    UI->>API: POST /chat 或 /stream
+    API->>API: 鉴权、限流、校验请求
+    API->>LLM: 对话与上下文
+    LLM->>LLM: 组装提示词、历史与工具
+    LLM->>Upstream: 模型请求
+    Upstream-->>LLM: 完整回复或流式增量
+    LLM-->>API: 文本 / 流
+    API-->>UI: JSON 或 SSE
 ```
 
-**可观测点**：
-- **Trace**：步骤 ① 起 `trace_id` 贯穿全链路（Micrometer Tracing + OTLP）
-- **Metrics**：`ai_assistant.chat.count`、`ai_assistant.chat.latency`、`ai_assistant.tokens.used{tenant}`（步骤 ⑮、⑯）
-- **Audit**：步骤 ⑯ 写 AuditEvent（trace、tenant、action、token 用量、模型）
-- **Event Bus**：成功完成时 `AiAssistantEventPublisher.publish(ChatCompletedEvent)`
+上下文可包含宿主 DOM 文本、链接正文、搜索结果与对话记忆，具体取决于请求和配置。同步与流式路径都使用现有的工具调用循环；工具结果可回灌给模型，直到完成回复或达到最大轮次。
 
-**典型耗时**（单次 LLM 调用 ~3s 量级）：
-- Filter 链：< 5ms
-- Compose + Enrich + URL fetch（如有）：5-100ms
-- ContentFilter：< 2ms
-- LLM call：**1.5-5s（≥ 95% 占比）**
-- Post + Quota + Memory + Audit：< 10ms
-
----
-
-## 2. 流式输出 `/stream`（SSE）
-
-打字机效果：LLM 边生成边推到浏览器。
+## 文档问答
 
 ```mermaid
 sequenceDiagram
-    autonumber
-    actor User as 浏览器<br/>(fetch + ReadableStream)
-    participant SseFilter as SseCompressionFilter
-    participant Filter as Filter 链<br/>(其它)
-    participant Ctrl as AiAssistantController
-    participant Llm as LlmService
-    participant Stream as StreamingLlmCallExecutor
-    participant Loop as StreamingToolCallingLoop
-    participant Client as ChatCompletionClient
-    participant LLM as LLM API
-    participant Compress as Gzip stream
-
-    User->>+SseFilter: POST /ai-assistant/stream<br/>Accept: text/event-stream
-    SseFilter->>Filter: passthrough
-    Filter->>+Ctrl: 转发请求
-    Ctrl->>+Llm: streamChat(...)
-
-    Llm->>Llm: 同 /chat 的 enrich + filter（步骤略）
-
-    Llm->>+Stream: completeStream(requestBody, apiKey)
-    Stream->>+Client: completeStream(json, apiKey)
-    Client->>+LLM: POST /chat/completions<br/>{...,"stream":true}
-
-    loop 每收到一个 data: {...} chunk
-        LLM-->>Client: data: {choices:[{delta:{content:"片段"}}]}
-        Client-->>Stream: emit content delta
-        Stream-->>Llm: Flux<String> delta
-
-        opt 检测到 tool_calls 块
-            Llm->>Loop: handleToolCalls(call)
-            Loop->>Loop: invoke ToolDefinition
-            Loop-->>Llm: tool result
-            Llm->>+Client: completeStream(updatedRequest)
-            Note over Client,LLM: 重新发起新的 LLM 请求<br/>带 tool result 拼接的 messages
-        end
-
-        Llm-->>Ctrl: SSE event
-        Ctrl->>Compress: 写入 gzip 包装的 EventStreamWriter
-        Compress-->>User: data: 片段\n\n
-        Note over User: useSendStream.ts 收到 chunk:<br/>① 解析 SSE event<br/>② 累积 assistant.content<br/>③ markdown 流式无高亮渲染<br/>④ 更新 streamingNowMs（1Hz tick）
-    end
-
-    LLM-->>-Client: data: [DONE]
-    Client-->>-Stream: Flux 完成
-    Stream-->>-Llm: completed
-
-    Llm->>Llm: 收尾：写 audit + memory + quota
-    Llm-->>-Ctrl: completion meta
-    Ctrl-->>-Filter: end SSE
-    SseFilter-->>-User: SSE 流关闭
+    participant UI as 附件输入框
+    participant API as FileUploadController
+    participant Parser as FileParserService
+    participant LLM as LlmService
+    UI->>API: multipart 文件 + 可选 question
+    API->>API: 校验大小、扩展名和 MIME
+    API->>Parser: 提取文本
+    Parser->>Parser: 文本读取 / PDFBox / POI
+    Parser-->>API: 提取后的内容
+    API->>LLM: 文件内容与问题 / 摘要指令
+    LLM-->>API: 回复
+    API-->>UI: ChatResponse
 ```
 
-**关键设计**：
-- **端点定位**：官方 UI 和 Java Client 使用 `/stream` 兼容端点；需要 `event: message/done/error` 的自定义客户端可改用 `/sse`
-- **Gzip 压缩**：`SseCompressionFilter` 把 `text/event-stream` 包装成 `Content-Encoding: gzip`，单条对话节省 50%+ 带宽
-- **Tool calling loop**：流式过程中若 LLM 返回 `tool_calls`，自动执行工具并再次发起 LLM 请求；与同步 `/chat` 共用 `ToolCallingLoop` 抽象
-- **心跳**：默认每 30s 发 `: keepalive\n\n` 注释帧，防止反代/Cloudflare 超时关闭
-- **取消**：前端持有 `AbortController`，用户停止生成或组件卸载时中止 `fetch()` 读取；服务端 `Flux` 取消后停止继续向客户端写入
+格式、签名校验和字符限制见 [REST API 参考](../api/reference)。
 
-**前端处理**（`composables/useSendStream.ts`）：
-- TTFT 测量：从 `streamStartedAt` 到首 chunk 的间隔显示在 progress chip
-- 长会话：超过 `maxMessagesInMemory`（默认 200）从头部丢弃整句
-- 流式最后一帧用无高亮渲染（避免 highlight.js 同步阻塞）
+## 错误处理
 
----
+| 条件 | 客户端处理 |
+| --- | --- |
+| 鉴权失败 | 检查 `X-AI-Token` 与服务配置。 |
+| 请求超限或文件不合法 | 展示错误，调整输入后重试。 |
+| 配额、限流或上游不可用 | 展示服务返回的结构化错误。 |
+| 用户停止生成 | 取消当前流式请求。 |
 
-## 3. RAG 检索增强
-
-启用条件：`ai-assistant.rag-enabled=true` + 显式调用 `RagService.ingest()` 录入文档。
-
-```mermaid
-sequenceDiagram
-    autonumber
-    participant Admin as Admin API<br/>/ai-assistant/admin/rag/ingest
-    participant Rag as RagService
-    participant Embed as EmbeddingProvider<br/>(OpenAiEmbeddingProvider)
-    participant Vector as VectorStore<br/>(仓库内实现：InMemory)
-
-    rect rgb(245, 245, 235)
-    Note over Admin,Vector: 阶段 A：文档录入（一次性，离线）
-    Admin->>+Rag: ingest(tenantId, docId, text)
-    Rag->>Rag: chunk(text, maxChars=1500, overlap=200)
-    loop 每个 chunk
-        Rag->>Embed: embed(chunk)
-        Embed->>Embed: POST LLM /embeddings<br/>model=text-embedding-3-small
-        Embed-->>Rag: float[1536]
-        Rag->>Vector: upsert(VectorEntry{tenant,docId,chunk,vector})
-    end
-    Rag-->>-Admin: {ingested: N chunks}
-    end
-
-    actor User as 浏览器
-    participant Ctrl as AiAssistantController
-    participant Llm as LlmService
-    participant Enrich as RequestEnricher
-    participant Client as ChatCompletionClient
-    participant LLM as LLM API
-
-    rect rgb(235, 245, 255)
-    Note over User,LLM: 阶段 B：对话检索（每次 /chat 触发）
-    User->>+Ctrl: POST /chat {text:"问题"}
-    Ctrl->>+Llm: chat(...)
-    Llm->>Enrich: enrich(...)
-    Enrich->>+Rag: retrieve(tenant, query, topK=5)
-    Rag->>Embed: embed(query)
-    Embed-->>Rag: float[1536]
-    Rag->>Vector: searchSimilar(queryVector, tenant, topK)
-    Note over Vector: InMemory: cosine similarity 全表扫描
-    Vector-->>Rag: List<VectorEntry> + scores
-    Rag-->>-Enrich: relevantChunks
-
-    Enrich->>Enrich: 拼接到 messages：<br/>"参考资料：\n{chunk1}\n{chunk2}\n..."
-    Enrich-->>Llm: enriched messages
-
-    Llm->>+Client: complete(...)
-    Client->>+LLM: POST /chat/completions
-    LLM-->>-Client: 基于 RAG 上下文的回答
-    Client-->>-Llm: text
-    Llm-->>-Ctrl: result
-    Ctrl-->>-User: {data: "依据《xxx》第3节..."}
-    end
-```
-
-**实现边界**：仓库只交付 `InMemoryVectorStore`。Milvus、Pinecone、Qdrant、pgvector 等名称仅表示可由宿主实现的方向，不代表仓库内已有适配器。替换时需要自行实现 `VectorStore` SPI、注册 Bean，并补充持久化、租户过滤、维度兼容和多副本契约测试。
-
-**Token 成本控制**：
-- 每次检索 topK 默认 5，每 chunk 平均 ~500 字符 → 注入约 2500 字符 / 请求
-- 通过 `ai-assistant.rag.max-context-chars` 限制（默认与 `chat.history-max-chars` 共享 48k 上限）
-
----
-
-## 4. 调用方计划驱动的多步执行
-
-`AgentExecutor.execute(List<AgentStep>)` 依次执行调用方已经构造好的步骤列表。它不会调用 LLM 生成计划，也不会根据工具结果自主追加或修改步骤，因此当前状态为 `experimental`，不能描述为自主 ReAct Agent。
-
-```mermaid
-sequenceDiagram
-    autonumber
-    actor Caller as 宿主业务代码
-    participant Agent as AgentExecutor
-    participant Tool as ToolRegistry
-
-    Caller->>+Agent: execute(List<AgentStep>)
-    loop min(plan.size, maxRounds)
-        Agent->>Agent: 读取下一条调用方步骤
-        alt step.toolName 非空
-            Agent->>+Tool: execute(toolName, parsedArguments)
-            Tool-->>-Agent: output 或 exception
-        else 无工具步骤
-            Agent->>Agent: 将 description 作为输出
-        end
-        Agent->>Agent: 记录 StepResult
-        opt 失败且 stopOnError=true
-            Agent->>Agent: 停止后续步骤
-        end
-    end
-    Agent-->>-Caller: ExecutionTrace{steps,totalElapsedMs}
-```
-
-真实的模型多轮工具选择由 `ToolCallingLoop` / `StreamingToolCallingLoop` 完成，并受最大轮次限制。若宿主需要自主规划 Agent，还必须自行实现计划生成、权限白名单、循环检测、观察截断、敏感动作确认和审计；这些能力不由 `AgentExecutor` 自动提供。
-
----
-
-## 5. 错误与降级路径速查
-
-```mermaid
-flowchart TB
-    req[请求进入]
-    req --> auth{X-AI-Token<br/>校验?}
-    auth -- 失败 --> err401[401 Unauthorized]
-    auth -- 通过 --> rate{限流<br/>通过?}
-    rate -- 失败 --> err429[429 Too Many Requests]
-    rate -- 通过 --> validate{输入<br/>合规?}
-    validate -- 字符超限 --> err400a[400 INPUT_TOO_LARGE]
-    validate -- 通过 --> quota{Token 配额<br/>剩余?}
-    quota -- 失败 --> err429q[429 QUOTA_EXCEEDED]
-    quota -- 通过 --> call[LLM 调用]
-    call --> result{结果?}
-    result -- 成功 --> ok[200 ChatResponse.ok]
-    result -- LLM 5xx --> retry{重试?<br/>llmMaxRetries}
-    retry -- 仍失败 --> fallback{ModelRouter<br/>fallback 存在?}
-    fallback -- 是 --> call2[切到 fallback model]
-    call2 --> call
-    fallback -- 否 --> circuit{Resilience4j<br/>CB 打开?}
-    circuit -- 是 --> err503[503 SERVICE_UNAVAILABLE]
-    circuit -- 否 --> err500[500 LLM_CALL_FAILED]
-
-    classDef err fill:#fee2e2,stroke:#dc2626,color:#7f1d1d
-    classDef ok fill:#dcfce7,stroke:#15803d,color:#14532d
-    classDef proc fill:#dbeafe,stroke:#1d4ed8,color:#1e3a8a
-
-    class err401,err429,err400a,err429q,err500,err503 err
-    class ok ok
-    class req,auth,rate,validate,quota,call,result,retry,fallback,circuit,call2 proc
-```
-
-**前端错误处理**（`AiAssistantOptions.onAssistantError`）：
-
-| 服务端错误 | 前端展示 | 用户操作 |
-|---|---|---|
-| 401 | "请重新登录" + 切到登录页 | 重新登录 |
-| 429 | "请求过于频繁，请 1 分钟后再试" | 等待 |
-| 400 INPUT_TOO_LARGE | "输入过长，建议分段发送" | 拆分输入 |
-| 500 LLM_CALL_FAILED | "AI 服务暂不可用" + Retry 按钮 | 重试 |
-| 503 SERVICE_UNAVAILABLE | "AI 服务繁忙" + 提示稍后 | 等待 |
-| Network error | 切到 fallback baseUrl（若配置）| 自动恢复 |
+宿主可通过 `error` 事件或 `onAssistantError` 记录错误，具体错误码见 [Chat API](../api/chat)。

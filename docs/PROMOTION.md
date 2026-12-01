@@ -15,13 +15,13 @@
 - **Website**：填文档站地址（若用 GitHub Pages 部署 VitePress）。
 - **Topics**（标签，极大影响被搜到）：
 
-  `ai` `llm` `spring-boot` `vue3` `rag` `agent` `chatbot` `openai` `deepseek` `function-calling` `java` `sdk` `enterprise` `mcp` `ai-assistant`
+  `ai` `llm` `spring-boot` `vue3` `chatbot` `openai` `deepseek` `function-calling` `java` `sdk` `enterprise` `ai-assistant`
 - **Social preview**（Settings → Social preview）：上传一张 1280×640 预览图，别人分享链接时显示，点击率翻倍。
 
 ## 第 1 步：README 视觉（1–2 小时，ROI 最高）
 
 - [x] README 首屏加入 `docs/assets/demo.png` 真实运行截图（见 `docs/assets/README.md`）
-- [ ] 补 3–4 张核心截图（对话 / RAG / 管理后台）
+- [ ] 补 3–4 张核心截图（对话 / 文档问答 / 表单填充）
 - [ ] （可选）做一张 banner / social preview 图
 
 > 视觉决定第一印象，缺图的项目 Star 转化率极低。这一步比写任何文案都值。
@@ -53,7 +53,7 @@
 ## 第 4 步：收录到 Awesome 列表（长尾流量）
 
 给这些列表提 PR，把本项目加进去（附一句话价值 + 截图）：
-- `awesome-java`、`awesome-spring-boot`、`awesome-vue`、`awesome-llm`、`awesome-chatgpt`、`awesome-selfhosted`、`awesome-mcp-servers`
+- `awesome-java`、`awesome-spring-boot`、`awesome-vue`、`awesome-llm`、`awesome-chatgpt`、`awesome-selfhosted`
 
 ## 第 5 步：持续运营
 

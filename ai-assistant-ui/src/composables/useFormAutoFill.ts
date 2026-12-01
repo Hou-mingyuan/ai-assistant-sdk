@@ -11,13 +11,18 @@
  *
  * 设计要点：
  *   - 不直接 import `i18n` 模块；调用方传入 `t` 即可。
- *   - 不直接做 LLM 兜底（Phase 3 才上）；本期 `allowLlmFallback` 仅占位。
+ *   - LLM 仅提供字段名映射，填入前仍需用户确认。
  *   - 不监听全局 `paste` 事件，由调用方在合适时机（如 ChatInputArea 的 paste
  *     回调）显式调用 `inspectPasteText`，避免污染宿主页面其它输入框。
  *   - `confirmFill` 总是在一次 microtask 内完成所有写入，方便整批 undo。
  */
 
-import { computed, ref } from 'vue';
+import { computed, ref, getCurrentScope, onScopeDispose } from 'vue';
+import {
+  applyLlmMatches,
+  buildLlmMatchPrompt,
+  type FormMatchRequest,
+} from '../utils/formAutoFill/llm';
 import type { ComputedRef, Ref } from 'vue';
 import { parseFormData, parseFormDataAsTable } from '../utils/formAutoFill/parser';
 import type { ParsedPair, ParsedTable } from '../utils/formAutoFill/parser';
@@ -70,9 +75,8 @@ export interface FormAutoFillOptions {
   /** 触发自动检测所需的最少键值对数，默认 2 */
   autoDetectMinPairs?: number;
   /**
-   * （Phase 3 占位）允许调用 LLM 兜底匹配低置信度字段。Phase 1 仅暴露字段，
-   * 不会真的发起请求；composable 只在所有匹配结果都 < 阈值时把状态置 true，
-   * 由调用方在 Phase 3 接上 /chat。
+   * 在预览里提供「AI 匹配」：用当前模型匹配遗漏/低置信度字段。
+   * 仅发送来源字段名与候选标签，不发送新旧值；确认后才写入。
    */
   allowLlmFallback?: boolean;
   /**
@@ -136,6 +140,9 @@ export interface UseFormAutoFillReturn {
   toastSummary: Ref<{ filled: number; failed: number } | null>;
   /** 当 unmatched 数量 ≥ 1 且全部匹配都低于 minConfidence 时为 true，便于 UI 提示 “可调 LLM” */
   llmFallbackHinted: Ref<boolean>;
+  llmLoading: Ref<boolean>;
+  llmError: Ref<string>;
+  matchWithLlm: () => Promise<void>;
   /** 最近一次 triggerFromText 失败原因，便于 UI 给用户明确反馈 */
   lastTriggerFailure: Ref<FormFillTriggerFailure | null>;
   /** 粘贴检测入口：返回 true 表示已发起建议（autoDetectPaste 关闭则永远 false） */
@@ -160,6 +167,7 @@ export interface UseFormAutoFillReturn {
 export interface UseFormAutoFillDeps {
   /** 选项配置；可为 ref/computed 以响应宿主配置热更新 */
   options: ComputedRef<FormAutoFillOptions> | Ref<FormAutoFillOptions>;
+  requestLlm?: FormMatchRequest;
 }
 
 const TOAST_AUTO_DISMISS_MS = 15_000;
@@ -176,6 +184,22 @@ export function useFormAutoFill(deps: UseFormAutoFillDeps): UseFormAutoFillRetur
   const toastVisible = ref(false);
   const toastSummary = ref<{ filled: number; failed: number } | null>(null);
   const llmFallbackHinted = ref(false);
+  const llmLoading = ref(false);
+  const llmError = ref('');
+  let llmController: AbortController | null = null;
+  let revision = 0;
+  function cancelLlm() {
+    revision += 1;
+    llmController?.abort();
+    llmController = null;
+    llmLoading.value = false;
+    llmError.value = '';
+  }
+  if (getCurrentScope())
+    onScopeDispose(() => {
+      cancelLlm();
+      if (toastTimer) clearTimeout(toastTimer);
+    });
   const lastTriggerFailure = ref<FormFillTriggerFailure | null>(null);
   let toastTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -288,6 +312,7 @@ export function useFormAutoFill(deps: UseFormAutoFillDeps): UseFormAutoFillRetur
   }
 
   function openWithPairs(pairs: ParsedPair[]): void {
+    cancelLlm();
     const fields = scanFormFields(buildScannerOptions());
     availableFields.value = fields;
     const ms = matchFields(pairs, fields, buildMatcherOptions());
@@ -304,6 +329,8 @@ export function useFormAutoFill(deps: UseFormAutoFillDeps): UseFormAutoFillRetur
     initialRows: FormRow[],
     tm: TableModeOptions,
   ): Promise<void> {
+    cancelLlm();
+    const openingRevision = revision;
     let rows = initialRows;
     let truncated = 0;
     const want = table.rows.length;
@@ -320,6 +347,7 @@ export function useFormAutoFill(deps: UseFormAutoFillDeps): UseFormAutoFillRetur
         rows = scanFormRows(buildRowScannerOptions(tm));
       }
     }
+    if (openingRevision !== revision) return;
     if (rows.length < want) truncated = want - rows.length;
     const usableRows = rows.slice(0, Math.min(want, rows.length));
 
@@ -339,6 +367,7 @@ export function useFormAutoFill(deps: UseFormAutoFillDeps): UseFormAutoFillRetur
       const ms = matchFields(pairsForMatch, formRow.fields, buildMatcherOptions());
       const suffix = usableRows.length === 1 ? '' : ` #${i + 1}`;
       for (const m of ms) {
+        m.candidateFieldIds = formRow.fields.map((f) => f.id);
         aggregated.push(suffix ? { ...m, pair: { ...m.pair, key: `${m.pair.key}${suffix}` } } : m);
       }
     }
@@ -374,12 +403,15 @@ export function useFormAutoFill(deps: UseFormAutoFillDeps): UseFormAutoFillRetur
     const o = resolveOptions();
     if (!o.allowLlmFallback) return false;
     if (ms.length === 0) return false;
-    const unmatchedCount = ms.filter((m) => !m.field).length;
+    const unmatchedCount = ms.filter(
+      (m) => !m.field || m.confidence < (o.defaultPickConfidence ?? 50),
+    ).length;
     if (unmatchedCount === 0) return false;
     return true;
   }
 
   function closeDialog(): void {
+    cancelLlm();
     dialogOpen.value = false;
     matches.value = [];
     selectedIndices.value = new Set();
@@ -408,6 +440,7 @@ export function useFormAutoFill(deps: UseFormAutoFillDeps): UseFormAutoFillRetur
   }
 
   function overrideMatch(pairIdx: number, fieldId: string | null): void {
+    cancelLlm();
     const next = [...matches.value];
     const cur = next[pairIdx];
     if (!cur) return;
@@ -416,6 +449,7 @@ export function useFormAutoFill(deps: UseFormAutoFillDeps): UseFormAutoFillRetur
     } else {
       const field = availableFields.value.find((f) => f.id === fieldId);
       if (!field) return;
+      if (cur.candidateFieldIds && !cur.candidateFieldIds.includes(fieldId)) return;
       next[pairIdx] = {
         ...cur,
         field,
@@ -431,9 +465,50 @@ export function useFormAutoFill(deps: UseFormAutoFillDeps): UseFormAutoFillRetur
       });
     }
     matches.value = next;
+    llmFallbackHinted.value = computeLlmHint(next);
+  }
+
+  async function matchWithLlm(): Promise<void> {
+    if (!dialogOpen.value || llmLoading.value || !resolveOptions().allowLlmFallback) return;
+    llmError.value = '';
+    if (!deps.requestLlm) {
+      llmError.value = '未配置模型连接，请先在设置中配置';
+      return;
+    }
+    const controller = new AbortController();
+    llmController = controller;
+    const startedRevision = revision;
+    llmLoading.value = true;
+    try {
+      const request = buildLlmMatchPrompt(
+        matches.value,
+        availableFields.value,
+        resolveOptions().defaultPickConfidence ?? 50,
+      );
+      const raw = await deps.requestLlm(request.prompt, controller.signal);
+      if (controller.signal.aborted || startedRevision !== revision || !dialogOpen.value) return;
+      const next = applyLlmMatches(raw, matches.value, request);
+      const selected = new Set(selectedIndices.value);
+      next.forEach((m, index) => {
+        if (m.strategy === 'llm' && !m.field?.currentValue) selected.add(index);
+      });
+      matches.value = next;
+      selectedIndices.value = selected;
+      llmFallbackHinted.value = computeLlmHint(next);
+    } catch (error) {
+      if (controller.signal.aborted || startedRevision !== revision) return;
+      llmError.value = error instanceof Error ? error.message : String(error);
+    } finally {
+      if (llmController === controller) {
+        llmController = null;
+        llmLoading.value = false;
+      }
+    }
   }
 
   function confirmFill(): { filled: number; failed: number } {
+    if (llmLoading.value) return { filled: 0, failed: 0 };
+    cancelLlm();
     const records: FillRecord[] = [];
     const selected = Array.from(selectedIndices.value);
     const o = resolveOptions();
@@ -497,6 +572,9 @@ export function useFormAutoFill(deps: UseFormAutoFillDeps): UseFormAutoFillRetur
     toastVisible,
     toastSummary,
     llmFallbackHinted,
+    llmLoading,
+    llmError,
+    matchWithLlm,
     lastTriggerFailure,
     inspectPasteText,
     triggerFromText,

@@ -14,7 +14,7 @@
   <img src="docs/assets/demo.png" alt="AI Assistant SDK 零密钥 Playground 真实运行截图" width="760" />
 </p>
 
-> 当前版本是 `1.0.1` 发布候选版，不是“无需评估即可生产上线”的承诺。核心 REST/SSE、Starter、独立服务、Java Client、Vue 和 Web Component 为稳定范围；RAG、Agent、MCP、WebSocket、Admin 和 Artifact 的具体边界见[能力矩阵](docs/CAPABILITY-MATRIX.md)。
+> 当前版本是 `1.0.1` 发布候选版，不是“无需评估即可生产上线”的承诺。核心 REST/SSE、Starter、独立服务、Java Client、Vue 和 Web Component 为稳定范围；当前能力范围见[能力矩阵](docs/CAPABILITY-MATRIX.md)。
 
 ## 先选接入路径
 
@@ -49,7 +49,7 @@ node scripts/smoke-zero-key.mjs http://localhost:8080/ai-assistant
 
 `.env.example` 默认选择确定性的 `demo` Provider。它会走完整 HTTP/SSE 链路，但不访问外部模型：
 
-- Provider 健康状态为 `UP`，同时返回 `mode=demo`、`mock=true`。
+- `/health` 返回 `status=running`、`mode=demo`、`mock=true`。
 - `/chat` 和 `/stream` 返回明确的 Demo 标识，响应元数据包含 `provider=demo`。
 - Demo 输出只用于零密钥演示和回归测试，不能当作真实 AI 效果。
 
@@ -82,7 +82,7 @@ Playground 将独立服务、Vue 组件和真实 SSE 请求串成一条演示链
 ./scripts/demo-standalone.sh
 ```
 
-打开 `http://localhost:3000/`。页面会显示当前是 Demo 还是真实 Provider，并提供对话、Admin 状态和表单填充演示。完整步骤见[演示指南](docs/DEMO.md)。
+打开 `http://localhost:3000/`。页面会显示当前是 Demo 还是真实 Provider，并提供对话和表单填充演示。完整步骤见[演示指南](docs/DEMO.md)。
 
 ## Starter 集成
 
@@ -103,6 +103,7 @@ bash scripts/demo-starter.sh
 ```bash
 npm --prefix ai-assistant-ui ci
 npm --prefix ai-assistant-ui run build:publish
+java scripts/InstallSpringLts.java
 mvn -pl ai-assistant-demo -am -DskipTests package
 java -jar ai-assistant-demo/target/ai-assistant-demo-1.0.1.jar
 ```
@@ -123,6 +124,8 @@ mvn -pl ai-assistant-demo -am test
 </dependency>
 ```
 
+本项目在 Boot 3.5.16 上使用社区回移补丁的 Spring Framework `6.2.19-ltslab.1`。首次手动构建前运行 `java scripts/InstallSpringLts.java`，需要 JDK 21、Maven 和 curl。脚本校验公开发行包的 SHA-256，并将 Framework 模块安装到本地 Maven 仓库。离线安装可依次传入仓库目录和已下载的 ZIP 路径。Docker 和一键脚本会自动准备依赖。使用 Boot 父 POM 的宿主也要设置 `<spring-framework.version>6.2.19-ltslab.1</spring-framework.version>`。自行导入 BOM 的宿主应在 Boot BOM 前导入同版本的 `org.springframework:spring-framework-bom`。[补丁及签名](https://github.com/ltslab/lts-for-spring/releases/tag/3.5.16-ltslab.2)
+
 零密钥开发配置：
 
 ```yaml
@@ -131,7 +134,7 @@ ai-assistant:
   context-path: /ai-assistant
 ```
 
-使用界面模型：在小助手设置中填写供应商、Base URL、API Key 和模型，保存并应用后立即使用。Starter 无需配置服务端模型，也无需启用额外开关；配置了助手后端地址时，聊天与文件处理默认经该后端转发。
+使用界面模型：在小助手设置的「更多操作 → 模型配置」中填写供应商、Base URL、API Key 和模型，保存并应用后立即使用。Starter 无需配置服务端模型，也无需启用额外开关；配置了助手后端地址时，聊天与文件处理默认经该后端转发。
 
 服务端统一模型配置（可选）：
 
@@ -196,8 +199,6 @@ Web Component 复用同一后端、认证头、租户头和 SSE 契约。完整�
 - 多轮 Function Calling 执行循环；业务工具 Schema、权限和副作用控制由宿主负责。
 - 健康、存活、就绪、运行时配置摘要、可选指标与 tracing 支持。
 
-以下能力不是 v1 稳定承诺：本地内存 RAG、调用方计划驱动的 Agent、MCP JSON-RPC 子集、WebSocket、Admin 与 Artifact 预览。仓库不包含 Milvus/Pinecone/Qdrant 实现，也没有自主 LLM ReAct 规划器。
-
 ## 安全边界
 
 模型在助手界面配置时，后台无需填写模型连接参数。对外部署前至少配置服务访问令牌和 CORS：
@@ -210,7 +211,7 @@ AI_ASSISTANT_ALLOW_QUERY_TOKEN_AUTH=false
 
 只有后端需要提供统一模型时，才填写可选的 `AI_ASSISTANT_PROVIDER`、`AI_ASSISTANT_API_KEY`、`AI_ASSISTANT_BASE_URL` 和 `AI_ASSISTANT_MODEL`。界面模型连接保存在当前浏览器；清除本地存储或更换浏览器后需要重新配置。
 
-Admin、MCP、连接器管理、Headless 抓取和 RAG 默认关闭。`X-Tenant-Id` 只建立请求级租户上下文，不能代替宿主的登录、RBAC 和资源所有权检查。上线前逐项执行[生产检查清单](docs/guide/production-checklist.md)。
+`X-Tenant-Id` 只建立请求级租户上下文，不能代替宿主的登录、RBAC 和资源所有权检查。上线前逐项执行[生产检查清单](docs/guide/production-checklist.md)。
 
 ## 模块
 
@@ -220,7 +221,7 @@ Admin、MCP、连接器管理、Headless 抓取和 RAG 默认关闭。`X-Tenant-
 | `ai-assistant-service` | 独立运行的 Spring Boot 服务与 Docker 镜像 |
 | `ai-assistant-client` | Java Client |
 | `ai-assistant-ui` | `@ai-assistant/vue`、Composable 与 Web Component |
-| `ai-assistant-vue-playground` | Demo / Admin / Form Fill Playground |
+| `ai-assistant-vue-playground` | Demo / Form Fill Playground |
 | `ai-assistant-demo` | 最小 Starter 宿主与真实 HTTP 集成测试 |
 | `ai-assistant-observability-support` | 可选 OpenAPI、Tracing 与日志桥接 |
 | `e2e` | Playwright 浏览器验收 |

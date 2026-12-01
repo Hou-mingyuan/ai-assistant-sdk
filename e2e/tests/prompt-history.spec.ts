@@ -130,9 +130,8 @@ test.describe('K36 prompt-history recall', () => {
       .toContain('persisted prompt two');
 
     await page.reload();
-    await page.waitForSelector('.ai-fab');
-    await page.click('.ai-fab');
     const textarea = page.locator('.ai-footer-textarea');
+    await expect(textarea).toBeVisible();
     await textarea.focus();
     await textarea.press('ArrowUp');
     await expect(textarea).toHaveValue('persisted prompt two');

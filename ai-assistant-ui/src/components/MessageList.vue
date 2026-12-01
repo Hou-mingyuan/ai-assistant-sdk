@@ -18,206 +18,243 @@
     :class="[
       'ai-msg',
       msg.role,
-      { 'ai-msg-streaming': isActiveStreaming(displayOffset + renderedStart + idx, msg) },
+      {
+        'ai-msg-streaming': isActiveStreaming(displayOffset + renderedStart + idx, msg),
+        'ai-msg-error': msg.role === 'assistant' && !loading && isErrorMessage(msg),
+      },
     ]"
     :data-ai-msg-global-idx="displayOffset + renderedStart + idx"
   >
-    <span
-      v-if="msg.role === 'assistant'"
-      class="ai-assistant-avatar"
-      :class="{
-        'ai-assistant-avatar-loading': isActiveStreaming(displayOffset + renderedStart + idx, msg),
-      }"
-      aria-hidden="true"
-    >
-      <BrandMark
-        class="ai-assistant-avatar-icon"
-        :size="16"
-        :active="isActiveStreaming(displayOffset + renderedStart + idx, msg)"
-        data-assistant-icon="sparkles"
-      />
-    </span>
-    <template v-if="editingIdx === displayOffset + renderedStart + idx">
-      <div class="ai-bubble ai-bubble-editing">
-        <textarea
-          ref="editTextareaRef"
-          :value="editingText"
-          class="ai-edit-textarea"
-          rows="3"
-          @input="onEditInput($event)"
-          @keydown.enter.exact.prevent="emit('confirm-edit', displayOffset + renderedStart + idx)"
-          @keydown.escape="emit('cancel-edit')"
-        ></textarea>
-        <div class="ai-edit-actions">
-          <button type="button" class="ai-edit-cancel" @click="emit('cancel-edit')">
-            {{ t.closePanel }}
-          </button>
+    <template v-if="msg.role === 'user'">
+      <template v-if="editingIdx === displayOffset + renderedStart + idx">
+        <div class="ai-bubble ai-bubble-editing">
+          <textarea
+            ref="editTextareaRef"
+            :value="editingText"
+            class="ai-edit-textarea"
+            rows="3"
+            @input="onEditInput($event)"
+            @keydown.enter.exact.prevent="emit('confirm-edit', displayOffset + renderedStart + idx)"
+            @keydown.escape="emit('cancel-edit')"
+          ></textarea>
+          <div class="ai-edit-actions">
+            <button type="button" class="ai-edit-cancel" @click="emit('cancel-edit')">
+              {{ t.closePanel }}
+            </button>
+            <button
+              type="button"
+              class="ai-edit-confirm"
+              @click="emit('confirm-edit', displayOffset + renderedStart + idx)"
+            >
+              {{ t.send }}
+            </button>
+          </div>
+        </div>
+        <span v-if="msg.timestamp" class="ai-msg-time">{{
+          formatRelativeTime(msg.timestamp)
+        }}</span>
+      </template>
+      <template v-else>
+        <div v-if="messageImageThumbs(msg).length > 0" class="ai-user-images">
+          <img
+            v-for="(thumb, imageIdx) in messageImageThumbs(msg)"
+            :key="`${displayOffset + renderedStart + idx}-${imageIdx}`"
+            :src="thumb"
+            :alt="t.pendingImage"
+            class="ai-user-image-thumb"
+          />
+        </div>
+        <!-- eslint-disable vue/no-v-html -- 渲染内容已由 useAiMarkdownRenderer 统一清洗 -->
+        <div
+          class="ai-bubble"
+          v-html="renderBubble(msg.content, displayOffset + renderedStart + idx, false)"
+        ></div>
+        <!-- eslint-enable vue/no-v-html -->
+        <div v-if="msg.timestamp || !loading" class="ai-user-meta">
+          <span v-if="msg.timestamp" class="ai-msg-time">{{
+            formatRelativeTime(msg.timestamp)
+          }}</span>
           <button
+            v-if="!loading"
             type="button"
-            class="ai-edit-confirm"
-            @click="emit('confirm-edit', displayOffset + renderedStart + idx)"
+            class="ai-msg-edit"
+            :title="t.msgCtxEdit"
+            :aria-label="t.msgCtxEdit"
+            @click="emit('start-edit', displayOffset + renderedStart + idx)"
           >
-            {{ t.send }}
+            <AssistantIcon name="pencil" :size="12" />
+            <span>{{ t.msgCtxEdit || '编辑' }}</span>
           </button>
         </div>
-      </div>
-      <span v-if="msg.timestamp" class="ai-msg-time">{{ formatRelativeTime(msg.timestamp) }}</span>
+      </template>
     </template>
-    <template v-else>
-      <div
-        v-if="
-          isActiveStreaming(displayOffset + renderedStart + idx, msg) &&
-          !hasVisibleContent(msg.content)
-        "
-        class="ai-thinking-bubble"
-        role="status"
-        aria-live="polite"
-      >
-        <span class="ai-thinking-orb" aria-hidden="true"></span>
-        <span class="ai-thinking-text">{{ t.replying }}</span>
-      </div>
-      <div
-        v-if="
-          isActiveStreaming(displayOffset + renderedStart + idx, msg) &&
-          !hasVisibleContent(msg.content)
-        "
-        class="ai-skeleton"
-        aria-hidden="true"
-      >
-        <span class="ai-skeleton-line"></span>
-        <span class="ai-skeleton-line"></span>
-        <span class="ai-skeleton-line ai-skeleton-line-sm"></span>
-      </div>
-      <div v-if="msg.role === 'user' && messageImageThumbs(msg).length > 0" class="ai-user-images">
-        <img
-          v-for="(thumb, imageIdx) in messageImageThumbs(msg)"
-          :key="`${displayOffset + renderedStart + idx}-${imageIdx}`"
-          :src="thumb"
-          :alt="t.pendingImage"
-          class="ai-user-image-thumb"
-        />
-      </div>
-      <!-- eslint-disable vue/no-v-html -- 渲染内容已由 useAiMarkdownRenderer 统一清洗 -->
-      <div
-        v-if="
-          !(
-            isActiveStreaming(displayOffset + renderedStart + idx, msg) &&
-            !hasVisibleContent(msg.content)
-          )
-        "
-        class="ai-bubble"
-        v-html="
-          renderBubble(
-            msg.content,
-            displayOffset + renderedStart + idx,
-            loading && msg.role === 'assistant' && idx === messages.length - 1,
-          )
-        "
-      ></div>
-      <!-- eslint-enable vue/no-v-html -->
-      <span v-if="msg.role !== 'assistant' && msg.timestamp" class="ai-msg-time">
-        {{ formatRelativeTime(msg.timestamp) }}
-      </span>
-    </template>
-    <span
-      v-if="
-        isActiveStreaming(displayOffset + renderedStart + idx, msg) &&
-        hasVisibleContent(msg.content) &&
-        streamStartedAt != null &&
-        streamingNowMs > 0
-      "
-      class="ai-stream-progress"
-      role="status"
-      aria-live="polite"
-    >
-      <span class="ai-stream-progress-dot" aria-hidden="true"></span>
-      {{ msg.content.length }} {{ t.streamProgressChars || 'chars' }} ·
-      {{ ((streamingNowMs - streamStartedAt) / 1000).toFixed(1) }}s
-    </span>
-    <button
-      v-if="isActiveStreaming(displayOffset + renderedStart + idx, msg)"
-      type="button"
-      class="ai-stop-generate ai-msg-stop"
-      :title="t.stopGenerate"
-      :aria-label="t.stopGenerate"
-      @click="emit('stop-generate')"
-    >
-      {{ t.stopGenerate }}
-    </button>
+
     <div
-      v-if="msg.role === 'user' && !loading && editingIdx !== displayOffset + renderedStart + idx"
-      class="ai-msg-actions"
+      v-else
+      class="ai-assistant-card"
+      :class="{
+        'is-error': !loading && isErrorMessage(msg),
+        'is-streaming': isActiveStreaming(displayOffset + renderedStart + idx, msg),
+        'is-waiting':
+          isActiveStreaming(displayOffset + renderedStart + idx, msg) &&
+          !hasVisibleContent(msg.content),
+      }"
     >
-      <button
-        type="button"
-        class="ai-msg-edit"
-        :title="t.msgCtxEdit"
-        :aria-label="t.msgCtxEdit"
-        @click="emit('start-edit', displayOffset + renderedStart + idx)"
-      >
-        <AssistantIcon name="pencil" :size="14" />
-      </button>
-    </div>
-    <div
-      v-if="msg.role === 'assistant' && !loading && (msg.content || msg.timestamp || msg.meta)"
-      class="ai-msg-footer"
-    >
-      <div v-if="msg.content" class="ai-msg-actions">
-        <button
-          type="button"
-          class="ai-msg-copy"
-          :title="t.copyCode"
-          :aria-label="t.copyCode"
-          @click="
-            emit(
-              'copy-message',
-              msg.contentArchive ?? msg.content,
-              displayOffset + renderedStart + idx,
-            )
-          "
-        >
-          <span
-            v-if="copiedIndex === displayOffset + renderedStart + idx"
-            class="ai-msg-action-text"
+      <div class="ai-assistant-card-body">
+        <span v-if="!loading && isErrorMessage(msg)" class="ai-error-badge" aria-hidden="true">
+          <AssistantIcon name="triangle-alert" :size="15" />
+        </span>
+
+        <div class="ai-assistant-card-main">
+          <!-- eslint-disable vue/no-v-html -- 渲染内容已由 useAiMarkdownRenderer 统一清洗 -->
+          <div
+            v-if="
+              !(
+                isActiveStreaming(displayOffset + renderedStart + idx, msg) &&
+                !hasVisibleContent(msg.content)
+              )
+            "
+            class="ai-bubble"
+            v-html="
+              renderBubble(
+                msg.content,
+                displayOffset + renderedStart + idx,
+                loading && idx === messages.length - 1,
+              )
+            "
+          ></div>
+          <!-- eslint-enable vue/no-v-html -->
+          <div
+            v-if="isActiveStreaming(displayOffset + renderedStart + idx, msg)"
+            class="ai-stream-row"
           >
-            {{ t.codeCopied }}
-          </span>
-          <AssistantIcon v-else name="copy" :size="14" />
-        </button>
-        <button
-          v-if="formAutoFillEnabled"
-          type="button"
-          class="ai-msg-form-fill"
-          :title="t.formFillAction || 'Fill form'"
-          :aria-label="t.formFillAction || 'Fill form'"
-          @click="emit('form-fill', displayOffset + renderedStart + idx)"
-        >
-          <AssistantIcon name="square-check-big" :size="14" />
-        </button>
-        <button
-          type="button"
-          class="ai-msg-regenerate"
-          :title="t.regenerate"
-          :aria-label="t.regenerate"
-          @click="emit('regenerate-at', displayOffset + renderedStart + idx)"
-        >
-          <AssistantIcon name="rotate-ccw" :size="14" />
-        </button>
+            <span v-if="!hasVisibleContent(msg.content)" class="ai-wait-label" role="status">
+              {{ t.replying }}
+            </span>
+            <span
+              v-else-if="streamStartedAt != null && streamingNowMs > 0"
+              class="ai-stream-progress"
+              role="status"
+              aria-live="polite"
+            >
+              <span class="ai-stream-progress-dot" aria-hidden="true"></span>
+              {{ msg.content.length }} {{ t.streamProgressChars || 'chars' }} ·
+              {{ ((streamingNowMs - streamStartedAt) / 1000).toFixed(1) }}s
+            </span>
+            <button
+              type="button"
+              class="ai-stop-generate ai-msg-stop"
+              :title="t.stopGenerate"
+              :aria-label="t.stopGenerate"
+              @click="emit('stop-generate')"
+            >
+              {{ t.stopGenerate }}
+            </button>
+          </div>
+        </div>
       </div>
-      <span v-if="msg.timestamp" class="ai-msg-time">{{ formatRelativeTime(msg.timestamp) }}</span>
-      <span v-if="msg.meta?.elapsedMs != null" class="ai-msg-meta">
-        <span class="ai-msg-meta-pill">{{ (msg.meta.elapsedMs / 1000).toFixed(1) }}s</span>
-      </span>
+
+      <div v-if="!loading && (msg.content || msg.timestamp || msg.meta)" class="ai-msg-footer">
+        <template v-if="isErrorMessage(msg)">
+          <div class="ai-msg-footer-meta">
+            <button
+              v-if="msg.content"
+              type="button"
+              class="ai-msg-copy"
+              :title="t.copyCode"
+              :aria-label="t.copyCode"
+              @click="
+                emit(
+                  'copy-message',
+                  msg.contentArchive ?? msg.content,
+                  displayOffset + renderedStart + idx,
+                )
+              "
+            >
+              <AssistantIcon name="copy" :size="12" />
+              <span>{{
+                copiedIndex === displayOffset + renderedStart + idx ? t.codeCopied : t.copyCode
+              }}</span>
+            </button>
+            <span v-if="msg.meta?.elapsedMs != null" class="ai-msg-meta">
+              <span class="ai-msg-meta-pill">{{ (msg.meta.elapsedMs / 1000).toFixed(1) }}s</span>
+            </span>
+            <span v-if="msg.timestamp" class="ai-msg-time">{{
+              formatRelativeTime(msg.timestamp)
+            }}</span>
+          </div>
+          <button
+            type="button"
+            class="ai-retry-btn"
+            @click="emit('retry-last-error', displayOffset + renderedStart + idx)"
+          >
+            <AssistantIcon name="rotate-ccw" :size="13" />
+            <span>{{ t.retryError }}</span>
+          </button>
+        </template>
+        <template v-else>
+          <div v-if="msg.content" class="ai-msg-actions">
+            <button
+              type="button"
+              class="ai-msg-copy"
+              :title="t.copyCode"
+              :aria-label="t.copyCode"
+              @click="
+                emit(
+                  'copy-message',
+                  msg.contentArchive ?? msg.content,
+                  displayOffset + renderedStart + idx,
+                )
+              "
+            >
+              <AssistantIcon
+                v-if="copiedIndex !== displayOffset + renderedStart + idx"
+                name="copy"
+                :size="12"
+              />
+              <span
+                :class="{
+                  'ai-msg-action-text': copiedIndex === displayOffset + renderedStart + idx,
+                }"
+              >
+                {{
+                  copiedIndex === displayOffset + renderedStart + idx ? t.codeCopied : t.copyCode
+                }}
+              </span>
+            </button>
+            <button
+              v-if="formAutoFillEnabled"
+              type="button"
+              class="ai-msg-form-fill"
+              :title="t.formFillAction || 'Fill form'"
+              :aria-label="t.formFillAction || 'Fill form'"
+              @click="emit('form-fill', displayOffset + renderedStart + idx)"
+            >
+              <AssistantIcon name="square-check-big" :size="12" />
+              <span>{{ t.formFillAction || 'Fill form' }}</span>
+            </button>
+            <button
+              type="button"
+              class="ai-msg-regenerate"
+              :title="t.regenerate"
+              :aria-label="t.regenerate"
+              @click="emit('regenerate-at', displayOffset + renderedStart + idx)"
+            >
+              <AssistantIcon name="rotate-ccw" :size="12" />
+              <span>{{ t.regenerate }}</span>
+            </button>
+          </div>
+          <div class="ai-msg-footer-meta">
+            <span v-if="msg.meta?.elapsedMs != null" class="ai-msg-meta">
+              <span class="ai-msg-meta-pill">{{ (msg.meta.elapsedMs / 1000).toFixed(1) }}s</span>
+            </span>
+            <span v-if="msg.timestamp" class="ai-msg-time">{{
+              formatRelativeTime(msg.timestamp)
+            }}</span>
+          </div>
+        </template>
+      </div>
     </div>
-    <button
-      v-if="isErrorMessage(msg) && !loading"
-      type="button"
-      class="ai-retry-btn"
-      @click="emit('retry-last-error', displayOffset + renderedStart + idx)"
-    >
-      <AssistantIcon name="rotate-ccw" :size="15" />
-      <span>{{ t.retryError }}</span>
-    </button>
   </div>
   <div
     v-if="virtualSlice && virtualSlice.enabled && virtualSlice.bottomSpacer > 0"
@@ -234,7 +271,6 @@ import type { Message } from '../types/message';
 import type { I18nMessages } from '../utils/i18n/types';
 import type { VirtualWindow } from '../composables/useMessageVirtualScroll';
 import AssistantIcon from './AssistantIcon.vue';
-import BrandMark from './BrandMark.vue';
 
 const props = defineProps({
   messages: {

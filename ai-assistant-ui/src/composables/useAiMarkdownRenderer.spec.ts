@@ -27,6 +27,15 @@ describe('useAiMarkdownRenderer', () => {
     expect(html).toContain('<strong>bold text</strong>');
   });
 
+  it('preserves Unicode diagram source when rendering a completed Mermaid fence', () => {
+    const source = 'flowchart LR\n  A[甲] --> B[乙]';
+    const html = renderContent(['```mermaid', source, '```'].join('\n'), 'Copy', false);
+    const parsed = new DOMParser().parseFromString(html, 'text/html');
+    const node = parsed.querySelector('.ai-mermaid-placeholder');
+    expect(node?.getAttribute('data-mermaid-src')).toBe(btoa(unescape(encodeURIComponent(source))));
+    expect(node?.textContent).toBe(source);
+  });
+
   it('renders code blocks with toolbar', () => {
     const html = renderContent('```js\nconsole.log("hi")\n```', 'Copy', false);
     expect(html).toContain('ai-code-wrap');

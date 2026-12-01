@@ -346,28 +346,34 @@
 
 .ai-assistant-wrapper .ai-attach-file,
 .ai-assistant-wrapper .ai-form-fill-trigger {
-  width: 28px;
-  height: 28px;
-  min-width: 28px;
-  padding: 0;
-  border: none;
-  border-radius: 999px;
-  background: transparent;
+  width: auto;
+  height: 26px;
+  min-width: 0;
+  padding: 0 8px;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  border-radius: 7px;
+  background: var(--ai-color-surface, rgba(15, 23, 42, 0.04));
   color: var(--ai-text-muted, #64748b);
+  font-size: 11.5px;
+  font-weight: 500;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  gap: 4px;
+  white-space: nowrap;
   transition:
     color 0.15s ease,
     background 0.15s ease,
+    border-color 0.15s ease,
     transform 0.15s ease;
 }
 .ai-assistant-wrapper .ai-attach-file:hover:not(:disabled),
 .ai-assistant-wrapper .ai-form-fill-trigger:hover:not(:disabled) {
-  color: var(--primary, #2457d6);
+  color: var(--ai-theme-mark, var(--primary, #2457d6));
+  border-color: color-mix(in srgb, var(--ai-theme-via, #2457d6) 30%, transparent);
   background: color-mix(in srgb, var(--ai-theme-via, #2457d6) 10%, transparent);
-  transform: scale(1.06);
+  transform: none;
 }
 .ai-assistant-wrapper .ai-attach-file:disabled,
 .ai-assistant-wrapper .ai-form-fill-trigger:disabled {

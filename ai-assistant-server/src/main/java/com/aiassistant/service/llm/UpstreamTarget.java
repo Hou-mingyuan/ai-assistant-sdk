@@ -7,7 +7,12 @@ import java.net.URI;
  *
  * <p>{@link #toString()} 故意省略 {@code apiKey}，防止在日志、堆栈或异常信息中泄露用户密钥。
  */
-public record UpstreamTarget(String protocol, URI baseUri, String apiKey, String model) {
+public record UpstreamTarget(
+        String protocol, URI baseUri, String apiKey, String model, String reasoningEffort) {
+
+    public UpstreamTarget(String protocol, URI baseUri, String apiKey, String model) {
+        this(protocol, baseUri, apiKey, model, null);
+    }
 
     public UpstreamTarget {
         protocol = protocol == null ? "openai" : protocol.trim().toLowerCase();
@@ -20,7 +25,7 @@ public record UpstreamTarget(String protocol, URI baseUri, String apiKey, String
     }
 
     public UpstreamTarget withModel(String nextModel) {
-        return new UpstreamTarget(protocol, baseUri, apiKey, nextModel);
+        return new UpstreamTarget(protocol, baseUri, apiKey, nextModel, reasoningEffort);
     }
 
     @Override

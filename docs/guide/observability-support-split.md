@@ -12,16 +12,11 @@ Move only low-frequency observability support first:
 - Micrometer tracing / OpenTelemetry bridge dependencies.
 - Logstash JSON logging resources and production logging docs.
 
-Do not include PDF/Office export, RAG, connectors, or headless browser support
-in this first artifact. Those capabilities have different runtime risks and
-should stay on their own split plans.
+Keep the support module focused on OpenAPI, tracing and logging; document parsing stays in the Starter.
 
 ## Compatibility Plan
 
-The first migration step is now in place: `ai-assistant-observability-support`
-owns the Spring Boot auto-configuration metadata for OpenAPI support. The
-starter still contains the implementation class so existing source references
-remain stable, but hosts must add the support artifact to auto-import it.
+`ai-assistant-observability-support` owns the OpenAPI implementation and its auto-configuration metadata. Hosts add this support module to opt in.
 The support artifact also brings `springdoc-openapi-starter-webmvc-ui`, so hosts
 do not need to remember a second OpenAPI dependency.
 Tracing and structured logging bridge dependencies are present as optional
@@ -33,7 +28,7 @@ For copy-paste setup examples, see
 [Observability Support Quick Start](/guide/observability-support-quick-start).
 
 - `core-only` path keeps proving base chat wiring starts without OpenAPI,
-  tracing, logstash, Redis, JDBC, or Playwright classes.
+  tracing, logstash, Redis, or JDBC classes.
 - `observability-support` path proves OpenAPI metadata registers only when
   explicitly enabled and support classes are present.
 - Standalone service can keep depending on the full feature set so batteries

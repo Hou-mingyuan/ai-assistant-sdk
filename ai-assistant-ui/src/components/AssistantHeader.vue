@@ -16,7 +16,6 @@
       </span>
       <span class="ai-title-meta">
         <span class="ai-title-text">{{ t.title }}</span>
-        <span v-if="selectedModel" class="ai-title-subtitle">{{ selectedModel }}</span>
       </span>
     </span>
     <span class="ai-header-spacer" aria-hidden="true" />
@@ -41,6 +40,17 @@
       </button>
       <button
         type="button"
+        class="ai-header-settings"
+        :class="{ 'ai-header-settings-active': settingsOpen }"
+        :title="settingsTitleLabel"
+        :aria-label="settingsTitleLabel"
+        :aria-pressed="settingsOpen ? 'true' : 'false'"
+        @click.stop="emit('toggle-dock-settings')"
+      >
+        <AssistantIcon name="sliders-horizontal" :size="15" :stroke-width="1.9" />
+      </button>
+      <button
+        type="button"
         class="ai-panel-expand"
         :class="{ 'ai-panel-expand-active': panelExpanded }"
         :title="panelExpanded ? t.shrinkPanel : t.expandPanel"
@@ -53,36 +63,6 @@
           :size="15"
           :stroke-width="1.9"
         />
-      </button>
-      <button
-        type="button"
-        class="ai-header-theme-toggle"
-        :title="themeToggleLabel"
-        :aria-label="themeToggleLabel"
-        @click.stop="emit('toggle-theme')"
-      >
-        <AssistantIcon :name="isDark ? 'sun' : 'moon'" :size="15" :stroke-width="1.9" />
-      </button>
-      <button
-        type="button"
-        class="ai-header-settings"
-        :class="{ 'ai-header-settings-active': settingsOpen }"
-        :title="settingsTitleLabel"
-        :aria-label="settingsTitleLabel"
-        :aria-pressed="settingsOpen ? 'true' : 'false'"
-        @click.stop="emit('toggle-dock-settings')"
-      >
-        <AssistantIcon name="sliders-horizontal" :size="15" :stroke-width="1.9" />
-      </button>
-      <button
-        v-if="hasMessages && !loading"
-        type="button"
-        class="ai-header-clear"
-        :title="t.clear"
-        :aria-label="t.clear"
-        @click.stop="emit('clear-messages')"
-      >
-        <AssistantIcon name="trash-2" :size="15" :stroke-width="1.9" />
       </button>
       <button
         type="button"
@@ -107,27 +87,19 @@ const props = defineProps({
     type: String,
     required: true,
   },
-  selectedModel: {
-    type: String,
-    default: '',
-  },
   panelDragging: {
     type: Boolean,
     required: true,
   },
   panelExpanded: {
     type: Boolean,
-    required: true,
+    default: false,
   },
   hasMessages: {
     type: Boolean,
     required: true,
   },
   loading: {
-    type: Boolean,
-    required: true,
-  },
-  isDark: {
     type: Boolean,
     required: true,
   },
@@ -145,23 +117,14 @@ const emit = defineEmits<{
   (e: 'pointerdown-header', event: PointerEvent): void;
   (e: 'open-sessions-drawer'): void;
   (e: 'toggle-panel-expand'): void;
-  (e: 'toggle-theme'): void;
   (e: 'toggle-dock-settings'): void;
   (e: 'start-new-session'): void;
-  (e: 'clear-messages'): void;
   (e: 'close-panel'): void;
 }>();
-
-const themeToggleLabel = computed(() =>
-  props.isDark
-    ? props.t.themeToggleToLight || 'Light mode'
-    : props.t.themeToggleToDark || 'Dark mode',
-);
 
 const settingsTitleLabel = computed(
   () => props.t.assistantSettingsTitle || props.t.edgeDockSettingsTitle || 'Settings',
 );
-
 function onHeaderDblclick(event: MouseEvent) {
   const target = event.target as HTMLElement | null;
   if (target?.closest('button, a, input, textarea, select')) return;

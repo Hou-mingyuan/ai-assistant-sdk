@@ -24,7 +24,6 @@ const npmPackages = [
 const embeddedVersions = [
   ['helm/ai-assistant/Chart.yaml', /appVersion:\s*"([^"]+)"/],
   ['helm/ai-assistant/values.yaml', /\n\s*tag:\s*"([^"]+)"/],
-  ['ai-assistant-server/src/main/java/com/aiassistant/mcp/McpServerController.java', /SERVER_VERSION\s*=\s*"([^"]+)"/],
   ['ai-assistant-server/src/main/java/com/aiassistant/config/OpenApiConfiguration.java', /\.version\("([^"]+)"\)/],
   ['ai-assistant-observability-support/src/main/java/com/aiassistant/autoconfigure/AiAssistantOpenApiAutoConfiguration.java', /\.version\("([^"]+)"\)/],
 ]

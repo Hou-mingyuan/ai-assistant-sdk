@@ -110,6 +110,9 @@ jobs:
           distribution: temurin
           cache: maven
 
+      - name: Install verified Spring Framework backports
+        run: java scripts/InstallSpringLts.java "$HOME/.m2/repository"
+
       - name: Compile
         run: mvn -B compile -f ai-assistant-server/pom.xml
 
@@ -255,7 +258,8 @@ jobs:
 
   e2e:
     name: E2E
-    runs-on: ubuntu-latest
+    # Playwright's Chromium build and system dependencies target this Ubuntu LTS.
+    runs-on: ubuntu-24.04
     needs: frontend
 
     steps:
@@ -267,6 +271,9 @@ jobs:
           java-version: 21
           distribution: temurin
           cache: maven
+
+      - name: Install verified Spring Framework backports
+        run: java scripts/InstallSpringLts.java "$HOME/.m2/repository"
 
       - name: Set up Node.js
         uses: actions/setup-node@v6
@@ -332,6 +339,9 @@ jobs:
           distribution: temurin
           cache: maven
 
+      - name: Install verified Spring Framework backports
+        run: java scripts/InstallSpringLts.java "$HOME/.m2/repository"
+
       - name: Set up Node.js 22
         uses: actions/setup-node@v6
         with:
@@ -345,6 +355,9 @@ jobs:
 
       - name: Build Redis-capable backend artifact for transitive dependency scanning
         run: mvn -B -pl ai-assistant-service -am -DskipTests -Predis package
+
+      - name: Verify patched libraries inside the packaged service
+        run: python3 scripts/verify-spring-backports.py ai-assistant-service/target/ai-assistant-service-*.jar
 
       - name: Cache OWASP Dependency-Check data
         id: owasp-cache

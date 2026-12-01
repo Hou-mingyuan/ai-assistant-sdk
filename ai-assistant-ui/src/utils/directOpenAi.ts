@@ -1,25 +1,13 @@
 import type { ProviderProtocol } from '../composables/useConnectionConfig';
 import type { ChatPayload, ChatRuntimeMeta } from './api';
+import { isTextDocument } from './fileTypes';
+
+import type { ReasoningEffort } from './reasoningEffort';
 
 const DIRECT_CHAT_TIMEOUT_MS = 90_000;
 const DIRECT_MODELS_TIMEOUT_MS = 15_000;
 const MAX_DIRECT_TEXT_FILE_CHARS = 48_000;
 const ANTHROPIC_API_VERSION = '2023-06-01';
-
-const TEXT_FILE_EXTENSIONS = new Set([
-  'txt',
-  'md',
-  'markdown',
-  'csv',
-  'tsv',
-  'log',
-  'json',
-  'xml',
-  'html',
-  'htm',
-  'yml',
-  'yaml',
-]);
 
 function parseAndValidateBaseUrl(rawBaseUrl: string): { parsed: URL; isAbsolute: boolean } {
   const trimmed = rawBaseUrl.trim();
@@ -43,17 +31,11 @@ function formatResolvedUrl(parsed: URL, isAbsolute: boolean): string {
 
 export function resolveOpenAiEndpoint(
   rawBaseUrl: string,
-  endpointPath: '/chat/completions' | '/models',
+  endpointPath: '/chat/completions' | '/responses' | '/models',
 ): string {
   const { parsed, isAbsolute } = parseAndValidateBaseUrl(rawBaseUrl);
   let cleanPath = parsed.pathname.replace(/\/+$/, '');
-  if (/\/chat\/completions$/i.test(cleanPath)) {
-    if (endpointPath === '/chat/completions') return formatResolvedUrl(parsed, isAbsolute);
-    cleanPath = cleanPath.replace(/\/chat\/completions$/i, '');
-  } else if (/\/models$/i.test(cleanPath)) {
-    if (endpointPath === '/models') return formatResolvedUrl(parsed, isAbsolute);
-    cleanPath = cleanPath.replace(/\/models$/i, '');
-  }
+  cleanPath = cleanPath.replace(/\/(?:chat\/completions|responses|models)$/i, '');
   parsed.pathname = !cleanPath ? `/v1${endpointPath}` : `${cleanPath}${endpointPath}`;
   return formatResolvedUrl(parsed, isAbsolute);
 }
@@ -65,10 +47,14 @@ export function resolveProviderEndpoint(
   endpoint: 'chat' | 'models',
   model?: string,
 ): string {
-  if (protocol === 'openai') {
+  if (protocol === 'openai' || protocol === 'openai-responses') {
     return resolveOpenAiEndpoint(
       rawBaseUrl,
-      endpoint === 'models' ? '/models' : '/chat/completions',
+      endpoint === 'models'
+        ? '/models'
+        : protocol === 'openai-responses'
+          ? '/responses'
+          : '/chat/completions',
     );
   }
   const { parsed, isAbsolute } = parseAndValidateBaseUrl(rawBaseUrl);
@@ -108,7 +94,7 @@ function buildProtocolHeaders(
     headers['Content-Type'] = 'application/json';
   }
   const key = apiKey?.trim();
-  if (protocol === 'openai') {
+  if (protocol === 'openai' || protocol === 'openai-responses') {
     if (key) headers.Authorization = `Bearer ${key}`;
     return headers;
   }
@@ -298,6 +284,37 @@ function pushAnthropicTurn(
   }
 }
 
+export function buildResponsesBody(model: string, payload: ChatPayload): Record<string, unknown> {
+  const messages = buildOpenAiMessages(payload);
+  const instructions: string[] = [];
+  const input: Array<Record<string, unknown>> = [];
+  for (const message of messages) {
+    if (message.role === 'system') {
+      if (typeof message.content === 'string') instructions.push(message.content);
+      continue;
+    }
+    const parts =
+      typeof message.content === 'string'
+        ? [{ type: 'text' as const, text: message.content }]
+        : message.content;
+    input.push({
+      role: message.role,
+      content: parts.map((part) =>
+        part.type === 'image_url'
+          ? { type: 'input_image', image_url: part.image_url.url }
+          : { type: message.role === 'assistant' ? 'output_text' : 'input_text', text: part.text },
+      ),
+    });
+  }
+  return {
+    model,
+    input,
+    stream: true,
+    store: false,
+    ...(instructions.length ? { instructions: instructions.join('\n\n') } : {}),
+  };
+}
+
 function buildAnthropicBody(model: string, payload: ChatPayload): Record<string, unknown> {
   const systemParts: string[] = [];
   if (typeof payload.systemPrompt === 'string' && payload.systemPrompt.trim()) {
@@ -435,6 +452,21 @@ function parseProviderSseDelta(protocol: ProviderProtocol, rawEvent: string): st
   const parsed = extractEventJson(rawEvent);
   if (!parsed) return undefined;
 
+  if (protocol === 'openai-responses') {
+    if (parsed.type === 'response.output_text.delta' || parsed.type === 'response.refusal.delta') {
+      return typeof parsed.delta === 'string' ? parsed.delta : undefined;
+    }
+    if (parsed.type === 'response.failed' || parsed.type === 'response.incomplete') {
+      const response = parsed.response as Record<string, unknown> | undefined;
+      const error = response?.error as Record<string, unknown> | undefined;
+      const details = response?.incomplete_details as Record<string, unknown> | undefined;
+      throw new Error(String(error?.message || details?.reason || parsed.type));
+    }
+    if (parsed.type === 'error')
+      throw new Error(String(parsed.message || parsed.code || 'Upstream model error'));
+    return undefined;
+  }
+
   if (protocol === 'openai') {
     const choices = Array.isArray(parsed.choices) ? parsed.choices : [];
     const first = choices[0] as Record<string, unknown> | undefined;
@@ -469,6 +501,24 @@ function parseProviderSseDelta(protocol: ProviderProtocol, rawEvent: string): st
 }
 
 function extractNonStreamText(protocol: ProviderProtocol, json: Record<string, unknown>): string {
+  if (json.error && typeof json.error === 'object') {
+    throw new Error(
+      String((json.error as Record<string, unknown>).message || 'Upstream model error'),
+    );
+  }
+  if (protocol === 'openai-responses') {
+    const output = Array.isArray(json.output) ? json.output : [];
+    return output
+      .flatMap((item) => (Array.isArray(item?.content) ? item.content : []))
+      .map((part) =>
+        part?.type === 'output_text'
+          ? String(part.text || '')
+          : part?.type === 'refusal'
+            ? String(part.refusal || '')
+            : '',
+      )
+      .join('');
+  }
   if (protocol === 'openai') {
     const first = (Array.isArray(json.choices) ? json.choices[0] : undefined) as
       Record<string, unknown> | undefined;
@@ -534,6 +584,7 @@ export async function* streamDirectProviderChat(
   apiKey?: string,
   signal?: AbortSignal,
   onMeta?: (meta: ChatRuntimeMeta) => void,
+  effort?: ReasoningEffort,
 ): AsyncGenerator<string> {
   const model =
     typeof payload.model === 'string' && payload.model.trim() ? payload.model.trim() : '';
@@ -541,12 +592,17 @@ export async function* streamDirectProviderChat(
     throw new Error('请先在设置中填写或选择模型名称（Model）');
   }
   const url = resolveProviderEndpoint(baseUrl, protocol, 'chat', model);
-  const body =
+  const body: Record<string, unknown> =
     protocol === 'openai'
       ? { model, messages: buildOpenAiMessages(payload), stream: true }
-      : protocol === 'anthropic'
-        ? buildAnthropicBody(model, payload)
-        : buildGeminiBody(payload);
+      : protocol === 'openai-responses'
+        ? buildResponsesBody(model, payload)
+        : protocol === 'anthropic'
+          ? buildAnthropicBody(model, payload)
+          : buildGeminiBody(payload);
+
+  if (effort && protocol === 'openai') body.reasoning_effort = effort;
+  if (effort && protocol === 'openai-responses') body.reasoning = { effort };
 
   const res = await fetch(url, {
     method: 'POST',
@@ -570,13 +626,21 @@ export async function* streamDirectProviderChat(
   if (contentType.includes('application/json')) {
     const json = (await res.json()) as Record<string, unknown>;
     const text = extractNonStreamText(protocol, json);
-    if (text) yield text;
+    if (!text.trim()) throw new Error('Upstream returned no assistant text');
+    yield text;
     return;
   }
 
   const reader = res.body?.getReader();
   if (!reader) throw new Error('Stream body is unavailable');
-  yield* readSseTextStream(reader, (ev) => parseProviderSseDelta(protocol, ev));
+  let hasText = false;
+  for await (const chunk of readSseTextStream(reader, (ev) =>
+    parseProviderSseDelta(protocol, ev),
+  )) {
+    if (chunk.trim()) hasText = true;
+    yield chunk;
+  }
+  if (!hasText) throw new Error('Upstream returned no assistant text');
 }
 
 export async function* streamDirectOpenAiChat(
@@ -593,13 +657,11 @@ export async function readTextFileForDirectQa(
   file: File,
   question?: string,
 ): Promise<{ ok: true; promptText: string } | { ok: false; error: string }> {
-  const ext = file.name.split('.').pop()?.toLowerCase() ?? '';
-  const isTextLike = TEXT_FILE_EXTENSIONS.has(ext) || file.type.startsWith('text/');
-  if (!isTextLike) {
+  if (!isTextDocument(file)) {
     return {
       ok: false,
       error:
-        '直连模型模式仅支持直接读取文本/Markdown/JSON/CSV 文件；解析 PDF/Word/Excel 请在设置中切回「后端代理」模式。',
+        '浏览器直连支持文本、Markdown、CSV/TSV、日志、JSON、XML、HTML、YAML；PDF/Word/Excel 请在设置中开启「通过 Spring Boot 后端安全转发」。',
     };
   }
   const rawText = await file.text();

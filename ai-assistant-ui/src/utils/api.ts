@@ -1,5 +1,7 @@
 import type { components, paths } from '../types/api-generated';
 
+import type { ReasoningEffort } from './reasoningEffort';
+
 type ApiSchemas = components['schemas'];
 type ApiPaths = paths;
 
@@ -67,10 +69,11 @@ export interface HealthResult {
 }
 
 export interface UpstreamRequestConfig {
-  protocol: 'openai' | 'anthropic' | 'gemini';
+  protocol: 'openai' | 'openai-responses' | 'anthropic' | 'gemini';
   baseUrl: string;
   apiKey?: string;
   model?: string;
+  reasoningEffort?: ReasoningEffort;
 }
 
 export type FileUploadResponse = JsonResponse<'/file/summarize', 'post'>;
@@ -85,6 +88,8 @@ function applyUpstreamHeaders(
   const key = upstream.apiKey?.trim();
   if (key) headers['X-AI-Upstream-Key'] = key;
   const model = upstream.model?.trim();
+  if (upstream.reasoningEffort)
+    headers['X-AI-Upstream-Reasoning-Effort'] = upstream.reasoningEffort;
   if (model) headers['X-AI-Upstream-Model'] = model;
 }
 

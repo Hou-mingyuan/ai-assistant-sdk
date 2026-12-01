@@ -24,10 +24,8 @@ AI Assistant SDK 有两种主要部署路径。开始前先选一种，再按对
 - [ ] 如需前端跨域访问，`ai-assistant.allowed-origins` 包含真实前端域名。
 - [ ] 生产环境已配置 `ai-assistant.access-token`，前端通过 `accessToken` 传入同一个值。
 - [ ] `ai-assistant.allow-query-token-auth=false`。
-- [ ] 只有开启 Admin 或通过管理接口修改后台统一模型时，才配置独立 `ai-assistant.admin-token`；只有后台运行时 API key 需要持久化时，才配置 `ai-assistant.runtime-config-secret-key`。普通助手设置不需要这两项。
-- [ ] 生产如需统一助手角色，已设置 `ai-assistant.allow-client-system-prompt=false`，并在前端关闭 `showSystemPromptEditor`。
+- [ ] 生产如需统一助手角色，已设置 `ai-assistant.allow-client-system-prompt=false`。
 - [ ] 如果启用链接抓取，保持 `ai-assistant.url-fetch-ssrf-protection=true`。
-- [ ] 如果启用 Admin、MCP Server、连接器管理或 RAG，已确认对应接口只对可信调用方开放。
 - [ ] 宿主系统已有统一限流时，确认与 `ai-assistant.rate-limit` 不会重复导致误伤；多实例限流优先放到网关或 Redis。
 - [ ] 已运行宿主后端的最小相关测试，或至少访问 `GET /ai-assistant/health` 通过。
 
@@ -65,8 +63,7 @@ app.use(AiAssistant, {
 - [ ] `AI_ASSISTANT_ALLOWED_ORIGINS` 使用明确前端域名，生产环境不使用 `*`。
 - [ ] `AI_ASSISTANT_ALLOW_QUERY_TOKEN_AUTH=false`。
 - [ ] 如果使用 Helm 部署，通过 `secrets.accessToken` 注入访问 Token；`secrets.apiKey` 仅后台统一模型需要，界面模型模式可留空。长期密钥不写入普通 `env` 配置。
-- [ ] 只有开启 Admin 或通过管理接口修改后台统一模型时，才配置独立 `AI_ASSISTANT_ADMIN_TOKEN`；只有后台运行时 API key 需要持久化时，才配置 `AI_ASSISTANT_RUNTIME_CONFIG_SECRET_KEY`。普通助手设置不需要这两项。
-- [ ] 如需统一助手角色，`AI_ASSISTANT_ALLOW_CLIENT_SYSTEM_PROMPT=false`，前端设置 `showSystemPromptEditor: false`。
+- [ ] 如需统一助手角色，`AI_ASSISTANT_ALLOW_CLIENT_SYSTEM_PROMPT=false`。
 - [ ] `AI_ASSISTANT_RATE_LIMIT` 已按业务流量设置。
 - [ ] Compose、Kubernetes 或平台层已设置 CPU、内存和日志滚动限制。
 - [ ] 反向代理已为 SSE 流式接口关闭缓冲。
@@ -127,7 +124,6 @@ app.use(AiAssistant, {
 | --- | --- | --- | --- |
 | 限流 | `RateLimitFilter`（进程内 Bucket） | 每副本独立计数，总配额 = 副本数 × 单副本配额 | 注册 `RedisRateLimitFilter` Bean，或把限流前移到 API 网关 |
 | 会话存储 | `InMemorySessionStore` | 同一会话被路由到不同副本时丢失上下文 | 切换为 `RedisSessionStore` 或自定义 `SessionStore` 实现 |
-| 向量存储（RAG） | `InMemoryVectorStore` | 每副本各持一份索引，不共享 | 由宿主注入经过契约测试的共享 `VectorStore`；仓库不交付外部数据库适配器 |
 | Token 用量 | `TokenUsageTracker`（进程内） | 每副本独立计数，配额超额检测可能不准 | 替换为基于 Redis / 数据库的实现 |
 | 对话记忆 | `ConversationMemory`（进程内） | 同一会话被路由到不同副本时记忆不一致 | 实现 `ConversationMemoryProvider` 持久化 |
 

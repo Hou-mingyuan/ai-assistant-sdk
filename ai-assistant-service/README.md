@@ -102,9 +102,7 @@ AI_ASSISTANT_CONTEXT_PATH=/ai-assistant
 AI_ASSISTANT_TIMEOUT_SECONDS=60
 AI_ASSISTANT_MAX_TOKENS=2048
 AI_ASSISTANT_LLM_MAX_RETRIES=2
-AI_ASSISTANT_WEBSOCKET_ENABLED=false
 AI_ASSISTANT_URL_FETCH_SSRF_PROTECTION=true
-AI_ASSISTANT_EXPORT_MAX_MESSAGES=2000
 AI_ASSISTANT_CHAT_HISTORY_MAX_CHARS=48000
 ```
 
@@ -143,7 +141,6 @@ GET  http://localhost:8080/ai-assistant/health
 POST http://localhost:8080/ai-assistant/chat
 POST http://localhost:8080/ai-assistant/stream
 POST http://localhost:8080/ai-assistant/sse
-POST http://localhost:8080/ai-assistant/export
 ```
 
 如果修改了 `AI_ASSISTANT_CONTEXT_PATH`，业务接口和容器健康检查会一起切换到新的路径。
@@ -190,7 +187,7 @@ AI_ASSISTANT_ALLOW_CLIENT_SYSTEM_PROMPT=false
 AI_ASSISTANT_ALLOW_QUERY_TOKEN_AUTH=false
 ```
 
-如果部署成多副本，不要只依赖默认进程内状态。限流应前移到 API 网关，或在宿主 Spring Boot 应用中提供 `StringRedisTemplate` 让 `RedisRateLimitFilter` 自动接管；会话、RAG 向量库、对话记忆和 Token 配额也需要 Redis、数据库或外部向量库等共享存储。发布前建议运行：
+如果部署成多副本，不要只依赖默认进程内状态。限流应前移到 API 网关，或在宿主 Spring Boot 应用中提供 `StringRedisTemplate` 让 `RedisRateLimitFilter` 自动接管；会话、对话记忆和 Token 配额也需要 Redis 或数据库等共享存储。发布前建议运行：
 
 ```bash
 node scripts/multi-replica-config-lint.mjs --replicas 2 --strict

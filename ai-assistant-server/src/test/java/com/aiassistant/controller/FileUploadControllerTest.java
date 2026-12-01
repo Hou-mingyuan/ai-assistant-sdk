@@ -11,10 +11,71 @@ import com.aiassistant.service.FileParserService;
 import com.aiassistant.service.LlmService;
 import com.aiassistant.stats.UsageStats;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.web.multipart.MultipartFile;
 
 class FileUploadControllerTest {
+
+    @ParameterizedTest
+    @CsvSource({
+        "txt,text/plain",
+        "md,text/markdown",
+        "markdown,text/x-markdown",
+        "csv,text/csv",
+        "csv,application/vnd.ms-excel",
+        "csv,application/csv",
+        "tsv,text/tab-separated-values",
+        "log,text/x-log",
+        "json,application/json",
+        "json,text/json",
+        "xml,application/xml",
+        "xml,text/xml",
+        "html,text/html",
+        "htm,text/html",
+        "yaml,application/yaml",
+        "yml,application/x-yaml",
+        "yaml,text/yaml",
+        "yml,text/x-yaml"
+    })
+    void acceptsTextMimeAliasesAndExtractsContent(String extension, String mime) {
+        LlmService llm = mock(LlmService.class);
+        when(llm.summarize("上传测试", null)).thenReturn("summary");
+        FileUploadController controller =
+                new FileUploadController(new FileParserService(), llm, new UsageStats());
+        MockMultipartFile file =
+                new MockMultipartFile(
+                        "file",
+                        "notes." + extension,
+                        mime + "; charset=utf-8",
+                        "上传测试".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+
+        var response = controller.summarizeFile(file);
+
+        assertEquals(200, response.getStatusCode().value());
+        assertEquals("summary", response.getBody().getResult());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"pdf", "docx", "doc", "xlsx", "xls"})
+    void genericMimeDoesNotBypassBinarySignatureValidation(String extension) {
+        LlmService llm = mock(LlmService.class);
+        FileUploadController controller =
+                new FileUploadController(new FileParserService(), llm, new UsageStats());
+        var file =
+                new MockMultipartFile(
+                        "file",
+                        "fake." + extension,
+                        "application/octet-stream",
+                        "not a document".getBytes());
+
+        var response = controller.summarizeFile(file);
+
+        assertEquals(400, response.getStatusCode().value());
+        assertTrue(response.getBody().getError().contains("valid"));
+        verifyNoInteractions(llm);
+    }
 
     @Test
     void summarizeRejectsEmptyFile() {

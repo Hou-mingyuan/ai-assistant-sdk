@@ -1,7 +1,7 @@
 import { computed, ref, type Ref } from 'vue';
 
 export type ConnectionMode = 'backend' | 'direct';
-export type ProviderProtocol = 'openai' | 'anthropic' | 'gemini';
+export type ProviderProtocol = 'openai' | 'openai-responses' | 'anthropic' | 'gemini';
 
 export interface DirectProviderConfig {
   id: string;
@@ -10,6 +10,7 @@ export interface DirectProviderConfig {
   baseUrl: string;
   apiKey: string;
   models: string[];
+  availableModels?: string[];
   activeModel: string;
   presetId?: string;
 }
@@ -145,7 +146,7 @@ export function createCustomProvider(
 }
 
 function normalizeProtocol(val: unknown): ProviderProtocol {
-  if (val === 'anthropic' || val === 'gemini') return val;
+  if (val === 'openai-responses' || val === 'anthropic' || val === 'gemini') return val;
   return 'openai';
 }
 
@@ -175,6 +176,7 @@ function normalizeProvider(raw: unknown, index: number): DirectProviderConfig {
     baseUrl,
     apiKey: typeof obj.apiKey === 'string' ? obj.apiKey : '',
     models,
+    availableModels: dedupeStrings(obj.availableModels),
     activeModel: activeModel || models[0] || '',
     presetId: typeof obj.presetId === 'string' ? obj.presetId : undefined,
   };

@@ -2,7 +2,7 @@
 
 AI Assistant SDK 是一个可嵌入的 AI 助手解决方案，包含：
 
-- **后端**：Spring Boot Starter（Java 21+），提供对话、翻译、摘要、RAG、Tool Calling 等能力
+- **后端**：Spring Boot Starter（Java 21+），提供对话、翻译、摘要、文件问答、Tool Calling 等能力
 - **前端**：Vue 3 组件库，开箱即用的对话界面
 - **独立服务**：可通过 Docker / docker compose 单独部署，适合多个系统共用同一套 AI 能力
 
@@ -101,8 +101,6 @@ Q1: 已有 Spring Boot 业务后端？
 | 前端组件配置、事件和交互配方 | [Frontend Recipes](./frontend-recipes) |
 | 聊天、翻译、摘要和流式输出 | [Chat & Streaming](./chat) |
 | Function Calling 和工具注册 | [Function Calling](./function-calling) |
-| MCP Server 接入 | [MCP Server](./mcp-server) |
-| 插件扩展 | [Plugin System](./plugins) |
 | 后端模块边界和维护规则 | [Backend Architecture](./backend-architecture) |
 | Starter / 独立服务 / 前端依赖边界 | [Dependency Footprint](./dependency-footprint) |
 | Docker / Compose 独立服务 | [Standalone Service](./standalone-service) |
@@ -110,7 +108,7 @@ Q1: 已有 Spring Boot 业务后端？
 | Kubernetes / Helm | [Kubernetes](./kubernetes) |
 | 多副本部署上线（Redis 接线 / 故障演练 / 回滚） | [Multi-Replica Runbook](./multi-replica-runbook) |
 | REST API | [API Overview](../api/) |
-| 稳定、实验与仅文档能力边界 | [Capability Matrix](../CAPABILITY-MATRIX) |
+| 当前能力与使用边界 | [Capability Matrix](../CAPABILITY-MATRIX) |
 
 ## 核心特性
 
@@ -118,13 +116,10 @@ Q1: 已有 Spring Boot 业务后端？
 |------|------|
 | 多 LLM 支持 | OpenAI / DeepSeek / 通义千问 / GLM / Gemini |
 | SSE 流式 | 标准化 ServerSentEvent 端点 |
-| MCP Server | 实验性的 HTTP JSON-RPC 子集：`initialize`、`tools/list`、`tools/call` |
-| Function Calling | AssistantCapability 自动注册为 LLM 工具 |
-| 插件系统 | 运行时热加载 JAR 插件 |
+| Function Calling | `ToolDefinition` Bean 注册与多轮工具执行 |
 | 租户上下文 | `X-Tenant-Id` 请求上下文 + Token 配额；资源级授权由宿主负责 |
 | 可观测性 | Micrometer + Actuator HealthIndicator |
 | 事件总线 | Spring ApplicationEvent 解耦 |
-| RBAC | 可插拔接口；默认 `AllowAll`，生产必须由宿主替换或在网关强制授权 |
 | 独立部署 | Docker Compose + GHCR 镜像 + 健康检查 |
 
 ## 架构
@@ -133,13 +128,13 @@ Q1: 已有 Spring Boot 业务后端？
 ┌─────────────┐     ┌──────────────────────────────────────┐
 │  Vue 3 UI   │ ──► │  Spring Boot Starter                 │
 │  Component  │     │  ├── AiAssistantController (REST/SSE)│
-│  Library    │     │  ├── McpServerController (MCP)       │
+│  Library    │     │  ├── FileUploadController             │
 └─────────────┘     │  ├── LlmService (core)               │
                     │  │   ├── ChatCompletionClient         │
-                    │  │   ├── ToolRegistry + Capabilities  │
+                    │  │   ├── ToolRegistry + ToolDefinition  │
                     │  │   ├── ConversationMemory           │
                     │  │   └── ModelRouter + Fallback       │
                     │  ├── SPI Extensions                   │
-                    │  └── Admin Dashboard                  │
+                    │  └── SessionStore                  │
                     └──────────────────────────────────────┘
 ```

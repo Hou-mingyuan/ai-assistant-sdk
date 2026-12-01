@@ -251,7 +251,7 @@ describe("Playground App", () => {
     expect(wrapper.find(".assistant-loader-fab").exists()).toBe(true);
   });
 
-  it("runs zero-key smoke checks and marks provider chip ready when UP", async () => {
+  it("runs zero-key smoke checks and marks provider ready after model discovery", async () => {
     const healthOk = { success: true, status: "running" };
     const livenessOk = { status: "UP" };
     const statsOk = { calls: 0 };
@@ -262,11 +262,9 @@ describe("Playground App", () => {
       features: {},
       limits: {},
     };
-    const providerUp = {
-      status: "UP",
-      provider: "demo",
-      mode: "demo",
-      mock: true,
+    const modelDiscovery = {
+      models: ["demo-local"],
+      defaultModel: "demo-local",
     };
     const demoChat = {
       success: true,
@@ -280,7 +278,7 @@ describe("Playground App", () => {
       { body: livenessOk },
       { body: statsOk },
       { body: runtimeOk },
-      { body: providerUp },
+      { body: modelDiscovery },
       { body: demoChat },
     ]);
 
@@ -303,5 +301,7 @@ describe("Playground App", () => {
     expect(readyChips.length).toBeGreaterThanOrEqual(2);
     expect(wrapper.text()).toContain("零密钥 smoke 全通过");
     expect(wrapper.findAll(".smoke-check.fail")).toHaveLength(0);
+    expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).endsWith('/models'))).toBe(true);
+    expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).endsWith('/health/provider'))).toBe(false);
   });
 });

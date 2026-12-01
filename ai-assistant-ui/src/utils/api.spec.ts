@@ -366,6 +366,39 @@ describe('uploadFile', () => {
   });
 });
 
+describe('upstream discovery responses', () => {
+  const target = { protocol: 'openai' as const, baseUrl: 'https://example.org' };
+  it.each([
+    [{ error: 'denied', errorCode: 'DENIED' }, 'denied', 'DENIED'],
+    [{}, 'HTTP 403: Forbidden', undefined],
+  ] as const)('preserves provider failures', async (body, error, errorCode) => {
+    mockFetch.mockResolvedValueOnce({
+      ok: false,
+      status: 403,
+      statusText: 'Forbidden',
+      json: async () => body,
+    });
+    expect(await discoverUpstreamModels('/ai', target)).toMatchObject({
+      success: false,
+      models: [],
+      error,
+      errorCode,
+    });
+  });
+  it('preserves upstream application errors even on HTTP 200', async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ success: false, error: 'offline' }),
+    });
+    expect(await discoverUpstreamModels('/ai', target)).toMatchObject({
+      success: false,
+      models: [],
+      protocol: 'openai',
+      error: 'offline',
+    });
+  });
+});
+
 describe('streamChat', () => {
   it('parses standard SSE events across chunks', async () => {
     mockFetch.mockResolvedValueOnce(streamResponse(['data: hel', 'lo\n\n', 'data: [DONE]\n\n']));
@@ -612,6 +645,52 @@ describe('streamChat', () => {
     }
 
     expect(onMeta).toHaveBeenCalledWith({ webSearchFallback: true });
+  });
+
+  it.each([
+    ['data: provider timeout', 'provider timeout'],
+    ['data: ', 'HTTP 503'],
+  ])('recognizes SSE bodies on unsuccessful HTTP responses', async (body, error) => {
+    mockFetch.mockResolvedValueOnce(
+      new Response(body, { status: 503, headers: { 'Content-Type': 'text/event-stream' } }),
+    );
+    await expect(streamChat('/ai', { action: 'chat', text: 'hi' }).next()).rejects.toThrow(error);
+  });
+
+  it.each(['%ZZ', encodeURIComponent(JSON.stringify([null, {}, { url: 'https://example.org' }]))])(
+    'tolerates partial or invalid search source headers',
+    async (raw) => {
+      const onMeta = vi.fn();
+      mockFetch.mockResolvedValueOnce(
+        streamResponse(['data: ok\n\n'], {
+          'X-AI-Web-Search-Fallback': 'true',
+          'X-AI-Web-Search-Source-Previews': raw,
+        }),
+      );
+      const stream = streamChat(
+        '/ai',
+        { action: 'chat', text: 'hi' },
+        undefined,
+        undefined,
+        onMeta,
+      );
+      expect(await stream.next()).toMatchObject({ value: 'ok' });
+      await stream.return(undefined);
+      expect(onMeta.mock.calls[0][0].webSearchSourcePreviews).toEqual(
+        raw === '%ZZ' ? undefined : [expect.objectContaining({ url: 'https://example.org' })],
+      );
+    },
+  );
+
+  it('preserves a received chunk when the transport already closed before reader cancellation', async () => {
+    const res = streamResponse(['data: ok\n\n']);
+    const reader = res.body.getReader();
+    reader.cancel.mockRejectedValueOnce(new Error('already closed'));
+    mockFetch.mockResolvedValueOnce(res);
+    const stream = streamChat('/ai', { action: 'chat', text: 'hi' });
+    expect((await stream.next()).value).toBe('ok');
+    expect((await stream.return(undefined)).done).toBe(true);
+    expect(reader.cancel).toHaveBeenCalledOnce();
   });
 
   it('throws on failed streaming response', async () => {

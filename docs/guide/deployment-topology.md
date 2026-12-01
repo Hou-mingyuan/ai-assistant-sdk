@@ -8,7 +8,6 @@ warnings; they are not proof of deployment topology or shared-store correctness.
 
 | State | Default owner | Requirement before scale-out |
 | --- | --- | --- |
-| Indexed RAG vectors | InMemoryVectorStore in one JVM | Shared VectorStore, consistent collection/tenant keys and coordinated ingestion |
 | Session listings and history | InMemorySessionStore | RedisSessionStore or a shared host implementation |
 | Conversation facts/history | InMemoryConversationMemoryProvider | RedisConversationMemoryProvider or equivalent shared implementation |
 | Token usage and daily quotas | InMemoryTokenUsageTracker | RedisTokenUsageTracker/shared counter with atomic increments |
@@ -18,10 +17,8 @@ warnings; they are not proof of deployment topology or shared-store correctness.
 Replacing a bean bypasses recognition of the default memory store; it does not
 certify that a custom bean is distributed. Hosts must verify cross-replica reads,
 concurrent quota consumption, tenant isolation, and reconnects against real shared
-services. Sticky sessions alone do not make token quotas or ingestion consistent.
+services. Sticky sessions alone do not make token quotas or session state consistent.
 
-Back up durable vector/session data with the host application's database and
+Back up durable session and memory data with the host application's database and
 Redis retention policy. A default in-memory restart loses that state. Use graceful
-termination for active streams, and a host-owned durable job queue with leases if
-background ingestion must survive worker failure. This change enforces declared
-topology and does not implement a distributed task scheduler.
+termination for active streams, and verify reconnects and retries during rolling updates.

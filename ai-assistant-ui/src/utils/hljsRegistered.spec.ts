@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import hljs, { ensureLanguage } from './hljsRegistered';
 
@@ -39,16 +39,25 @@ describe('hljsRegistered (extended, lazy-loaded)', () => {
     expect(ensureLanguage('totally-unknown-lang')).toBe(false);
   });
 
-  it('triggers async load for a known extended alias and registers it', async () => {
-    expect(ensureLanguage('rust')).toBe(false);
-    const start = Date.now();
-    while (!hljs.getLanguage('rust')) {
-      if (Date.now() - start > 5000) {
-        throw new Error('rust extended language failed to register within 5s');
-      }
-      await new Promise((resolve) => setTimeout(resolve, 25));
-    }
-    expect(hljs.getLanguage('rust')).toBeTruthy();
-    expect(hljs.getLanguage('rs')).toBeTruthy();
+  it.each([
+    ['java', 'java'],
+    ['go', 'go'],
+    ['rs', 'rust'],
+    ['c', 'c'],
+    ['cpp', 'cpp'],
+    ['cs', 'csharp'],
+    ['kt', 'kotlin'],
+    ['swift', 'swift'],
+    ['rb', 'ruby'],
+    ['php', 'php'],
+    ['yml', 'yaml'],
+    ['scss', 'css'],
+    ['md', 'markdown'],
+    ['sql', 'sql'],
+  ])('loads %s and registers its canonical name %s', async (alias, canonical) => {
+    ensureLanguage(alias);
+    ensureLanguage(canonical);
+    await vi.waitFor(() => expect(hljs.getLanguage(alias)).toBeTruthy());
+    expect(ensureLanguage(canonical)).toBe(true);
   });
 });

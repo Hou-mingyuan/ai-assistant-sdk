@@ -25,11 +25,8 @@
 - [ ] 前端通过 `X-AI-Token` 传递访问 Token。
 - [ ] `AI_ASSISTANT_ALLOW_QUERY_TOKEN_AUTH=false`。
 - [ ] `AI_ASSISTANT_ALLOWED_ORIGINS` 使用明确域名，不使用 `*`。
-- [ ] Kubernetes / Helm 部署时，访问 Token 通过 Secret 注入；只有配置后台统一模型、管理令牌或后台运行时密钥持久化时，才另外注入对应的 `AI_ASSISTANT_API_KEY`、`AI_ASSISTANT_ADMIN_TOKEN` 或 `AI_ASSISTANT_RUNTIME_CONFIG_SECRET_KEY`，不写入普通 ConfigMap 或镜像。
-- [ ] 如果生产环境需要统一助手角色，`AI_ASSISTANT_ALLOW_CLIENT_SYSTEM_PROMPT=false`，前端同步关闭 `showSystemPromptEditor`。
-- [ ] 只有通过管理接口修改后台统一模型时，才设置独立 `AI_ASSISTANT_ADMIN_TOKEN`，并只在可信管理入口传入前端 `adminToken`；普通助手设置中保存当前浏览器的模型连接不需要管理令牌。
-- [ ] 只有后台运行时模型 API key 需要重启后保留时，才设置高强度 `AI_ASSISTANT_RUNTIME_CONFIG_SECRET_KEY`；此配置不用于保存浏览器中的模型连接。
-- [ ] 管理端、连接器管理和 MCP Server 未暴露，除非已有额外鉴权保护。
+- [ ] Kubernetes / Helm 部署时，访问 Token 通过 Secret 注入；只有配置后台统一模型时，才另外注入 `AI_ASSISTANT_API_KEY`，不写入普通 ConfigMap 或镜像。
+- [ ] 如果生产环境需要统一助手角色，`AI_ASSISTANT_ALLOW_CLIENT_SYSTEM_PROMPT=false`。
 - [ ] 代理、网关和应用日志都不会记录 `X-AI-Token`、模型 API Key 或上游 Authorization 头。
 - [ ] 公开前端包里没有写死长期高权限 Token；如需前端直接传 Token，优先使用短期令牌。
 - [ ] 如果前端和助手服务跨域部署，已确认 `allowed-origins` 中的协议、域名和端口与浏览器地址栏完全一致。
@@ -40,30 +37,23 @@
 - [ ] `AI_ASSISTANT_URL_FETCH_SSRF_PROTECTION=true`，且没有为了调试内网链接而在生产关闭。
 - [ ] 如果不需要链接正文抓取，已设置 `AI_ASSISTANT_URL_FETCH_ENABLED=false`。
 - [ ] 如果启用链接抓取，已确认 `AI_ASSISTANT_URL_FETCH_MAX_BYTES`、`AI_ASSISTANT_URL_FETCH_TIMEOUT_SECONDS` 和 `AI_ASSISTANT_URL_FETCH_MAX_CHARS_INJECTED` 有明确上限。
-- [ ] `AI_ASSISTANT_HEADLESS_FETCH_ENABLED=false`，除非确实需要抓取 JS 渲染页面，并且运行环境已隔离。
-- [ ] `AI_ASSISTANT_ADMIN_ENABLED=false`，除非管理接口只在受保护网络或网关后开放。
-- [ ] `AI_ASSISTANT_CONNECTOR_MANAGEMENT_ENABLED=false`，除非只有可信管理端可以动态注册或卸载连接器。
-- [ ] `AI_ASSISTANT_MCP_SERVER_ENABLED=false`，除非 MCP 调用方身份、权限和网络边界都已确认。
-- [ ] 如果启用 RAG，已确认知识库录入接口、命名空间、租户隔离和向量存储访问权限。
 
 ## 限流和资源
 
 - [ ] `AI_ASSISTANT_RATE_LIMIT` 已按业务流量设置。
 - [ ] 多副本部署时，已确认 `AI_ASSISTANT_RATE_LIMIT_DISTRIBUTED=true` 仅在 Redis 客户端和 Redis 连接都存在时生效；否则限流已前移到 API 网关或平台层。
-- [ ] 如果配置了分 action 限流，`chat`、`stream`、`export`、`file` 等重操作都有合理配额。
+- [ ] 如果配置了分 action 限流，`chat`、`stream`、`file` 等重操作都有合理配额。
 - [ ] 多副本部署时，不只依赖进程内限流；已在网关、Redis 或平台层做统一限流。
 - [ ] `AI_ASSISTANT_TIMEOUT_SECONDS` 能覆盖模型响应时间，但不会无限等待。
 - [ ] `AI_ASSISTANT_CHAT_MAX_TOTAL_CHARS` 和 `AI_ASSISTANT_CHAT_HISTORY_MAX_CHARS` 保持默认或有明确上限。
 - [ ] `AI_ASSISTANT_MULTIPART_MAX_FILE_SIZE` 和 `AI_ASSISTANT_MULTIPART_MAX_REQUEST_SIZE` 已按上传场景设置。
-- [ ] `AI_ASSISTANT_FILE_MAX_EXTRACTED_CHARS`、`AI_ASSISTANT_EXPORT_MAX_MESSAGES` 和 `AI_ASSISTANT_EXPORT_MAX_TOTAL_CHARS` 已按业务场景设置。
-- [ ] 如果允许导出图片，`AI_ASSISTANT_EXPORT_MAX_IMAGE_BYTES` 和 `AI_ASSISTANT_EXPORT_MAX_IMAGE_URLS` 有明确上限。
+- [ ] `AI_ASSISTANT_FILE_MAX_EXTRACTED_CHARS` 已按业务场景设置。
 - [ ] Compose 或平台层已设置内存、CPU 和日志滚动限制。
 
 ## 多副本部署的 In-Memory 状态
 
 启动时启动器会判断当前 JVM 是否像多副本部署（命中 `KUBERNETES_SERVICE_HOST` 或 HOSTNAME 形如 `<name>-<hash>-<suffix>` / `<name>-N`），如果是且关键状态组件还在使用默认的 in-memory 实现，会按组件分别打 `WARN`：
 
-- [ ] 如果启用多副本 RAG，宿主已实现并注入经过持久化、租户、维度和故障契约测试的共享 `VectorStore`，替换默认 `InMemoryVectorStore`；仓库本身不交付外部数据库适配器。
 - [ ] 已配置 `spring-data-redis` 让自动装配的 `RedisSessionStore` 接管，或自行注册 `SessionStore` Bean，避免会话只在写入它的副本可见。
 - [ ] 已确认 `TokenUsageTracker` 在多副本下的有效配额是 `quota * replicas`；对硬性配额场景，把额度统计放到上游网关或共享后端。
 - [ ] 已注册 `RedisConversationMemoryProvider` 或自定义 `ConversationMemoryProvider`，让长期事实和滚动历史能跨副本共享。

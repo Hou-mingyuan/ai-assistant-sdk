@@ -418,6 +418,10 @@ export function promoteLargeCodeBlocks(
 export interface Message {
   role: 'user' | 'assistant';
   content: string;
+  /** Original request, without conversation history or credentials, for regeneration. */
+  request?:
+    | { kind: 'chat'; payload: Omit<import('../utils/api').ChatPayload, 'history' | 'sessionId'> }
+    | { kind: 'file'; question: string };
   /** Thumbnail for the first image attached to a user message (legacy single-image view). */
   imageThumb?: string;
   /** Thumbnails for all images attached to a user message. */

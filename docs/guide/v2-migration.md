@@ -1,52 +1,16 @@
-# v2 Migration Guide
+# 前端导入路径
 
-This page tracks planned breaking changes for the next major version. It is safe
-to follow these recommendations in v1.x; the old imports still work until the
-major release removes them.
+当前版本的可用入口由 `ai-assistant-ui/package.json` 的 `exports` 定义。新接入应使用以下路径：
 
-## Frontend Entry Points
+| 用途 | 导入路径 |
+| --- | --- |
+| Vue 插件、主组件与公共工具 | `@ai-assistant/vue` |
+| 核心 Vue 接入 | `@ai-assistant/vue/core` |
+| 表单解析、匹配与填入工具 | `@ai-assistant/vue/form-fill` |
+| Vite 集成插件 | `@ai-assistant/vue/plugin` |
+| Web Component | `@ai-assistant/vue/wc` |
+| 样式 | `@ai-assistant/vue/dist/style.css` |
 
-Prefer narrow secondary entries for new integrations:
+只导入宿主实际使用的工具；组件内部模块不应通过未公开的源码路径接入。
 
-| Current v1 import | v2-ready import | Notes |
-| --- | --- | --- |
-| `@ai-assistant/vue` for core plugin use | `@ai-assistant/vue/core` | Use for the Vue plugin, `AiAssistant`, `AiAssistantOptions`, and `useAiAssistant`. |
-| `@ai-assistant/vue` Admin helpers | `@ai-assistant/vue/admin` | Keeps admin-only helpers out of the default public surface. |
-| `@ai-assistant/vue` MCP helpers | `@ai-assistant/vue/mcp` | Keeps MCP client / stream / auto-plugin helpers grouped together. |
-| `@ai-assistant/vue` form fill helpers | `@ai-assistant/vue/form-fill` | Keeps parser / matcher / filler APIs in the form-fill feature entry. |
-| `@ai-assistant/vue` screenshot helpers | `@ai-assistant/vue/screenshot` | Keeps screenshot and screen-capture helpers isolated. |
-| `@ai-assistant/vue/wc` | `@ai-assistant/vue/wc` | Web Component entry remains unchanged. |
-
-## Planned Removal Order
-
-1. Mark advanced main-entry exports as deprecated in v1.x.
-2. Move all docs and examples to secondary entries.
-3. Keep `@ai-assistant/vue` focused on the default plugin, stable API helpers, and compatibility re-exports.
-4. Remove advanced compatibility re-exports only in v2.
-
-## Backend / Starter Direction
-
-The Spring Boot starter keeps the current dependency behavior in v1.x. Future
-v2 work may split low-frequency capabilities into feature artifacts:
-
-- Observability / OpenAPI / structured logging support.
-- Headless fetch support.
-- Connector support.
-- RAG support.
-- Export / file support after a clear compatibility plan exists.
-
-Before any artifact is split, the project should keep both verification paths:
-
-- **core-only**: base chat wiring starts without low-frequency optional deps.
-- **full feature set**: standalone service still brings batteries-included behavior.
-
-## OpenAPI Type Generation
-
-Use the committed static snapshot for deterministic frontend type checks:
-
-```bash
-node scripts/generate-frontend-types.mjs --spec-file docs/api/openapi.json --check
-```
-
-When server DTOs change, update `docs/api/openapi.json`, regenerate
-`ai-assistant-ui/src/types/api-generated.d.ts`, and commit both files together.
+后端 DTO 有变化时，应检查静态 OpenAPI 快照与前端生成类型，步骤见 [OpenAPI 类型生成](./openapi-typescript-codegen)。

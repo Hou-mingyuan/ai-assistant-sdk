@@ -7,6 +7,7 @@ import com.aiassistant.model.ChatRequest;
 import com.aiassistant.security.DefaultSsrfPolicy;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.net.InetAddress;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
@@ -28,6 +29,115 @@ import reactor.core.publisher.Mono;
 class DirectUpstreamRelayClientTest {
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
+
+    @Test
+    void sendsSelectedEffortInTheProviderWireFormat() {
+        DirectUpstreamRelayClient client =
+                clientWith(
+                        req -> Mono.error(new AssertionError("unexpected network request")),
+                        new AiAssistantProperties());
+        URI uri = URI.create("https://api.openai.com/v1");
+        UpstreamTarget target = new UpstreamTarget("openai", uri, "", "gpt-5-mini", "high");
+        ObjectNode chat = client.buildOpenAiBody(target, "", "hello", List.of(), List.of(), true);
+        assertEquals("high", chat.path("reasoning_effort").asText());
+        assertTrue(chat.has("max_completion_tokens"));
+        assertFalse(chat.has("temperature"));
+        assertFalse(chat.has("max_tokens"));
+        UpstreamTarget responses =
+                new UpstreamTarget("openai-responses", uri, "", "gpt-5-mini", "low");
+        ObjectNode body =
+                client.buildResponsesBody(responses, "", "hello", List.of(), List.of(), false);
+        assertEquals("low", body.path("reasoning").path("effort").asText());
+        assertFalse(body.has("reasoning_effort"));
+        UpstreamTarget regular = new UpstreamTarget("openai", uri, "", "gpt-4o-mini");
+        assertFalse(
+                client.buildOpenAiBody(regular, "", "hello", List.of(), List.of(), true)
+                        .has("reasoning_effort"));
+    }
+
+    @Test
+    void responsesSupportsStreamingBlockingAndPropagatesFailures() {
+        AtomicReference<ClientRequest> captured = new AtomicReference<>();
+        DirectUpstreamRelayClient client =
+                clientWith(
+                        req -> {
+                            captured.set(req);
+                            if (req.headers().getAccept().contains(MediaType.TEXT_EVENT_STREAM)) {
+                                return sseResponse(
+                                        "event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"delta\":\"43\"}\n\n",
+                                        "data: {\"type\":\"response.completed\"}\n\n");
+                            }
+                            return jsonResponse(
+                                    HttpStatus.OK,
+                                    "{\"output\":[{\"type\":\"message\",\"content\":[{\"type\":\"output_text\",\"text\":\"43\"}]}]}");
+                        },
+                        new AiAssistantProperties());
+        UpstreamTarget target =
+                new UpstreamTarget(
+                        "openai-responses",
+                        URI.create("https://api.openai.com/v1"),
+                        "test-key",
+                        "vision-model");
+        ChatRequest.MessageItem previousAnswer = new ChatRequest.MessageItem();
+        previousAnswer.setRole("assistant");
+        previousAnswer.setContent("previous answer");
+        ObjectNode body =
+                client.buildResponsesBody(
+                        target,
+                        "system",
+                        "17+26",
+                        List.of(previousAnswer),
+                        List.of("data:image/png;base64,abc"),
+                        true);
+        assertEquals("system", body.path("instructions").asText());
+        assertFalse(body.path("store").asBoolean());
+        assertEquals(
+                "output_text",
+                body.path("input").path(0).path("content").path(0).path("type").asText());
+        assertEquals(
+                "input_image",
+                body.path("input").path(1).path("content").path(1).path("type").asText());
+        assertEquals(
+                "data:image/png;base64,abc",
+                body.path("input").path(1).path("content").path(1).path("image_url").asText());
+        assertEquals(
+                "43",
+                client.complete(
+                        target,
+                        "system",
+                        "17+26",
+                        List.of(),
+                        List.of("data:image/png;base64,abc")));
+        assertEquals("https://api.openai.com/v1/responses", captured.get().url().toString());
+        assertEquals(
+                List.of("43"),
+                client.stream(target, "system", "17+26", List.of(), List.of())
+                        .collectList()
+                        .block());
+        assertEquals(
+                "https://api.openai.com/v1/models",
+                client.buildModelsUrl(
+                        new UpstreamTarget(
+                                "openai-responses",
+                                URI.create("https://api.openai.com/v1/responses"),
+                                "",
+                                "")));
+        DirectUpstreamRelayClient failed =
+                clientWith(
+                        req ->
+                                sseResponse(
+                                        "data: {\"type\":\"response.failed\",\"response\":{\"error\":{\"message\":\"client_not_allowed\"}}}\n\n"),
+                        new AiAssistantProperties());
+        IllegalStateException error =
+                assertThrows(
+                        IllegalStateException.class,
+                        () ->
+                                failed.stream(target, "", "hi", List.of(), List.of())
+                                        .collectList()
+                                        .block());
+        assertTrue(error.getMessage().contains("client_not_allowed"));
+    }
+
     private static final DirectUpstreamRelayClient.DnsResolver PUBLIC_DNS =
             host ->
                     new InetAddress[] {

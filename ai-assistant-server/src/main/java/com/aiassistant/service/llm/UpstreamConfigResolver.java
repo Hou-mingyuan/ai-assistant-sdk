@@ -21,7 +21,8 @@ public class UpstreamConfigResolver {
     public static final String HEADER_API_KEY = "X-AI-Upstream-Key";
     public static final String HEADER_MODEL = "X-AI-Upstream-Model";
 
-    private static final Set<String> SUPPORTED_PROTOCOLS = Set.of("openai", "anthropic", "gemini");
+    private static final Set<String> SUPPORTED_PROTOCOLS =
+            Set.of("openai", "openai-responses", "anthropic", "gemini");
 
     private final AiAssistantProperties properties;
     private final SsrfPolicy ssrfPolicy;
@@ -40,14 +41,25 @@ public class UpstreamConfigResolver {
         if (request == null) {
             return null;
         }
-        return resolveFromValues(
-                request.getHeader(HEADER_PROTOCOL),
-                request.getHeader(HEADER_BASE_URL),
-                request.getHeader(HEADER_API_KEY),
-                request.getHeader(HEADER_MODEL),
-                fallbackModel,
-                true,
-                false);
+        UpstreamTarget target =
+                resolveFromValues(
+                        request.getHeader(HEADER_PROTOCOL),
+                        request.getHeader(HEADER_BASE_URL),
+                        request.getHeader(HEADER_API_KEY),
+                        request.getHeader(HEADER_MODEL),
+                        fallbackModel,
+                        true,
+                        false);
+        String effort = header(request, "X-AI-Upstream-Reasoning-Effort");
+        if (effort == null) return target;
+        if (target == null
+                || !Set.of("openai", "openai-responses").contains(target.protocol())
+                || !Set.of("low", "medium", "high", "xhigh", "max").contains(effort)) {
+            throw new InvalidUpstreamException(
+                    400, "INVALID_UPSTREAM_CONFIG", "Invalid reasoning effort for upstream");
+        }
+        return new UpstreamTarget(
+                target.protocol(), target.baseUri(), target.apiKey(), target.model(), effort);
     }
 
     /** 解析仅拉取模型列表场景的配置（不要求传 model，允许通过请求头或显式参数传入）。 */
@@ -92,7 +104,7 @@ public class UpstreamConfigResolver {
                     "INVALID_UPSTREAM_CONFIG",
                     "Unsupported upstream protocol: "
                             + normalizedProtocol
-                            + " (expected openai, anthropic, or gemini)");
+                            + " (expected openai, openai-responses, anthropic, or gemini)");
         }
 
         if (baseUrl == null) {

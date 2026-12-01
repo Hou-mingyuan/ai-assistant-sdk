@@ -10,6 +10,7 @@ export interface I18nMessages {
   uploadFile: string;
   /** 输入区发送按钮 */
   send: string;
+  sendMessage?: string;
   clear: string;
   title: string;
   /** 悬浮球右键：贴边 */
@@ -66,6 +67,11 @@ export interface I18nMessages {
   personalizeCharCount: string;
   systemPromptPlaceholder: string;
   /** 对话模型下拉读屏 */
+  composerTools: string;
+  reasoningLabel: string;
+  effortFaster: string;
+  effortStronger: string;
+  reasoningLevels: { low: string; medium: string; high: string };
   modelLabel: string;
   /** 模型列表未加载或为空时的占位 */
   modelsListEmpty: string;
@@ -423,6 +429,9 @@ export interface I18nMessages {
   formFillSummaryTemplate?: string;
   /** Inline hint when LLM fallback is enabled and some pairs are still unmatched */
   formFillLlmHint?: string;
+  formFillAiMatch?: string;
+  formFillAiMatching?: string;
+  formFillAiDisclosure?: string;
   /** Master checkbox label in the dialog toolbar */
   formFillSelectAll?: string;
   /** Row checkbox aria-label in the auto-fill preview — `{n}` = 1-based row number */

@@ -84,7 +84,7 @@ docker compose up -d --build
 node scripts/smoke-zero-key.mjs http://localhost:8080/ai-assistant
 ```
 
-脚本依次执行 8 项检查；任何一项失败都会非零退出：
+手动验收可按当前接口执行以下 8 项检查：
 
 | # | 检查 | 预期 |
 | ---: | --- | --- |
@@ -93,7 +93,7 @@ node scripts/smoke-zero-key.mjs http://localhost:8080/ai-assistant
 | 3 | `GET {origin}/actuator/health/readiness` | HTTP 200；`status=UP` |
 | 4 | `GET {base}/stats` | HTTP 200；JSON 对象 |
 | 5 | `GET {base}/runtime/config` | HTTP 200；包含 `service`、`security`、`features`、`limits`，且运行模式为 Demo |
-| 6 | `GET {base}/health/provider` | HTTP 200；`status=UP`、`provider=demo`、`mock=true` |
+| 6 | `GET {base}/models` | HTTP 200；`models` 包含 `defaultModel` |
 | 7 | `POST {base}/chat` | HTTP 200；包含 Demo 标识、原输入和 `meta.provider=demo` |
 | 8 | `POST {base}/stream` | HTTP 200、`text/event-stream`；流中包含 Demo 标识和原输入 |
 
@@ -101,7 +101,7 @@ node scripts/smoke-zero-key.mjs http://localhost:8080/ai-assistant
 
 ```bash
 curl -sf http://localhost:8080/ai-assistant/health
-curl -sf http://localhost:8080/ai-assistant/health/provider
+curl -sf http://localhost:8080/ai-assistant/models
 curl -sf -X POST http://localhost:8080/ai-assistant/chat \
   -H "Content-Type: application/json" \
   -d '{"text":"ping","action":"chat"}'
@@ -117,7 +117,7 @@ curl -N -X POST http://localhost:8080/ai-assistant/stream \
 2. 打开右下角助手，发送一条消息，观察 `/ai-assistant/stream` 的逐段响应。
 3. 在响应中确认清晰的 Demo 标识；点击停止或重试，检查交互反馈。
 4. 打开 Form Fill，复制样例、粘贴到助手、预览字段映射、填充并撤销。
-5. 切换到 Admin 页面；未提供 Admin Token 时，页面应明确提示且不发送受保护请求。
+5. 打开小助手设置，确认外观页面与「更多操作 → 模型配置」入口可用。
 
 ## 切换真实 Provider
 

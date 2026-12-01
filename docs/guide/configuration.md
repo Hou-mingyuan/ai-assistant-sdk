@@ -104,11 +104,6 @@ app.use(AiAssistant, {
 | `pii-masking-enabled` | `true` | 是否启用手机号、邮箱、身份证号等敏感信息脱敏。 | 保持开启。 |
 | `url-fetch-enabled` | `true` | 是否允许后端抓取用户消息里的链接正文。 | 需要链接摘要时开启；不需要外链抓取时关闭。 |
 | `url-fetch-ssrf-protection` | `true` | 是否启用 SSRF 防护。 | 保持开启，不要为绕过内网访问限制而关闭。 |
-| `admin-enabled` | `false` | 是否注册 `/ai-assistant/admin/*` 管理接口（前缀随 `context-path` 变化）。 | 只在受保护的内网、网关或鉴权环境中开启。 |
-| `admin-token` | 空 | 独立 Admin Token；为空时回退 `access-token`。 | 生产建议独立设置，避免普通用户令牌可修改模型供应商配置。 |
-| `runtime-config-secret-key` | 空 | 运行时模型 API key 持久化加密密钥。 | 为空时 key 只保存在内存；需要重启后保留 key 时设置为高强度随机值。 |
-| `connector-management-enabled` | `false` | 是否允许运行时注册或卸载连接器。 | 只给可信管理端开启。 |
-| `mcp-server-enabled` | `false` | 是否启用 MCP Server 端点。 | 只在确认调用方身份和权限后开启。 |
 
 ### 性能与资源限制
 
@@ -120,7 +115,7 @@ app.use(AiAssistant, {
 | `llm-max-retries` | `2` | 非流式请求的瞬时错误重试次数。 | 网络不稳定时保留默认；高并发场景注意重试放大流量。 |
 | `rate-limit` | `0`（Starter）/ `60`（独立服务） | 每客户端每分钟限流。 | 单实例可用内置限流，多实例建议在网关或 Redis 层统一。 |
 | `rate-limit-distributed` | `true` | Redis 可用时是否优先注册 `RedisRateLimitFilter`。 | 多副本场景保持默认；未接入 Redis 的独立服务请把限流前移到网关。 |
-| `rate-limit-per-action` | 空 | 按 `chat`、`stream`、`export` 等动作覆盖限流。 | 对导出、上传等重操作单独设置更低配额。 |
+| `rate-limit-per-action` | 空 | 按 `chat`、`stream`、`file` 等动作覆盖限流。 | 对上传等重操作单独设置更低配额。 |
 | `chat-max-total-chars` | `300000` | 单次聊天请求总字符上限。 | 避免超长请求拖垮服务或放大模型成本。 |
 | `chat-history-max-chars` | `48000` | 发送给模型的历史消息最大字符数。 | 长会话成本高时降低。 |
 | `file-max-extracted-chars` | `300000` | 文件解析后注入模型的最大字符数。 | 大文件摘要场景可适度调大。 |
@@ -138,27 +133,12 @@ app.use(AiAssistant, {
 
 | 配置项 | 默认值 | 说明 | 何时开启 |
 | --- | --- | --- | --- |
-| `websocket-enabled` | `false` | 启用 WebSocket 通道。 | 需要双向实时通信且前端已适配时开启。 |
-| `rag-enabled` | `false` | 启用 RAG 检索增强。 | 需要知识库问答时开启，并配置嵌入模型与向量存储。 |
-| `embedding-model` | 空 | 嵌入模型名称。 | 开启 RAG 后按供应商配置。 |
-| `embedding-dimensions` | `1536` | 向量维度。 | 必须与嵌入模型和向量库一致。 |
-| `headless-fetch-enabled` | `false` | 使用 Playwright 抓取 JS 渲染页面。 | 只有普通 HTTP 抓取无法获取正文时开启。 |
-| `headless-fetch-timeout-seconds` | `30` | Headless 页面加载超时。 | JS 页面较慢时调大。 |
 | `allowed-models` | 空 | 允许前端选择的模型白名单。 | 需要模型下拉切换时配置。 |
 | `system-prompt` | 空 | 服务端默认系统提示词。 | 需要统一助手角色、语气或边界时配置。 |
 | `allow-client-system-prompt` | `true` | 是否允许请求体覆盖系统提示词。 | 生产环境如需统一角色，可关闭。 |
 | `client-system-prompt-max-chars` | `4000` | 客户端自定义系统提示词最大字符数。 | 前端开放个性化输入时保留上限。 |
 
-### 导出与文件处理
-
-| 配置项 | 默认值 | 说明 |
-| --- | --- | --- |
-| `export-max-messages` | `2000` | 单次导出最多消息数。 |
-| `export-max-total-chars` | `2000000` | 单次导出总字符上限。 |
-| `export-max-image-bytes` | `3000000` | 单张导出图片最大字节数。 |
-| `export-max-image-urls` | `64` | 单次导出最多外链图片数。 |
-| `export-embed-images` | `true` | 导出时是否嵌入图片。 |
-| `export-pdf-unicode-font` | `classpath:/fonts/NotoSansSC_400Regular.ttf` | PDF 中文字体。 |
+### 文件处理
 
 独立服务还会通过 Spring Boot 的 multipart 配置控制上传大小：
 
@@ -182,10 +162,6 @@ AI_ASSISTANT_MULTIPART_MAX_REQUEST_SIZE=10MB
 | `AI_ASSISTANT_ALLOWED_ORIGINS` | `ai-assistant.allowed-origins` |
 | `AI_ASSISTANT_RATE_LIMIT` | `ai-assistant.rate-limit` |
 | `AI_ASSISTANT_RATE_LIMIT_DISTRIBUTED` | `ai-assistant.rate-limit-distributed` |
-| `AI_ASSISTANT_ADMIN_ENABLED` | `ai-assistant.admin-enabled` |
-| `AI_ASSISTANT_ADMIN_TOKEN` | `ai-assistant.admin-token` |
-| `AI_ASSISTANT_RUNTIME_CONFIG_SECRET_KEY` | `ai-assistant.runtime-config-secret-key` |
-| `AI_ASSISTANT_RAG_ENABLED` | `ai-assistant.rag-enabled` |
 | `AI_ASSISTANT_URL_FETCH_ENABLED` | `ai-assistant.url-fetch-enabled` |
 | `AI_ASSISTANT_URL_FETCH_SSRF_PROTECTION` | `ai-assistant.url-fetch-ssrf-protection` |
 | `AI_ASSISTANT_WEB_SEARCH_PROVIDER` | `ai-assistant.web-search-provider` |
@@ -201,12 +177,10 @@ AI_ASSISTANT_MULTIPART_MAX_REQUEST_SIZE=10MB
 | --- | --- | --- | --- |
 | `baseUrl` | `/ai-assistant` | 后端接口地址。 | 与后端 `context-path` 保持一致；跨域访问独立服务时使用完整 URL。 |
 | `accessToken` | 空 | 后端访问令牌。 | 与后端 `access-token` 或 `AI_ASSISTANT_ACCESS_TOKEN` 一致。 |
-| `adminToken` | 空 | 调用 `/ai-assistant/admin/runtime/model-config` 的管理令牌。 | 只在可信管理入口传入；为空时运行时模型配置请求回退 `accessToken`。 |
 | `theme` | `light` | 主题，可选 `light`、`dark`、`auto`。 | 跟随宿主系统时使用 `auto`。 |
 | `locale` | `en` | UI 语言。 | 中文项目通常设为 `zh`。 |
 | `persistHistory` | `false` | 是否在浏览器保存对话历史。 | 涉及敏感信息时谨慎开启。 |
 | `autoMountToBody` | `false` | 是否自动挂载到 `document.body`。 | 已在模板中写 `<AiAssistant />` 时不要开启。 |
-| `showSystemPromptEditor` | `true` | 是否展示自定义 system prompt 编辑区。 | 生产统一角色时可关闭。 |
 | `showModelPicker` | `true` | 是否展示模型选择器。 | 后端未配置 `allowed-models` 时可关闭。 |
 | `maxMessagesInMemory` | `200` | 浏览器内最多保留消息条数。 | 长会话页面可降低。 |
 | `maxTotalCharsInMemory` | `4000000` | 浏览器内消息总字符上限。 | 内存敏感页面可降低。 |
@@ -224,11 +198,10 @@ ai-assistant:
   rate-limit-distributed: true
   url-fetch-ssrf-protection: true
   allow-query-token-auth: false
-  admin-enabled: false
 ```
 
-后台统一模型才需要另外填写可选的 `provider`、`api-key`、`base-url` 和 `model`。只有启用管理接口或通过管理接口修改后台统一模型时，才设置 `admin-token`；只有后台运行时模型 API key 需要重启后保留时，才设置 `runtime-config-secret-key`。普通助手设置中的浏览器模型连接不需要这两项，也不会由它们保存。
+后台统一模型才需要另外填写可选的 `provider`、`api-key`、`base-url` 和 `model`。界面模型连接保存在当前浏览器。
 
 多副本部署时，`rate-limit-distributed=true` 只有在运行时存在 Redis 客户端并配置了 Redis 连接后才会真正接管限流；否则请在 API 网关或平台层统一限流。
 
-如果必须开放管理接口、连接器管理、MCP Server 或 Headless 抓取，请先确保调用方鉴权、网络边界、日志审计和限流策略已经就位。上线前建议再按 [生产上线清单](./production-checklist) 逐项检查。
+上线前建议再按 [生产上线清单](./production-checklist) 逐项检查。

@@ -65,12 +65,10 @@
 
         <AssistantHeader
           :uid="uid"
-          :selected-model="selectedChatModel"
           :panel-dragging="panelDragging"
           :panel-expanded="panelExpanded"
           :has-messages="messages.length > 0"
           :loading="loading"
-          :is-dark="isDark"
           :settings-open="edgeDockSettingsOpen"
           :t="t"
           @pointerdown-header="onPanelHeaderPointerDown"
@@ -79,13 +77,11 @@
             sessionsDrawerOpen = true;
           "
           @toggle-panel-expand="togglePanelExpand"
-          @toggle-theme="toggleManualTheme"
           @toggle-dock-settings="
             sessionsDrawerOpen = false;
             edgeDockSettingsOpen = !edgeDockSettingsOpen;
           "
           @start-new-session="startNewSession"
-          @clear-messages="clearMessages"
           @close-panel="isOpen = false"
         />
 
@@ -204,9 +200,10 @@
           :char-limit-warning-text="charLimitWarningText"
           :pending-file="pendingFile"
           :pending-image-thumbs="pendingImageThumbs"
-          :accept-types="ACCEPT_TYPES"
-          :has-base-url="!!effectiveBaseUrl || isRelayViaBackend"
+          :accept-types="DOCUMENT_ACCEPT_TYPES"
+          :uid="uid"
           :show-model-picker="showModelPickerResolved"
+          :reasoning-effort="choiceForModel(selectedChatModel)"
           :selected-model="selectedChatModel"
           :model-choices="modelChoices"
           :form-auto-fill-enabled="formAutoFillEnabled"
@@ -229,6 +226,7 @@
           @history-older="onHistoryOlder"
           @history-newer="onHistoryNewer"
           @history-reset="onHistoryReset"
+          @update:reasoning-effort="effortByModel[selectedChatModel] = $event"
           @update:selected-model="selectedChatModel = $event"
         />
 
@@ -242,11 +240,18 @@
             :host-access-token="options.accessToken"
             :is-dark="isDark"
             :is-zh="(options.locale || 'en') === 'zh'"
+            :has-messages="messages.length > 0"
+            :loading="loading"
             :t="t"
             @update:model-value="setEdgeDockStyle"
             @update:theme-palette="themePalette = $event"
             @save-connection="handleSaveConnection"
             @reset-connection="handleResetConnection"
+            @toggle-theme="toggleManualTheme"
+            @clear-messages="
+              edgeDockSettingsOpen = false;
+              clearMessages();
+            "
             @close="edgeDockSettingsOpen = false"
           />
         </Transition>
@@ -277,7 +282,10 @@
       :selected-indices="formAutoFill.selectedIndices.value"
       :available-fields="formAutoFill.availableFields.value"
       :llm-fallback-hinted="formAutoFill.llmFallbackHinted.value"
+      :llm-loading="formAutoFill.llmLoading.value"
+      :llm-error="formAutoFill.llmError.value"
       :table-info="formAutoFill.tableInfo.value"
+      @llm-match="formAutoFill.matchWithLlm()"
       @close="formAutoFill.closeDialog()"
       @toggle="onFormAutoFillToggle"
       @toggle-all="onFormAutoFillToggleAll"
@@ -302,6 +310,7 @@
 <script setup lang="ts">
 import {
   ref,
+  toRaw,
   computed,
   inject,
   reactive,
@@ -375,13 +384,18 @@ import ChatInputArea from './ChatInputArea.vue';
 import AssistantIcon from './AssistantIcon.vue';
 import FormFillToast from './FormFillToast.vue';
 import AssistantSettings from './AssistantSettings.vue';
+import {
+  requestEffort,
+  supportsReasoningEffort,
+  type EffortChoice,
+} from '../utils/reasoningEffort';
 import { readTextFileForDirectQa, streamDirectProviderChat } from '../utils/directOpenAi';
+import { DOCUMENT_ACCEPT_TYPES } from '../utils/fileTypes';
 import { useConnectionConfig, type ConnectionConfig } from '../composables/useConnectionConfig';
 
 const SessionsDrawer = defineAsyncComponent(() => import('./SessionsDrawer.vue'));
 const FormAutoFillDialog = defineAsyncComponent(() => import('./FormAutoFillDialog.vue'));
 
-const ACCEPT_TYPES = '.txt,.md,.csv,.log,.json,.xml,.html,.yml,.yaml,.pdf,.docx,.doc,.xlsx,.xls';
 const MAX_RENDERED_MESSAGES = 60;
 
 const uid = 'ai-' + Math.random().toString(36).slice(2, 8);
@@ -479,6 +493,15 @@ const selectedModelStorageKeyResolved = computed(
 const modelChoices = ref<string[]>([]);
 const modelCapabilities = ref<Record<string, string[]>>({});
 const selectedChatModel = ref('');
+const effortByModel = ref<Record<string, EffortChoice>>({});
+function choiceForModel(model = '') {
+  if (!isDirectMode.value || !supportsReasoningEffort(activeProtocol.value, model))
+    return undefined;
+  return effortByModel.value[model] ?? 'default';
+}
+function effortForModel(model = '') {
+  return requestEffort(activeProtocol.value, model, choiceForModel(model));
+}
 let modelsFetched = false;
 
 function syncDirectModelState() {
@@ -767,6 +790,8 @@ async function runDirectFileQuestion(file: File, trimmedQ: string) {
       },
       effectiveToken.value || undefined,
       controller.signal,
+      undefined,
+      effortForModel(selectedChatModel.value),
     )) {
       messages.value[msgIdx].content += chunk;
       scrollToBottom(false);
@@ -781,7 +806,9 @@ async function runDirectFileQuestion(file: File, trimmedQ: string) {
   }
 }
 
-async function submitPendingFileQuestion(file: File, questionText: string) {
+const originalFiles = new WeakMap<Message, File>();
+
+async function submitPendingFileQuestion(file: File, questionText: string, replayIndex?: number) {
   if (loading.value || (!effectiveBaseUrl.value && !isRelayViaBackend.value)) return;
   const trimmedQ = questionText.trim();
   const sizeKb = (file.size / 1024).toFixed(1);
@@ -789,9 +816,21 @@ async function submitPendingFileQuestion(file: File, questionText: string) {
     ? `📄 ${file.name} (${sizeKb}KB)\n${trimmedQ}`
     : `📄 ${file.name} (${sizeKb}KB)`;
 
-  pendingFile.value = null;
-  input.value = '';
-  messages.value.push({ role: 'user', content: displayUserText, timestamp: Date.now() });
+  if (replayIndex === undefined) {
+    pendingFile.value = null;
+    input.value = '';
+    const userEntry: Message = {
+      role: 'user',
+      content: displayUserText,
+      timestamp: Date.now(),
+      request: { kind: 'file', question: trimmedQ },
+    };
+    originalFiles.set(userEntry, file);
+    messages.value.push(userEntry);
+  } else {
+    messages.value.splice(replayIndex + 1);
+    clearRenderCache();
+  }
   if (!sessionTitle.value) sessionTitle.value = file.name.slice(0, 20);
   multiSessions.updateActiveTitle(sessionTitle.value);
   loading.value = true;
@@ -810,7 +849,11 @@ async function submitPendingFileQuestion(file: File, questionText: string) {
     const relayModel = selectedChatModel.value.trim() || upstreamRequestConfig.value?.model;
     const relayUpstream =
       isRelayViaBackend.value && upstreamRequestConfig.value
-        ? { ...upstreamRequestConfig.value, model: relayModel }
+        ? {
+            ...upstreamRequestConfig.value,
+            model: relayModel,
+            reasoningEffort: effortForModel(relayModel),
+          }
         : undefined;
     const res = await uploadFile(
       targetUrl,
@@ -880,11 +923,23 @@ const activeStreamWithFallback: typeof streamWithFallback = (
       signal,
       onMeta,
       tenantId,
-      { ...upstreamRequestConfig.value, model: relayModel },
+      {
+        ...upstreamRequestConfig.value,
+        model: relayModel,
+        reasoningEffort: effortForModel(relayModel),
+      },
     );
   }
   if (isDirectMode.value) {
-    return streamDirectProviderChat(activeProtocol.value, baseUrl, payload, token, signal, onMeta);
+    return streamDirectProviderChat(
+      activeProtocol.value,
+      baseUrl,
+      payload,
+      token,
+      signal,
+      onMeta,
+      effortForModel(payload.model),
+    );
   }
   return streamWithFallback(baseUrl, payload, token, signal, onMeta, tenantId);
 };
@@ -898,6 +953,7 @@ const streamingNowMs = ref(Date.now());
 let streamingTickHandle: ReturnType<typeof setInterval> | null = null;
 const {
   send: sendChatRaw,
+  resend: resendChatRaw,
   streamStartedAt,
   sanitizeAssistantContent,
   hasVisibleAssistantContent,
@@ -1023,6 +1079,23 @@ const {
   editingText,
   clearRenderCache,
   send: () => send(),
+  resend: async (userIndex) => {
+    const user = messages.value[userIndex];
+    if (user?.request?.kind === 'file' || user?.content.startsWith('📄 ')) {
+      const file = originalFiles.get(toRaw(user));
+      if (!file) {
+        showStatusToast('原文件已不在当前页面，请重新选择文件后发送', 4000);
+        return;
+      }
+      await submitPendingFileQuestion(
+        file,
+        user.request?.kind === 'file' ? user.request.question : '',
+        userIndex,
+      );
+      return;
+    }
+    await resendChatRaw(userIndex);
+  },
   getStreamAbortController: () => streamAbortController,
   setStreamAbortController: (c) => {
     streamAbortController = c;
@@ -1045,7 +1118,25 @@ const {
   onFormAutoFillUndo,
   onFormAutoFillToastDismiss,
   formAutoFillToastText,
-} = useFormAutoFillUi({ options, t });
+} = useFormAutoFillUi({
+  options,
+  t,
+  requestLlm: async (prompt, signal) => {
+    let result = '';
+    for await (const chunk of activeStreamWithFallback(
+      effectiveBaseUrl.value,
+      { action: 'chat', text: prompt, model: selectedChatModel.value.trim() || undefined },
+      effectiveToken.value || undefined,
+      signal,
+      undefined,
+      options.tenantId,
+    )) {
+      result += chunk;
+      if (result.length > 64_000) throw new Error('模型映射响应过长');
+    }
+    return result;
+  },
+});
 
 function showFormFillFailureToast(reason: 'empty' | 'clipboard-denied' | 'no-pairs' | null) {
   const isZh = (options.locale || 'en') === 'zh';

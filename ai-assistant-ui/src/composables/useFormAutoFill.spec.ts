@@ -21,6 +21,70 @@ function mountForm(html: string) {
   return root;
 }
 
+describe('useFormAutoFill - real LLM fallback orchestration', () => {
+  it('requires an explicit action, previews suggestions and supports fill/undo', async () => {
+    const root = mountForm('<input name="email" />');
+    const { deps } = makeDeps({ allowLlmFallback: true });
+    const requestLlm = vi.fn(
+      async () => '[{"index":0,"fieldId":"' + f.availableFields.value[0].id + '"}]',
+    );
+    const f = useFormAutoFill({ ...deps, requestLlm });
+    await f.triggerFromText('收件渠道: test@example.com');
+    expect(requestLlm).not.toHaveBeenCalled();
+    await f.matchWithLlm();
+    expect(requestLlm).toHaveBeenCalledOnce();
+    expect(requestLlm.mock.calls[0]).toBeDefined();
+    expect((root.querySelector('input') as HTMLInputElement).value).toBe('');
+    expect(f.confirmFill()).toEqual({ filled: 1, failed: 0 });
+    expect((root.querySelector('input') as HTMLInputElement).value).toBe('test@example.com');
+    f.undoLastFill();
+    expect((root.querySelector('input') as HTMLInputElement).value).toBe('');
+    f.dismissToast();
+  });
+  it('ignores a response after the dialog closes or is replaced', async () => {
+    mountForm('<input name="email" />');
+    const { deps } = makeDeps({ allowLlmFallback: true });
+    let resolveRequest!: (text: string) => void;
+    let signal: AbortSignal | undefined;
+    const f = useFormAutoFill({
+      ...deps,
+      requestLlm: (_prompt, requestSignal) => {
+        signal = requestSignal;
+        return new Promise((resolve) => {
+          resolveRequest = resolve;
+        });
+      },
+    });
+    await f.triggerFromText('收件渠道: test@example.com');
+    const pending = f.matchWithLlm();
+    f.closeDialog();
+    await f.triggerFromText('姓名: Alice');
+    resolveRequest('[]');
+    await pending;
+    expect(signal?.aborted).toBe(true);
+    expect(f.matches.value[0].pair.key).toBe('姓名');
+    expect(f.llmError.value).toBe('');
+    expect(f.llmLoading.value).toBe(false);
+  });
+  it('keeps local/manual matches and values when the provider fails', async () => {
+    mountForm('<input name="email" />');
+    const { deps } = makeDeps({ allowLlmFallback: true });
+    const f = useFormAutoFill({
+      ...deps,
+      requestLlm: async () => {
+        throw new Error('network unavailable');
+      },
+    });
+    await f.triggerFromText('收件渠道: test@example.com');
+    await f.matchWithLlm();
+    expect(f.llmError.value).toBe('network unavailable');
+    expect(f.matches.value[0].pair.value).toBe('test@example.com');
+    f.overrideMatch(0, f.availableFields.value[0].id);
+    expect(f.matches.value[0].field).not.toBeNull();
+    f.closeDialog();
+  });
+});
+
 describe('useFormAutoFill - inspectPasteText (auto detect)', () => {
   beforeEach(() => {
     document.body.innerHTML = '';

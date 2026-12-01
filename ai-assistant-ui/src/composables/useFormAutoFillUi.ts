@@ -2,6 +2,7 @@ import { computed, type ComputedRef } from 'vue';
 import type { I18nMessages } from '../utils/i18n';
 import type { AiAssistantOptions } from '../index';
 import { useFormAutoFill } from './useFormAutoFill';
+import type { FormMatchRequest } from '../utils/formAutoFill/llm';
 
 /**
  * Form auto-fill UI adapter extracted from AiAssistant.vue (refactor batch 7).
@@ -26,6 +27,7 @@ export function formatFormFillToast(
 export interface UseFormAutoFillUiOptions {
   options: AiAssistantOptions;
   t: ComputedRef<I18nMessages>;
+  requestLlm?: FormMatchRequest;
 }
 
 export function useFormAutoFillUi(deps: UseFormAutoFillUiOptions) {
@@ -40,6 +42,7 @@ export function useFormAutoFillUi(deps: UseFormAutoFillUiOptions) {
   const formAutoFillEnabled = computed(() => formAutoFillOptions.value !== null);
   const formAutoFill = useFormAutoFill({
     options: computed(() => formAutoFillOptions.value ?? {}),
+    requestLlm: deps.requestLlm,
   });
 
   function onChatInputPasteText(payload: { text: string; event: ClipboardEvent }) {

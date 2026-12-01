@@ -506,8 +506,10 @@
 }
 .ai-assistant-wrapper.ai-assistant-wrapper .ai-msg.user {
   display: flex;
-  justify-content: flex-end;
-  align-items: flex-start;
+  flex-direction: column;
+  justify-content: flex-start;
+  align-items: flex-end;
+  gap: 4px;
 }
 .ai-assistant-wrapper.ai-assistant-wrapper .ai-msg.user .ai-bubble {
   max-width: 85%;
@@ -515,26 +517,12 @@
   min-width: 0;
   flex: 0 1 auto;
 }
-/* 助手消息用 grid（avatar 在左列、其它所有兄弟（bubble / thinking / tool-calls / agent-steps）
- * 在右列纵向堆叠），避免 flex 多子元素 min-content 互相压成竖排。 */
+/* 助手消息采用全宽卡片流（Plan C），不再保留左侧空列占位 */
 .ai-assistant-wrapper.ai-assistant-wrapper .ai-msg.assistant {
-  display: grid !important;
-  grid-template-columns: 30px minmax(0, 1fr);
-  column-gap: 6px;
-  row-gap: 4px;
-  align-items: start;
-  justify-content: start;
-}
-.ai-assistant-wrapper.ai-assistant-wrapper .ai-msg.assistant > .ai-assistant-avatar {
-  grid-column: 1;
-  grid-row: 1;
-  margin-right: 0 !important;
-}
-.ai-assistant-wrapper.ai-assistant-wrapper .ai-msg.assistant > *:not(.ai-assistant-avatar) {
-  grid-column: 2;
-  min-width: 0;
-  max-width: 100%;
-  flex: none;
+  display: flex !important;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
 }
 .ai-assistant-wrapper.ai-assistant-wrapper .ai-msg.assistant .ai-bubble {
   max-width: 100%;
@@ -639,6 +627,7 @@
 
 /* 用户消息时间戳更弱化 */
 .ai-assistant-wrapper.ai-assistant-wrapper .ai-msg-time {
+  white-space: nowrap;
   font-size: 10px !important;
   opacity: 0.5 !important;
   margin-top: 2px;

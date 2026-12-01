@@ -34,7 +34,25 @@
               }
             }
           }
-        }
+        },
+        "parameters": [
+          {
+            "name": "X-AI-Upstream-Reasoning-Effort",
+            "in": "header",
+            "required": false,
+            "description": "Optional reasoning effort when forwarding to an OpenAI-compatible upstream.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "low",
+                "medium",
+                "high",
+                "xhigh",
+                "max"
+              ]
+            }
+          }
+        ]
       }
     },
     "/stream": {
@@ -60,7 +78,25 @@
               }
             }
           }
-        }
+        },
+        "parameters": [
+          {
+            "name": "X-AI-Upstream-Reasoning-Effort",
+            "in": "header",
+            "required": false,
+            "description": "Optional reasoning effort when forwarding to an OpenAI-compatible upstream.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "low",
+                "medium",
+                "high",
+                "xhigh",
+                "max"
+              ]
+            }
+          }
+        ]
       }
     },
     "/sse": {
@@ -352,7 +388,7 @@
           "content": {
             "multipart/form-data": {
               "schema": {
-                "$ref": "#/components/schemas/FileUploadRequest"
+                "$ref": "#/components/schemas/FileQuestionRequest"
               }
             }
           }
@@ -368,7 +404,25 @@
               }
             }
           }
-        }
+        },
+        "parameters": [
+          {
+            "name": "X-AI-Upstream-Reasoning-Effort",
+            "in": "header",
+            "required": false,
+            "description": "Optional reasoning effort when forwarding to an OpenAI-compatible upstream.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "low",
+                "medium",
+                "high",
+                "xhigh",
+                "max"
+              ]
+            }
+          }
+        ]
       }
     },
     "/file/translate": {
@@ -381,6 +435,22 @@
             "schema": {
               "type": "string",
               "default": "zh"
+            }
+          },
+          {
+            "name": "X-AI-Upstream-Reasoning-Effort",
+            "in": "header",
+            "required": false,
+            "description": "Optional reasoning effort when forwarding to an OpenAI-compatible upstream.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "low",
+                "medium",
+                "high",
+                "xhigh",
+                "max"
+              ]
             }
           }
         ],
@@ -800,6 +870,9 @@
           "file": {
             "type": "string",
             "format": "binary"
+          },
+          "model": {
+            "type": "string"
           }
         }
       },
@@ -831,6 +904,22 @@
             "type": "string"
           }
         }
+      },
+      "FileQuestionRequest": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/FileUploadRequest"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "question": {
+                "type": "string",
+                "description": "Optional question about the uploaded document."
+              }
+            }
+          }
+        ]
       }
     }
   }

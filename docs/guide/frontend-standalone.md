@@ -2,7 +2,7 @@
 
 独立服务模式下，前端不需要再依赖业务后端集成 Starter，只要把助手组件的 `baseUrl` 指向独立服务即可。
 
-如果你需要事件监听、快捷 Prompt、Prompt 模板、代码块 IDE 按钮或 Web Component 的更多交互示例，请继续查看：[前端集成配方](./frontend-recipes)。
+如果你需要事件监听、代码块 IDE 按钮或 Web Component 的更多交互示例，请继续查看：[前端集成配方](./frontend-recipes)。
 
 ## 1. 服务端先准备好
 
@@ -97,7 +97,6 @@ Web Component 适合 Vue 以外的页面或低代码平台：
 | `locale` | `zh`、`en`、`ja`、`ko` |
 | `theme` | `light`、`dark`、`auto` |
 | `show-model-picker` | 是否显示模型选择器 |
-| `show-system-prompt` | 是否显示 system prompt 编辑区 |
 
 ## 5. 本地开发代理
 

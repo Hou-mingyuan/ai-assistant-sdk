@@ -144,8 +144,54 @@ mark.ai-search-hl-active {
   min-height: 36px;
   box-sizing: border-box;
 }
+.ai-send-control {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+}
 .ai-footer-send-group .ai-send .ai-send-icon {
   display: block;
-  transform: rotate(-36deg);
-  transform-origin: 50% 50%;
+}
+.ai-send-control .ai-send-tooltip {
+  --ai-send-tooltip-bg: color-mix(
+    in srgb,
+    var(--ai-color-text-primary) 89%,
+    var(--ai-theme-via, currentColor)
+  );
+  position: absolute;
+  z-index: 65;
+  inset-inline-end: 0;
+  bottom: calc(100% + 8px);
+  padding: 5px 9px;
+  border-radius: 7px;
+  background: var(--ai-send-tooltip-bg);
+  color: var(--ai-color-text-inverse);
+  box-shadow: var(--ai-shadow-sm);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.45;
+  white-space: nowrap;
+  pointer-events: none;
+  visibility: hidden;
+  opacity: 0;
+  transition: opacity 100ms ease-out;
+}
+.ai-send-tooltip::after {
+  content: '';
+  position: absolute;
+  top: 100%;
+  inset-inline-end: calc(var(--ai-send-size, 34px) / 2 - 4px);
+  border: 4px solid transparent;
+  border-top-color: var(--ai-send-tooltip-bg);
+}
+.ai-send-control:hover .ai-send-tooltip,
+.ai-send-control .ai-send:focus-visible + .ai-send-tooltip {
+  visibility: visible;
+  opacity: 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ai-send-control .ai-send-tooltip {
+    transition: none;
+  }
 }
