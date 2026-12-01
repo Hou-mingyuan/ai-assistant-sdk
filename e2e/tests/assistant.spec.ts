@@ -98,7 +98,7 @@ test.describe('AI Assistant Widget', () => {
     const chooser = page.waitForEvent('filechooser')
     await page.locator('.ai-attach-file').click()
     await (await chooser).setFiles({ name:'notes.txt', mimeType:'text/plain', buffer:Buffer.from('test') })
-    await expect(page.locator('.ai-pending-file-name')).toHaveText('notes.txt')
+    await expect(page.locator('.ai-pending-file-name')).toHaveAttribute('title', 'notes.txt')
   })
 
   test('close button closes panel', async ({ page }) => {

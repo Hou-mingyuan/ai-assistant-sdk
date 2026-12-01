@@ -255,7 +255,8 @@ jobs:
 
   e2e:
     name: E2E
-    runs-on: ubuntu-latest
+    # Playwright's Chromium build and system dependencies target this Ubuntu LTS.
+    runs-on: ubuntu-24.04
     needs: frontend
 
     steps:
