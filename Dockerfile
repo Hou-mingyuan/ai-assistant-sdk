@@ -21,6 +21,9 @@ ENV https_proxy=${https_proxy}
 ENV no_proxy=${no_proxy}
 ENV MAVEN_OPTS="${MAVEN_OPTS} -Dmaven.wagon.http.retryHandler.count=5 -Dmaven.wagon.http.retryHandler.requestSentEnabled=true -Dmaven.wagon.httpconnectionManager.ttlSeconds=25"
 
+COPY scripts/InstallSpringLts.java scripts/InstallSpringLts.java
+RUN java scripts/InstallSpringLts.java /opt/spring-lts
+
 COPY pom.xml pom.xml
 COPY ai-assistant-server/pom.xml ai-assistant-server/pom.xml
 COPY ai-assistant-observability-support/pom.xml ai-assistant-observability-support/pom.xml
@@ -29,7 +32,8 @@ COPY ai-assistant-service/pom.xml ai-assistant-service/pom.xml
 COPY ai-assistant-demo/pom.xml ai-assistant-demo/pom.xml
 
 RUN --mount=type=cache,target=/root/.m2 \
-    mvn -q -N -DskipTests install \
+    mkdir -p /root/.m2/repository && cp -R /opt/spring-lts/. /root/.m2/repository/ \
+    && mvn -q -N -DskipTests install \
     && mvn -q -pl ai-assistant-service -am -DskipTests \
         -Dspotless.check.skip=true \
         -Dcheckstyle.skip=true \
@@ -42,7 +46,8 @@ COPY ai-assistant-client/src ai-assistant-client/src
 COPY ai-assistant-service/src ai-assistant-service/src
 
 RUN --mount=type=cache,target=/root/.m2 \
-    mvn -q -pl ai-assistant-service -am -DskipTests ${MAVEN_ARGS} \
+    mkdir -p /root/.m2/repository && cp -R /opt/spring-lts/. /root/.m2/repository/ \
+    && mvn -q -pl ai-assistant-service -am -DskipTests ${MAVEN_ARGS} \
         -Dspotless.check.skip=true \
         -Dcheckstyle.skip=true \
         -Djacoco.skip=true \

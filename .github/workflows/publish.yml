@@ -92,6 +92,9 @@ jobs:
           server-id: github
           server-username: GITHUB_ACTOR
           server-password: GITHUB_TOKEN
+      - name: Install verified Spring Framework backports
+        run: java scripts/InstallSpringLts.java "$HOME/.m2/repository"
+
       - name: Publish Spring Boot starter
         run: mvn -B -f ai-assistant-server/pom.xml deploy -DskipTests -DaltDeploymentRepository=github::default::https://maven.pkg.github.com/${{ github.repository }}
         env:

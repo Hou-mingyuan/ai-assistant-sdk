@@ -27,3 +27,6 @@
 # read its POM even though the service image does not compile the demo sources.
 !ai-assistant-demo/
 !ai-assistant-demo/pom.xml
+
+!scripts/
+!scripts/InstallSpringLts.java

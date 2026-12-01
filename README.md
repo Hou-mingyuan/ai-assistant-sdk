@@ -103,6 +103,7 @@ bash scripts/demo-starter.sh
 ```bash
 npm --prefix ai-assistant-ui ci
 npm --prefix ai-assistant-ui run build:publish
+java scripts/InstallSpringLts.java
 mvn -pl ai-assistant-demo -am -DskipTests package
 java -jar ai-assistant-demo/target/ai-assistant-demo-1.0.1.jar
 ```
@@ -122,6 +123,8 @@ mvn -pl ai-assistant-demo -am test
   <version>1.0.1</version>
 </dependency>
 ```
+
+本项目在 Boot 3.5.16 上使用社区回移补丁的 Spring Framework `6.2.19-ltslab.1`。首次手动构建前运行 `java scripts/InstallSpringLts.java`，需要 JDK 21、Maven 和 curl。脚本校验公开发行包的 SHA-256，并将 Framework 模块安装到本地 Maven 仓库。离线安装可依次传入仓库目录和已下载的 ZIP 路径。Docker 和一键脚本会自动准备依赖。使用 Boot 父 POM 的宿主也要设置 `<spring-framework.version>6.2.19-ltslab.1</spring-framework.version>`。自行导入 BOM 的宿主应在 Boot BOM 前导入同版本的 `org.springframework:spring-framework-bom`。[补丁及签名](https://github.com/ltslab/lts-for-spring/releases/tag/3.5.16-ltslab.2)
 
 零密钥开发配置：
 

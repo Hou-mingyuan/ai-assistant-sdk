@@ -14,6 +14,8 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 Pop-Location
 
 Write-Host "Packaging the Starter host example..."
+java scripts/InstallSpringLts.java
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 mvn.cmd -pl ai-assistant-demo -am -DskipTests package
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 

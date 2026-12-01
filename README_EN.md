@@ -91,6 +91,7 @@ Equivalent manual commands:
 ```bash
 npm --prefix ai-assistant-ui ci
 npm --prefix ai-assistant-ui run build:publish
+java scripts/InstallSpringLts.java
 mvn -pl ai-assistant-demo -am -DskipTests package
 java -jar ai-assistant-demo/target/ai-assistant-demo-1.0.1.jar
 ```
@@ -110,6 +111,8 @@ Add the Starter to your own Spring Boot 3 application:
   <version>1.0.1</version>
 </dependency>
 ```
+
+This project uses Spring Framework `6.2.19-ltslab.1` with community backports on Boot 3.5.16. Before a manual build, run `java scripts/InstallSpringLts.java` with JDK 21, Maven and curl available. The script verifies the release archive SHA-256 and installs the Framework modules in the local Maven repository. For offline installation, pass the repository directory followed by the downloaded ZIP path. Docker and the demo launchers include this step. Hosts inheriting the Boot parent must also set `<spring-framework.version>6.2.19-ltslab.1</spring-framework.version>`. Hosts importing BOMs should import `org.springframework:spring-framework-bom` at that version before the Boot BOM. [Backports and release signature](https://github.com/ltslab/lts-for-spring/releases/tag/3.5.16-ltslab.2)
 
 Zero-key development configuration:
 
