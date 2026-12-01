@@ -64,6 +64,63 @@ describe('useStreamWithFallback', () => {
     expect(preferredProtocol.value).toBe('sse');
   });
 
+  it('retries SSE after both transports report connection errors', async () => {
+    async function* unavailable(): AsyncGenerator<string> {
+      yield* [];
+      throw new TypeError('connection failed');
+    }
+    async function* recovered() {
+      yield 'recovered';
+    }
+    mockedStreamChat.mockReturnValueOnce(unavailable()).mockReturnValueOnce(recovered());
+    mockedWsStreamChat.mockReturnValueOnce(unavailable());
+    const { streamWithFallback, preferredProtocol } = useStreamWithFallback();
+    expect(await collectAsync(streamWithFallback('/api', { action: 'chat', text: 'hi' }))).toEqual([
+      'recovered',
+    ]);
+    expect(preferredProtocol.value).toBe('sse');
+    expect(mockedStreamChat).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([42, new Error('aborted while reading')])(
+    'propagates terminal errors without replay',
+    async (error) => {
+      async function* failed(): AsyncGenerator<string> {
+        yield* [];
+        throw error;
+      }
+      mockedStreamChat.mockReturnValueOnce(failed());
+      await expect(
+        useStreamWithFallback().streamWithFallback('/ai', { action: 'chat', text: 'hi' }).next(),
+      ).rejects.toBe(error);
+      expect(mockedWsStreamChat).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(['sse', 'empty', 'ws', 'invalid ws'])('ends the fallback chain at %s', async (stage) => {
+    const controller = new AbortController();
+    const error = new Error('network failure');
+    const invalid = new Error('invalid request');
+    async function* sse(): AsyncGenerator<string> {
+      yield* [];
+      if (stage === 'sse' || stage === 'empty') controller.abort();
+      if (stage !== 'empty') throw error;
+    }
+    async function* ws(): AsyncGenerator<string> {
+      yield* [];
+      if (stage === 'ws') controller.abort();
+      throw stage === 'invalid ws' ? invalid : error;
+    }
+    mockedStreamChat.mockReturnValueOnce(sse());
+    mockedWsStreamChat.mockReturnValue(ws());
+    const result = useStreamWithFallback()
+      .streamWithFallback('/ai', { action: 'chat', text: 'hi' }, undefined, controller.signal)
+      .next();
+    if (stage === 'empty') await expect(result).resolves.toMatchObject({ done: true });
+    else await expect(result).rejects.toBe(stage === 'invalid ws' ? invalid : error);
+    expect(mockedStreamChat).toHaveBeenCalledTimes(1);
+  });
+
   it('switches to WS after 3 consecutive SSE failures', async () => {
     async function* failingStream(): AsyncGenerator<string> {
       yield* [];

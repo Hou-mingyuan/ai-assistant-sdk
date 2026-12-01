@@ -91,7 +91,7 @@ test.describe('useSendStream end-to-end', () => {
      * those rather than `.ai-send` because the send button is also gated on
      * non-empty textarea content (which the send path itself cleared). */
     await expect(page.locator('.ai-msg-stop')).toHaveCount(0)
-    await expect(page.locator('.ai-msg.assistant .ai-msg-feedback').first()).toBeVisible()
+    await expect(page.locator('.ai-msg.assistant .ai-msg-regenerate').first()).toBeVisible()
     await page.locator('.ai-footer-textarea').fill('next prompt')
     await expect(page.locator('.ai-send')).toBeEnabled()
   })

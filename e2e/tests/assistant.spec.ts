@@ -73,18 +73,6 @@ test.describe('AI Assistant Widget', () => {
       .toBeGreaterThan(680)
   })
 
-  test('panel keeps the retired code wall non-interactive', async ({ page }) => {
-    await page.click('.ai-fab')
-    const canvas = page.locator('.ai-code-wall-canvas')
-    await expect(canvas).toBeAttached()
-    await expect(canvas).toBeHidden()
-    await expect(canvas).toHaveAttribute('aria-hidden', 'true')
-    await expect(canvas).toHaveCSS('pointer-events', 'none')
-    const textarea = page.locator('.ai-footer-textarea')
-    await textarea.fill('The hidden decoration must not intercept input')
-    await expect(textarea).toHaveValue('The hidden decoration must not intercept input')
-  })
-
   test('reduced motion disables decorative shell animations', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' })
     await page.reload()
@@ -104,28 +92,13 @@ test.describe('AI Assistant Widget', () => {
       .toBe('none')
   })
 
-  test('hidden page keeps retired code wall inert', async ({ page }) => {
-    await page.evaluate(() => {
-      Object.defineProperty(document, 'hidden', {
-        configurable: true,
-        get: () => true,
-      })
-      document.dispatchEvent(new Event('visibilitychange'))
-    })
-    await page.click('.ai-fab')
-    const canvas = page.locator('.ai-code-wall-canvas')
-    await expect(canvas).toBeAttached()
-    await expect(canvas).toBeHidden()
-    await expect(canvas).toHaveCSS('pointer-events', 'none')
-    await expect(page.locator('.ai-footer-textarea')).toBeEditable()
-  })
-
-  test('panel has mode buttons', async ({ page }) => {
-    await page.click('.ai-fab')
-    const modeBar = page.locator('.ai-mode-segmented')
-    await expect(modeBar).toBeVisible()
-    const buttons = modeBar.locator('.ai-mode-segment')
-    await expect(buttons).toHaveCount(3)
+  test('opens the attachment chooser from the composer tools', async ({page}) => {
+    await page.locator('.ai-fab').click()
+    await page.locator('.ai-tools-trigger').click()
+    const chooser = page.waitForEvent('filechooser')
+    await page.locator('.ai-attach-file').click()
+    await (await chooser).setFiles({ name:'notes.txt', mimeType:'text/plain', buffer:Buffer.from('test') })
+    await expect(page.locator('.ai-pending-file-name')).toHaveText('notes.txt')
   })
 
   test('close button closes panel', async ({ page }) => {
@@ -142,231 +115,65 @@ test.describe('AI Assistant Widget', () => {
     await expect(textarea).toHaveValue('Hello, AI!')
   })
 
-  test('model picker explains missing backend model list', async ({ page }) => {
-    await page.route('**/ai-assistant/models**', async (route) => {
-      await route.fulfill({
-        status: 503,
-        contentType: 'application/json',
-        body: JSON.stringify({ success: false, error: 'Model service unavailable' }),
-      })
-    })
+  test('a model lookup failure leaves the composer usable and settings available', async ({page}) => {
+    await page.route('**/ai-assistant/models', route => route.fulfill({status:503, json:{success:false}}))
     await page.reload()
-    await page.waitForSelector('.ai-fab')
-    await page.click('.ai-fab')
-    const modelPicker = page.locator('.ai-model-select')
-    await expect(modelPicker).toBeVisible()
-    await expect(modelPicker).toBeDisabled()
-    await expect(modelPicker).toContainText(
-      /无法连接模型接口|模型接口返回服务端错误|Unable to reach model API|Model API returned a server error|无模型列表|No models/,
-    )
+    await page.locator('.ai-fab').click()
+    await expect(page.locator('.ai-footer-textarea')).toBeEditable()
+    await page.locator('.ai-header-settings').click()
+    await page.locator('.ai-settings-more').click()
+    await page.getByRole('menuitem').first().click()
+    await expect(page.locator('.ai-conn-section')).toBeVisible()
   })
 
-  test('diagnostics panel shows connection details', async ({ page }) => {
-    await page.click('.ai-fab')
-    await page.click('.ai-header-settings')
-    await page.getByRole('menuitem', { name: /诊断|Diagnostics/ }).click()
-    const diagnostics = page.locator('.ai-diagnostics-dialog')
-    await expect(diagnostics).toBeVisible()
-    const diagnosticsDialog = page.getByRole('dialog', { name: /诊断|Diagnostics/ })
-    await expect(diagnosticsDialog).toBeVisible()
-    await expect(diagnosticsDialog).toHaveAttribute('aria-busy', /true|false/)
-    await expect(diagnostics).toContainText(/后端地址|Base URL/)
-    await expect(diagnostics).toContainText(/模型接口|Models endpoint/)
-    await expect(diagnostics).toContainText(/访问令牌|Access token/)
-    await expect(diagnostics).toContainText(/最近错误|Last error/)
-  })
-
-  test('settings menu closes with Escape', async ({ page }) => {
-    await page.click('.ai-fab')
-    const settingsButton = page.locator('.ai-header-settings')
-    await settingsButton.click()
-    const settingsMenu = page.locator('.ai-header-settings-menu')
-    await expect(settingsMenu).toBeVisible()
-
+  test('opens model configuration with the keyboard and closes settings with Escape', async ({page}) => {
+    await page.locator('.ai-fab').click()
+    await page.locator('.ai-header-settings').press('Enter')
+    await page.locator('.ai-settings-more').press('Enter')
+    await page.keyboard.press('Tab')
+    const config = page.locator('.ai-settings-model-config')
+    await expect(config).toBeFocused()
+    await config.press('Enter')
+    await expect(page.locator('.ai-conn-section')).toBeVisible()
     await page.keyboard.press('Escape')
-
-    await expect(settingsMenu).not.toBeVisible()
-    await expect(settingsButton).toBeFocused()
+    await expect(page.locator('.ai-settings-sheet')).toBeHidden()
   })
 
-  test('settings menu supports keyboard navigation', async ({ page }) => {
-    await page.click('.ai-fab')
-    const settingsButton = page.locator('.ai-header-settings')
-    await settingsButton.focus()
-    await page.keyboard.press('Enter')
-
-    const menuItems = page.locator('.ai-header-settings-menu [role="menuitem"]')
-    await expect(menuItems.first()).toBeFocused()
-
-    await page.keyboard.press('ArrowDown')
-    await expect(menuItems.nth(1)).toBeFocused()
-
-    await page.keyboard.press('ArrowUp')
-    await expect(menuItems.first()).toBeFocused()
+  test('dock appearance can be selected and survives reopening settings', async ({page}) => {
+    await page.locator('.ai-fab').click()
+    await page.locator('.ai-header-settings').click()
+    const choices=page.getByRole('radiogroup').getByRole('radio').and(page.locator('.ai-dock-style-card'))
+    await expect(choices).toHaveCount(6)
+    await choices.nth(3).click()
+    await page.locator('.ai-settings-close').click()
+    await page.locator('.ai-header-settings').click()
+    await expect(choices.nth(3)).toHaveAttribute('aria-checked','true')
   })
 
-  test('footer presents command dock and status rail', async ({ page }) => {
-    await page.click('.ai-fab')
-    const inputRow = page.locator('.ai-footer-input-row')
-    const sendGroup = page.locator('.ai-footer-send-group')
-    const statusRow = page.locator('.ai-footer-model-row')
-
-    await expect(inputRow).toBeVisible()
-    await expect(sendGroup).toBeVisible()
-    await expect(statusRow).toBeVisible()
-
-    await expect(inputRow).toHaveCSS('border-radius', '16px')
-    await expect(sendGroup).toHaveCSS('display', 'flex')
-    await expect(statusRow).toHaveCSS('display', 'grid')
-  })
-
-  test('model picker clears quick tools and stays inside the panel', async ({ page }) => {
-    for (const viewport of [
-      { width: 1440, height: 900 },
-      { width: 375, height: 812 },
-    ]) {
-      await page.setViewportSize(viewport)
-      await page.reload()
-      await page.waitForSelector('.ai-fab')
-      await page.click('.ai-fab')
-
-      const trigger = page.locator('.ai-model-picker-trigger')
-      await expect(trigger).toBeEnabled()
-      await trigger.click()
-      await expect(page.locator('.ai-model-menu')).toBeVisible()
-
-      const geometry = await page.locator('.ai-panel').evaluate((panel) => {
-        const rect = (element: Element) => {
-          const bounds = element.getBoundingClientRect()
-          return {
-            left: bounds.left,
-            right: bounds.right,
-            top: bounds.top,
-            bottom: bounds.bottom,
-          }
-        }
-        const childRect = (selector: string) => {
-          const element = panel.querySelector(selector)
-          if (!element) throw new Error(`Missing ${selector}`)
-          return rect(element)
-        }
-        return {
-          panel: rect(panel),
-          menu: childRect('.ai-model-menu'),
-          quickTools: childRect('.ai-footer-quick-toggles'),
-        }
-      })
-
-      expect(geometry.menu.bottom).toBeLessThanOrEqual(geometry.quickTools.top - 3)
-      expect(geometry.menu.left).toBeGreaterThanOrEqual(geometry.panel.left - 1)
-      expect(geometry.menu.right).toBeLessThanOrEqual(geometry.panel.right + 1)
-
-      await trigger.click()
-      await page.click('.ai-close')
-    }
-  })
-
-  test('connection settings update diagnostics endpoint', async ({ page }) => {
-    await page.route('**/custom-ai/**', async (route) => {
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({
-          success: true,
-          provider: 'demo',
-          model: 'demo-local',
-          models: ['demo-local'],
-          status: 'running',
-        }),
-      })
-    })
-    await page.click('.ai-fab')
-    await page.click('.ai-header-settings')
-    await page.getByRole('menuitem', { name: /诊断|Diagnostics/ }).click()
-    const diagnostics = page.locator('.ai-diagnostics-dialog')
-    await diagnostics.locator('input[type="text"]').fill('/custom-ai')
-    await diagnostics.locator('input[type="password"]').fill('test-token')
-    await page.getByRole('button', { name: /测试连接|Test connection/ }).click()
-    await expect(diagnostics).toContainText('/custom-ai/models')
-    await expect(diagnostics).toContainText(/Configured|已配置/)
-    await expect(diagnostics.locator('.ai-connection-config-message')).toBeVisible()
-  })
-
-  test('diagnostics copy includes troubleshooting details', async ({ page }) => {
-    await page.evaluate(() => {
-      Object.defineProperty(navigator, 'clipboard', {
-        configurable: true,
-        value: {
-          writeText: async (text: string) => {
-            ;(window as unknown as { __copiedDiagnostics?: string }).__copiedDiagnostics = text
-          },
-        },
-      })
-    })
-    await page.click('.ai-fab')
-    await page.click('.ai-header-settings')
-    await page.getByRole('menuitem', { name: /诊断|Diagnostics/ }).click()
-    const diagnostics = page.locator('.ai-diagnostics-dialog')
-    await diagnostics.getByRole('button', { name: /复制|Copy/ }).click()
-    await expect(diagnostics.getByRole('button', { name: /已复制|Copied/ })).toBeVisible()
-    await expect
-      .poll(() =>
-        page.evaluate(() => (window as unknown as { __copiedDiagnostics?: string }).__copiedDiagnostics || ''),
-      )
-      .toContain('AI Assistant Diagnostics')
-    await expect
-      .poll(() =>
-        page.evaluate(() => (window as unknown as { __copiedDiagnostics?: string }).__copiedDiagnostics || ''),
-      )
-      .toContain('Last error:')
-  })
-
-  test('clearing saved connection settings removes stale browser storage', async ({ page }) => {
-    await page.evaluate(() => {
-      localStorage.setItem('ai-assistant-connection-base-url', '/stale-ai')
-      localStorage.setItem('ai-assistant-connection-token', 'stale-token')
-    })
+  test('model picker changes the active model and stays inside the panel', async ({page}) => {
+    await page.route('**/ai-assistant/models', route => route.fulfill({json:{success:true,models:['alpha','beta'],defaultModel:'alpha'}}))
     await page.reload()
-    await page.waitForSelector('.ai-fab')
-    await page.click('.ai-fab')
-    await page.click('.ai-header-settings')
-    await page.getByRole('menuitem', { name: /诊断|Diagnostics/ }).click()
-    const diagnostics = page.locator('.ai-diagnostics-dialog')
-    await expect(diagnostics).toContainText('/stale-ai/models')
-
-    await diagnostics.locator('input[type="text"]').fill('')
-    await diagnostics.locator('input[type="password"]').fill('')
-    await diagnostics.getByRole('button', { name: /保存|Save/ }).click()
-
-    await expect
-      .poll(() =>
-        page.evaluate(() => ({
-          baseUrl: localStorage.getItem('ai-assistant-connection-base-url'),
-          token: localStorage.getItem('ai-assistant-connection-token'),
-        })),
-      )
-      .toEqual({ baseUrl: null, token: null })
-  })
-
-  test('search bar appears when messages exist', async ({ page }) => {
-    await page.click('.ai-fab')
-    const searchInput = page.locator('.ai-chat-search-input')
-    await expect(searchInput).not.toBeVisible()
-  })
-
-  test('mode switching works', async ({ page }) => {
-    await page.click('.ai-fab')
-    const buttons = page.locator('.ai-mode-segment')
-    await buttons.nth(1).click()
-    await expect(buttons.nth(1)).toHaveClass(/active/)
+    await page.locator('.ai-fab').click()
+    const trigger=page.locator('.ai-composer-model-trigger')
+    await expect(trigger).toContainText('alpha')
+    await trigger.press('ArrowDown')
+    const menu=page.locator('.ai-composer-model-menu')
+    await expect(menu).toBeVisible()
+    const panelBounds=await page.locator('.ai-panel').boundingBox()
+    const menuBounds=await menu.boundingBox()
+    expect(menuBounds!.x).toBeGreaterThanOrEqual(panelBounds!.x-1)
+    expect(menuBounds!.x+menuBounds!.width).toBeLessThanOrEqual(panelBounds!.x+panelBounds!.width+1)
+    await page.getByRole('menuitemradio',{name:'beta'}).click()
+    await expect(trigger).toContainText('beta')
+    await expect(menu).toBeHidden()
   })
 
   test('expand button toggles fullscreen', async ({ page }) => {
     await page.click('.ai-fab')
-    await page.getByRole('button', { name: /全屏|Fullscreen/ }).click()
+    await page.locator('.ai-panel-expand').click()
     const wrapper = page.locator('.ai-assistant-wrapper')
     await expect(wrapper).toHaveClass(/panel-expanded/)
-    await page.getByRole('button', { name: /退出全屏|Exit fullscreen/ }).click()
+    await page.locator('.ai-panel-expand').click()
     await expect(wrapper).not.toHaveClass(/panel-expanded/)
   })
 

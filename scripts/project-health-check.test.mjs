@@ -83,7 +83,7 @@ test('Spring Boot artifacts exclude PDFBox commons-logging in favor of spring-jc
 })
 
 test('all Spring Boot deliverables pin the patched Netty baseline', async () => {
-  const patchedVersion = '<netty.version>4.1.136.Final</netty.version>'
+  const patchedVersion = '<netty.version>4.1.141.Final</netty.version>'
 
   for (const pomPath of [
     'ai-assistant-server/pom.xml',

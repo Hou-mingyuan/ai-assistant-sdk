@@ -14,6 +14,7 @@ vi.mock('vue', async () => {
 describe('useSessionSearch', () => {
   afterEach(() => {
     vi.useRealTimers();
+    vi.mocked(nextTick).mockClear();
     vi.restoreAllMocks();
   });
 
@@ -190,6 +191,16 @@ describe('useSessionSearch', () => {
     expect(s.debouncedSearchQuery.value).toBe('');
   });
 
+  it('clears matches for invalid regex and handles a stale selection after filtering', () => {
+    const s = useSessionSearch(ref([{ role: 'user', content: 'foo' }]), ref(false), ref(true), 60);
+    s.searchRegex.value = true;
+    s.debouncedSearchQuery.value = '[';
+    expect(s.totalMatches.value).toBe(0);
+    s.debouncedSearchQuery.value = 'foo';
+    s.currentMatchIdx.value = 3;
+    expect(s.activeMatchGlobalIdx.value).toBe(-1);
+  });
+
   it('requests scrolling when active match changes', () => {
     const msgs = ref([{ role: 'user' as const, content: 'foo' }]);
     const s = useSessionSearch(msgs, ref(false), ref(true), 60);
@@ -198,6 +209,16 @@ describe('useSessionSearch', () => {
     s.goNextMatch();
 
     expect(nextTick).toHaveBeenCalledOnce();
+    const el = document.createElement('div');
+    el.dataset.aiMsgGlobalIdx = '0';
+    el.scrollIntoView = vi.fn();
+    document.body.append(el);
+    try {
+      vi.mocked(nextTick).mock.calls[0][0]?.();
+      expect(el.scrollIntoView).toHaveBeenCalledWith({ behavior: 'smooth', block: 'center' });
+    } finally {
+      el.remove();
+    }
   });
 });
 

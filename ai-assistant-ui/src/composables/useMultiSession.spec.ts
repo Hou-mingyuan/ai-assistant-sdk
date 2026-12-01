@@ -28,6 +28,14 @@ describe('useMultiSession', () => {
     expect(ms.activeSessionId.value).toBe(s.id);
   });
 
+  it('keeps the active session selected when removing a background session', () => {
+    const ms = useMultiSession(STORAGE_KEY);
+    const original = ms.sessions.value[0];
+    const active = ms.createSession();
+    ms.deleteSession(original.id);
+    expect(ms.activeSessionId.value).toBe(active.id);
+  });
+
   it('switches session', () => {
     const ms = useMultiSession(STORAGE_KEY);
     const s1 = ms.sessions.value[0];
