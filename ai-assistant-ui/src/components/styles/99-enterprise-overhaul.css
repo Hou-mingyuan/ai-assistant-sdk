@@ -831,9 +831,14 @@
   max-width: none;
 }
 
-/* Full-screen mobile panels must fit the visible viewport even when the host
- * page has a vertical scrollbar. `100vw` includes that scrollbar in desktop
- * emulation and content-box borders add another pixel on each side. */
+@media (max-width: 600px) {
+  html:has(.ai-assistant-wrapper.panel-mounted),
+  body:has(.ai-assistant-wrapper.panel-mounted) {
+    overflow: hidden;
+    overscroll-behavior: none;
+  }
+}
+
 .ai-assistant-wrapper.ai-assistant-wrapper.ai-dark .ai-panel::after {
   opacity: 0.55;
   background-image:

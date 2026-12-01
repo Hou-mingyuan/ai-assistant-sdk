@@ -22,8 +22,8 @@ test.describe('AI Assistant Widget', () => {
     await page.setViewportSize({ width: 375, height: 812 })
     await page.click('.ai-fab')
 
-    await expect(page.locator('html')).toHaveClass(/ai-assistant-mobile-scroll-locked/)
-    await expect(page.locator('body')).toHaveClass(/ai-assistant-mobile-scroll-locked/)
+    await expect(page.locator('html')).toHaveCSS('overflow-y', 'hidden')
+    await expect(page.locator('body')).toHaveCSS('overflow-y', 'hidden')
     const geometry = await page.locator('.ai-panel').evaluate((panel) => {
       const rect = panel.getBoundingClientRect()
       return {
@@ -64,8 +64,8 @@ test.describe('AI Assistant Widget', () => {
     expect(touchTargets.filter((target) => target.height < 32)).toEqual([])
 
     await page.click('.ai-close')
-    await expect(page.locator('html')).not.toHaveClass(/ai-assistant-mobile-scroll-locked/)
-    await expect(page.locator('body')).not.toHaveClass(/ai-assistant-mobile-scroll-locked/)
+    await expect(page.locator('html')).not.toHaveCSS('overflow-y', 'hidden')
+    await expect(page.locator('body')).not.toHaveCSS('overflow-y', 'hidden')
 
     await page.setViewportSize({ width: 768, height: 1024 })
     await expect

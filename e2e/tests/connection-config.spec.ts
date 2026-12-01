@@ -34,6 +34,5 @@ test('discovers, persists and uses the client provider through the backend relay
   await expect.poll(() => requests).toBe(2)
   await expect(page.locator('.ai-msg.user')).toHaveCount(1)
   await page.reload()
-  await page.locator('.ai-fab').click()
   await expect(page.locator('.ai-composer-model-name')).toHaveText('test-model')
 })

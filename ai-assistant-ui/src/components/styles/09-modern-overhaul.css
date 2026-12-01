@@ -627,6 +627,7 @@
 
 /* 用户消息时间戳更弱化 */
 .ai-assistant-wrapper.ai-assistant-wrapper .ai-msg-time {
+  white-space: nowrap;
   font-size: 10px !important;
   opacity: 0.5 !important;
   margin-top: 2px;

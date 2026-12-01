@@ -5,6 +5,7 @@ const backendOrigin =
 
 export default defineConfig({
   server: {
+    watch: { ignored: ['**/test-results*/**', '**/playwright-report/**'] },
     proxy: {
       '/ai-assistant': {
         target: backendOrigin,
