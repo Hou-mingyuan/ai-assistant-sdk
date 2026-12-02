@@ -28,6 +28,20 @@ import org.springframework.context.annotation.Configuration;
 @Configuration(proxyBeanMethods = false)
 public class AiAssistantLlmAutoConfiguration {
 
+    @Configuration(proxyBeanMethods = false)
+    @org.springframework.boot.autoconfigure.condition.ConditionalOnProperty(
+            name = "ai-assistant.database.enabled",
+            havingValue = "true")
+    @org.springframework.boot.context.properties.EnableConfigurationProperties(
+            com.aiassistant.database.DatabaseQuerySettings.class)
+    static class DatabaseConfiguration {
+        @Bean
+        com.aiassistant.database.DatabaseQuestions databaseQuestions(
+                com.aiassistant.database.DatabaseQuerySettings settings) {
+            return new com.aiassistant.database.DatabaseQuestions(settings);
+        }
+    }
+
     @Bean
     @ConditionalOnMissingBean
     public ChatCompletionClient chatCompletionClient(AiAssistantProperties properties) {

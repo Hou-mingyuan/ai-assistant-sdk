@@ -4,6 +4,7 @@ import com.aiassistant.audit.AuditEvent;
 import com.aiassistant.audit.AuditEventStore;
 import com.aiassistant.config.AiAssistantProperties;
 import com.aiassistant.config.TenantContext;
+import com.aiassistant.database.DatabaseQuestions;
 import com.aiassistant.memory.ConversationMemory;
 import com.aiassistant.model.ChatRequest;
 import com.aiassistant.routing.ModelRouter;
@@ -16,6 +17,7 @@ import com.aiassistant.service.llm.ResponsePostProcessor;
 import com.aiassistant.service.llm.StreamingLlmCallExecutor;
 import com.aiassistant.service.llm.StreamingToolCallingLoop;
 import com.aiassistant.service.llm.ToolCallingLoop;
+import com.aiassistant.service.llm.UpstreamTarget;
 import com.aiassistant.spi.ChatInterceptor;
 import com.aiassistant.spi.ConversationMemoryProvider;
 import com.aiassistant.stats.TokenUsageTracker;
@@ -64,6 +66,43 @@ public class LlmService {
     private final BlockingLlmCallExecutor blockingExecutor;
     private volatile com.aiassistant.service.llm.DirectUpstreamRelayClient upstreamRelayClient;
     private final StreamingLlmCallExecutor streamingExecutor;
+    private DatabaseQuestions databaseQuestions;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setDatabaseQuestions(DatabaseQuestions databaseQuestions) {
+        this.databaseQuestions = databaseQuestions;
+    }
+
+    private String databaseAnswer(String question, String model, UpstreamTarget upstream) {
+        if (databaseQuestions == null) return "当前后端尚未启用数据库查询。";
+        return databaseQuestions.answer(
+                question,
+                TenantContext.tenantId(),
+                upstream == null ? null : upstream.baseUri().toString(),
+                (prompt, input) ->
+                        upstream == null
+                                ? callLlm(
+                                        prompt, input, null, "database_plan", model, (String) null)
+                                : upstreamRelayClient.complete(
+                                        upstream, prompt, input, List.of(), List.of()));
+    }
+
+    private Flux<String> databaseStream(String question, String model, UpstreamTarget upstream) {
+        var tenant = TenantContext.get();
+        return reactor.core.publisher.Mono.fromCallable(
+                        () -> {
+                            var previous = TenantContext.get();
+                            try {
+                                TenantContext.set(tenant);
+                                return databaseAnswer(question, model, upstream);
+                            } finally {
+                                if (previous == null) TenantContext.clear();
+                                else TenantContext.set(previous);
+                            }
+                        })
+                .subscribeOn(reactor.core.scheduler.Schedulers.boundedElastic())
+                .flux();
+    }
 
     public LlmService(
             AiAssistantProperties properties,
@@ -592,6 +631,9 @@ public class LlmService {
             String operation,
             String modelId,
             List<String> imageDataList) {
+        if ("chat".equals(operation) && DatabaseQuestions.matches(userMessage)) {
+            return databaseAnswer(userMessage, modelId, null);
+        }
         return blockingExecutor.execute(
                 systemPrompt, userMessage, history, operation, modelId, imageDataList);
     }
@@ -677,6 +719,9 @@ public class LlmService {
             String operation,
             String modelId,
             List<String> imageDataList) {
+        if ("chat".equals(operation) && DatabaseQuestions.matches(userMessage)) {
+            return databaseStream(userMessage, modelId, null);
+        }
         return streamingExecutor.stream(
                 systemPrompt, userMessage, history, operation, modelId, imageDataList);
     }
@@ -808,12 +853,14 @@ public class LlmService {
             List<ChatRequest.MessageItem> effectiveHistory =
                     (List<ChatRequest.MessageItem>) ctx.history();
             String raw =
-                    upstreamRelayClient.complete(
-                            upstream,
-                            finalSystemPrompt,
-                            ctx.userMessage(),
-                            effectiveHistory,
-                            imageDataList);
+                    "chat".equals(operation) && DatabaseQuestions.matches(ctx.userMessage())
+                            ? databaseAnswer(ctx.userMessage(), effectiveModelId, upstream)
+                            : upstreamRelayClient.complete(
+                                    upstream,
+                                    finalSystemPrompt,
+                                    ctx.userMessage(),
+                                    effectiveHistory,
+                                    imageDataList);
             String filtered = responsePostProcessor.filterSync(raw);
             String after = runAfterInterceptors(ctx, filtered);
             if (recordChatMemory) {
@@ -877,12 +924,14 @@ public class LlmService {
             List<ChatRequest.MessageItem> effectiveHistory =
                     (List<ChatRequest.MessageItem>) ctx.history();
             Flux<String> rawFlux =
-                    upstreamRelayClient.stream(
-                            upstream,
-                            finalSystemPrompt,
-                            ctx.userMessage(),
-                            effectiveHistory,
-                            imageDataList);
+                    "chat".equals(operation) && DatabaseQuestions.matches(ctx.userMessage())
+                            ? databaseStream(ctx.userMessage(), effectiveModelId, upstream)
+                            : upstreamRelayClient.stream(
+                                    upstream,
+                                    finalSystemPrompt,
+                                    ctx.userMessage(),
+                                    effectiveHistory,
+                                    imageDataList);
             Flux<String> filteredFlux =
                     responsePostProcessor.filterStream(rawFlux, effectiveModelId);
             StringBuilder assembled = new StringBuilder();

@@ -205,3 +205,24 @@ ai-assistant:
 多副本部署时，`rate-limit-distributed=true` 只有在运行时存在 Redis 客户端并配置了 Redis 连接后才会真正接管限流；否则请在 API 网关或平台层统一限流。
 
 上线前建议再按 [生产上线清单](./production-checklist) 逐项检查。
+
+## PostgreSQL 只读查库
+
+在聊天框发送 `查库` 可查看授权的数据表、字段类型和外键。发送 `查库：你的问题` 或 `/db 你的问题` 可按自然语言查询。使用浏览器中配置的模型时，请开启后端转发，并在后端列出允许接收表结构的模型服务地址。
+
+```yaml
+ai-assistant:
+  database:
+    enabled: true
+    url: jdbc:postgresql://127.0.0.1:5432/assistant_lab
+    username: assistant_reader
+    password: ${ASSISTANT_READER_PASSWORD}
+    schema: shop_demo
+    tenant: default
+    trusted-model-urls:
+      - https://api.openai.com/v1
+```
+
+独立服务已包含 PostgreSQL JDBC 驱动。自行集成 Spring Boot Starter 时，在宿主应用增加运行时依赖 `org.postgresql:postgresql`。数据库账号只需目标 schema 的 USAGE 和业务表或字段的 SELECT 权限。部署方须为聊天接口配置访问鉴权，能够使用该功能的用户共享所配置账号的读取范围。租户名本身不能作为用户身份凭据。
+
+后端每次读取当前 PostgreSQL 目录，把表结构、外键和问题交给模型规划。它按目录校验字段和关联，在只读事务中执行参数化 SELECT，并以中文表头展示查询结果。执行的 SQL 仅记录在后端日志中，绑定参数不随聊天响应返回。支持按外键内连接、筛选、分组聚合、乘积和排序，单次最多返回 100 行，SQL 执行上限为 5 秒。测试库的十表脚本位于仓库的 `ai-assistant-demo/examples/postgres/shop.sql`。

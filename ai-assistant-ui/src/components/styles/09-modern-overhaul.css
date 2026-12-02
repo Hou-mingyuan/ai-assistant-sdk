@@ -805,39 +805,6 @@
   color: var(--ai-gradient-1);
 }
 
-/* #12 滚动到底部按钮 - 玻璃质感圆形浮按钮 */
-.ai-assistant-wrapper.ai-assistant-wrapper .ai-scroll-bottom-btn {
-  position: absolute !important;
-  right: 16px !important;
-  bottom: 16px !important;
-  width: 36px !important;
-  height: 36px !important;
-  border-radius: 50% !important;
-  border: 1px solid var(--ai-glass-border) !important;
-  background: var(--ai-glass-bg) !important;
-  backdrop-filter: blur(12px) saturate(160%);
-  -webkit-backdrop-filter: blur(12px) saturate(160%);
-  color: var(--ai-gradient-1) !important;
-  font-size: 16px !important;
-  cursor: pointer;
-  box-shadow: var(--ai-shadow-soft) !important;
-  display: inline-flex !important;
-  align-items: center;
-  justify-content: center;
-  z-index: 50;
-  transition: all 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
-}
-.ai-assistant-wrapper.ai-assistant-wrapper .ai-scroll-bottom-btn:hover {
-  background: linear-gradient(135deg, var(--ai-gradient-1), var(--ai-gradient-2)) !important;
-  color: #fff !important;
-  transform: translateY(-2px) scale(1.05);
-  box-shadow: 0 8px 20px -4px rgba(17, 17, 17, 0.5) !important;
-}
-.ai-assistant-wrapper.ai-assistant-wrapper.ai-dark .ai-scroll-bottom-btn {
-  background: rgba(38, 38, 38, 0.85) !important;
-  color: var(--ai-gradient-1) !important;
-}
-
 /* #14 链接预览卡片化 - 消息正文里的 a[href] 自动 chip 样式 */
 
 /* #18 图片附件点击放大 - 图片 hover 微缩放 + cursor: zoom-in */

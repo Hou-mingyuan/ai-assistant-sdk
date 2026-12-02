@@ -931,6 +931,12 @@ const activeStreamWithFallback: typeof streamWithFallback = (
     );
   }
   if (isDirectMode.value) {
+    if (
+      (!payload.action || payload.action === 'chat') &&
+      /^\s*(?:\/db(?=\s|$)|查(?:测试库|数据库|库))/i.test(payload.text || '')
+    ) {
+      throw new Error('查库需要连接小助手后端，请在模型配置中开启后端转发。');
+    }
     return streamDirectProviderChat(
       activeProtocol.value,
       baseUrl,

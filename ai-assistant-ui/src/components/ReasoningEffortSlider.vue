@@ -2,7 +2,7 @@
   <div
     ref="root"
     class="ai-effort"
-    :class="{ scrubbing }"
+    :class="{ scrubbing, 'max-selected': selectedCaption === 'Max' }"
     @pointerenter="enter"
     @pointerleave="leave"
     @focusout="onFocusOut"
@@ -28,9 +28,9 @@
         ><span>{{ stronger }}</span>
       </div>
       <div class="effort-rail" :class="{ peak: atPeak }" :style="{ '--progress': progress }">
-        <EffortMatrix v-if="atPeak" />
+        <EffortMatrix :active="atPeak" :accent="accent" />
         <div class="effort-path" aria-hidden="true">
-          <i v-for="stop in stops" v-show="!atPeak" :key="stop" />
+          <i v-for="stop in stops" :key="stop" />
           <span class="effort-thumb" />
         </div>
         <input
@@ -64,6 +64,7 @@ import { effortStops, type EffortChoice } from '../utils/reasoningEffort';
 
 const props = defineProps<{
   model: string;
+  accent: string;
   value: EffortChoice;
   loading: boolean;
   label: string;
@@ -298,7 +299,7 @@ function onKey(event: KeyboardEvent) {
   margin: 0;
   padding: 0;
   opacity: 0;
-  cursor: ew-resize;
+  cursor: pointer;
   touch-action: pan-y;
 }
 .effort-rail input::-webkit-slider-thumb {
@@ -315,8 +316,18 @@ function onKey(event: KeyboardEvent) {
   outline: 2px solid var(--effort-accent);
   outline-offset: 3px;
 }
-.effort-rail.peak::before {
+.effort-rail::before,
+.effort-path i {
+  transition: opacity 150ms ease-out;
+}
+.effort-rail.peak::before,
+.peak .effort-path i {
   opacity: 0;
+}
+.max-selected > .ai-effort-trigger,
+.ai-effort-card:has(.effort-rail.peak) .effort-heading,
+.peak .effort-thumb {
+  --effort-accent: var(--ai-theme-via, var(--primary));
 }
 .peak .effort-thumb {
   background: color-mix(in srgb, var(--effort-accent) 22%, var(--ai-color-bg-elevated));
@@ -328,6 +339,8 @@ function onKey(event: KeyboardEvent) {
   transition: none;
 }
 @media (prefers-reduced-motion: reduce) {
+  .effort-rail::before,
+  .effort-path i,
   .effort-thumb {
     transition: none;
   }
