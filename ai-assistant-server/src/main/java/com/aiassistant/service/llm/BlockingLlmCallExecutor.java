@@ -177,7 +177,10 @@ public final class BlockingLlmCallExecutor {
             try {
                 int[] tokenCounts =
                         responsePostProcessor.extractAndRecord(rawResponse, currentModel);
-                String result = toolCallingLoop.execute(body, rawResponse, key);
+                String result =
+                        "database_plan".equals(operation)
+                                ? responsePostProcessor.parseContentFromRaw(rawResponse)
+                                : toolCallingLoop.execute(body, rawResponse, key);
                 result = responsePostProcessor.filterSync(result);
                 keyRotator.markSuccess(key);
                 if (sample != null) sample.stop(completionTimer(operation, "success"));

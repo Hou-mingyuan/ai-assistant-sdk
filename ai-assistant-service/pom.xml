@@ -32,6 +32,11 @@
 
     <dependencies>
         <dependency>
+            <groupId>org.postgresql</groupId>
+            <artifactId>postgresql</artifactId>
+            <scope>runtime</scope>
+        </dependency>
+        <dependency>
             <groupId>com.aiassistant</groupId>
             <artifactId>ai-assistant-spring-boot-starter</artifactId>
             <version>${project.version}</version>

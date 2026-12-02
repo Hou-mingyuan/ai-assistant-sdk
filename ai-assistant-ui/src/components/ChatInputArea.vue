@@ -183,6 +183,7 @@
           :key="selectedModel"
           :model="selectedModel"
           :value="reasoningEffort"
+          :accent="color"
           :loading="loading"
           :label="t.reasoningLabel"
           :faster="t.effortFaster"
