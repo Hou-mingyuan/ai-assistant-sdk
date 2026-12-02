@@ -10,6 +10,8 @@
 
 [English](./README_EN.md) · [快速开始](docs/guide/quick-start.md) · [能力矩阵](docs/CAPABILITY-MATRIX.md) · [API](docs/api/index.md) · [部署](DEPLOYMENT.md) · [安全](SECURITY.md) · [性能](PERFORMANCE.md)
 
+![AI 小助手嵌入 Playground 业务表单，输入框左侧展开附件和填表菜单，右侧可切换模型和推理强度](docs/assets/assistant-in-project.jpg)
+
 ## 小助手能做什么
 
 | 在业务页面里 | 用法 |
