@@ -1,6 +1,6 @@
 # AI Assistant SDK
 
-面向 Java 21 / Spring Boot 3 与 Vue 3 的可嵌入 AI 助手 SDK。仓库同时提供 Spring Boot Starter、独立服务、Java Client、Vue 组件、Web Component、Playground 和部署模板。
+把 AI 小助手嵌入业务系统，让用户在当前页面提问、分析附件、预览表单填充，或用中文查询 PostgreSQL 业务数据。前端提供 Vue 3 悬浮组件及 Web Component；后端可嵌入 Java 21 / Spring Boot 3 项目，也可作为独立 HTTP 服务部署。
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](./LICENSE)
 [![Java](https://img.shields.io/badge/Java-21-orange.svg?logo=openjdk&logoColor=white)](https://openjdk.org/)
@@ -10,20 +10,27 @@
 
 [English](./README_EN.md) · [快速开始](docs/guide/quick-start.md) · [能力矩阵](docs/CAPABILITY-MATRIX.md) · [API](docs/api/index.md) · [部署](DEPLOYMENT.md) · [安全](SECURITY.md) · [性能](PERFORMANCE.md)
 
-<p align="center">
-  <img src="docs/assets/demo.png" alt="AI Assistant SDK 零密钥 Playground 真实运行截图" width="760" />
-</p>
+## 小助手能做什么
 
-> 当前版本是 `1.0.1` 发布候选版，不是“无需评估即可生产上线”的承诺。核心 REST/SSE、Starter、独立服务、Java Client、Vue 和 Web Component 为稳定范围；当前能力范围见[能力矩阵](docs/CAPABILITY-MATRIX.md)。
+| 在业务页面里 | 用法 |
+| --- | --- |
+| 对话与模型切换 | 在设置中配置供应商及可用模型，从输入框右侧选择本次对话的模型。支持推理强度的模型可在发送前调节档位。 |
+| 文件与图片问答 | 从输入框的加号添加 PDF、Word、Excel 或文本文件，再针对内容提问。分析图片时选择支持视觉输入的模型。 |
+| 表单填充 | 宿主开启填表后，可从加号进入填表，预览字段映射、确认填入，也可撤销。 |
+| PostgreSQL 只读查库 | 管理员配置只读连接后，发送 `查库` 查看授权表、字段及外键。发送 `查库：按客户汇总已支付订单的金额` 这类问题，可跨表查询并得到中文表头的结果。SQL 与绑定参数不会出现在聊天中。 |
+
+数据库账户的授权范围决定可读数据，业务系统负责校验使用者的权限。独立服务内置 PostgreSQL JDBC 驱动，Starter 接入方需在宿主添加驱动。[查库配置](docs/guide/configuration.md#postgresql-只读查库) · [十张关联表的示例库](ai-assistant-demo/examples/postgres/shop.sql)
+
+本文对应 `main` 分支，仓库当前版本标识为 `1.0.1`。需要使用上面的最新改动时，请使用包含这些改动的源码或构建产物。
 
 ## 先选接入路径
 
-| 路径 | 适用场景 | 最短入口 |
+| 路径 | 业务项目需要改什么 | 示例入口 |
 | --- | --- | --- |
-| Spring Boot Starter | 复用宿主认证、租户与业务 Bean | `ai-assistant-demo` 示例，或在现有应用引入 Starter |
-| 独立服务 | 多个前端共享一个 AI 网关，或不修改业务后端 | `copy .env.example .env` 后运行 `docker compose up -d --build` |
+| Spring Boot Starter | 后端引入 Starter，将助手接口纳入现有登录鉴权；前端挂载组件。聊天、流式响应和文件接口由 Starter 注册。 | [Spring Boot 宿主示例](ai-assistant-demo) |
+| 独立服务 | 部署助手服务，在业务网关将 `/ai-assistant/*` 转发到该服务，并对接现有登录鉴权；前端挂载同一个组件。 | [Docker Compose 部署](#零密钥一键启动) |
 
-两条路径使用同一 REST/SSE 契约。一个前端实例不要同时混用两套后端地址。
+两条路径共用同一套 REST/SSE 接口。将前端的 `baseUrl` 设为浏览器可访问的助手接口前缀。使用网关时，应支持 SSE 流式转发。[Vue 3 接入代码](#vue-3-与-web-component)
 
 ## 零密钥一键启动
 
@@ -164,14 +171,14 @@ import '@ai-assistant/vue/dist/style.css'
 
 app.use(AiAssistant, {
   baseUrl: '/ai-assistant',
-  accessToken: '由宿主安全注入的短期令牌',
-  tenantId: 'tenant-a',
   locale: 'zh',
   theme: 'auto',
+  autoMountToBody: true,
+  formAutoFill: true,
 })
 ```
 
-模板中放置 `<AiAssistant />`，或配置 `autoMountToBody: true`。
+在业务应用已有的 `app.mount(...)` 之前注册。此例会全局挂载一个悬浮球；如果想由布局控制挂载位置，移除 `autoMountToBody`，在根模板中放置一次 `<AiAssistant />`。通过同源网关访问时，可由网关验证登录并向上游注入助手访问令牌；直接访问已启用令牌校验的助手服务时，需通过 `accessToken` 传入该服务认可的令牌。
 
 Web Component：
 
