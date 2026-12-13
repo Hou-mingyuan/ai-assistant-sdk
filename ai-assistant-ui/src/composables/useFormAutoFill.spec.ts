@@ -1,7 +1,11 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { computed, ref } from 'vue';
-import { useFormAutoFill, type FormAutoFillOptions } from './useFormAutoFill';
+import {
+  useFormAutoFill,
+  type FormAutoFillOptions,
+  type TableModeOptions,
+} from './useFormAutoFill';
 
 function makeDeps(opts: FormAutoFillOptions = {}) {
   const optionsRef = ref<FormAutoFillOptions>(opts);
@@ -240,6 +244,97 @@ describe('useFormAutoFill - confirmFill + undo', () => {
     expect(f.toastVisible.value).toBe(false);
   });
 
+  it.each(['edited', 'readonly', 'disabled', 'outside', 'excluded', 'opt-out', 'retargeted'])(
+    'undo keeps a field that became %s after confirmation',
+    (reason) => {
+      const root = mountForm('<div id="form"><input name="name"><input name="age"></div>');
+      const [name, age] = root.querySelectorAll('input');
+      const { deps, setOptions } = makeDeps({ target: '#form' });
+      const f = useFormAutoFill(deps);
+      f.inspectPasteText('name: Alice\nage: 30');
+      expect(f.confirmFill()).toEqual({ filled: 2, failed: 0 });
+      const changed = vi.fn();
+      name.addEventListener('input', changed);
+      if (reason === 'edited') name.value = 'Corrected';
+      if (reason === 'readonly') name.readOnly = true;
+      if (reason === 'disabled') name.disabled = true;
+      if (reason === 'outside') root.appendChild(name);
+      if (reason === 'excluded') setOptions({ target: '#form', excludeSelectors: ['[name=name]'] });
+      if (reason === 'opt-out') name.setAttribute('data-ai-fill-ignore', '');
+      if (reason === 'retargeted') setOptions({});
+      f.undoLastFill();
+      expect(name.value).toBe(reason === 'edited' ? 'Corrected' : 'Alice');
+      expect(changed).not.toHaveBeenCalled();
+      expect(age.value).toBe(reason === 'retargeted' ? '30' : '');
+      expect(f.lastFillRecords.value).toHaveLength(0);
+    },
+  );
+
+  it('consumes undo before callbacks and retains a new confirmed fill', () => {
+    const root = mountForm('<input name="name"><input name="age">');
+    const [name, age] = root.querySelectorAll('input');
+    const f = useFormAutoFill(makeDeps().deps);
+    f.inspectPasteText('name: Alice\nage: 30');
+    expect(f.confirmFill().filled).toBe(2);
+    const reentry = vi.fn(() => {
+      f.undoLastFill();
+      f.inspectPasteText('name: Bob\nage: 25');
+      f.setAllSelections(true);
+      f.confirmFill();
+    });
+    name.addEventListener('input', reentry, { once: true });
+    f.undoLastFill();
+    expect(reentry).toHaveBeenCalledOnce();
+    expect([name.value, age.value]).toEqual(['Bob', '25']);
+    expect(f.lastFillRecords.value).toHaveLength(2);
+    expect(f.toastVisible.value).toBe(true);
+    f.undoLastFill();
+    expect([name.value, age.value]).toEqual(['', '30']);
+  });
+
+  it('does not undo a second field edited by a synchronous input listener', () => {
+    const root = mountForm('<input name="name"><input name="age">');
+    const [name, age] = root.querySelectorAll('input');
+    const f = useFormAutoFill(makeDeps().deps);
+    f.inspectPasteText('name: Alice\nage: 30');
+    expect(f.confirmFill().filled).toBe(2);
+    name.addEventListener('input', () => {
+      age.value = '31';
+    });
+    f.undoLastFill();
+    expect([name.value, age.value]).toEqual(['', '31']);
+  });
+
+  it('retains the newest undo if an input listener confirms another preview', () => {
+    const root = mountForm('<input name="name"><input name="age">');
+    const [name, age] = root.querySelectorAll('input');
+    const f = useFormAutoFill(makeDeps().deps);
+    f.inspectPasteText('name: Alice\nage: 30');
+    name.addEventListener(
+      'input',
+      () => {
+        f.inspectPasteText('name: Bob\nage: 40');
+        f.setAllSelections(true);
+        f.confirmFill();
+      },
+      { once: true },
+    );
+    f.confirmFill();
+    expect([name.value, age.value]).toEqual(['Bob', '40']);
+    f.undoLastFill();
+    expect([name.value, age.value]).toEqual(['Alice', '']);
+  });
+
+  it('checks target membership again after the first write dispatches events', () => {
+    const root = mountForm('<section id="scope"><input name="name"><input name="age"></section>');
+    const [name, age] = root.querySelectorAll('input');
+    const f = useFormAutoFill(makeDeps({ target: '#scope' }).deps);
+    f.inspectPasteText('name: Alice\nage: 30');
+    name.addEventListener('input', () => root.appendChild(age), { once: true });
+    expect(f.confirmFill()).toEqual({ filled: 1, failed: 1 });
+    expect(age.value).toBe('');
+  });
+
   it('confirmFill is a no-op when no selection', () => {
     mountForm(`<input name="name" />`);
     const { deps } = makeDeps();
@@ -249,6 +344,74 @@ describe('useFormAutoFill - confirmFill + undo', () => {
     const r = f.confirmFill();
     expect(r.filled).toBe(0);
     expect(document.querySelector<HTMLInputElement>('input[name=name]')!.value).toBe('');
+  });
+
+  it('does not overwrite a value edited after preview and allows a fresh confirmation', async () => {
+    const root = mountForm('<input name="name" />');
+    const input = root.querySelector('input')!;
+    const f = useFormAutoFill(makeDeps().deps);
+    await f.triggerFromText('name: Alice');
+    input.value = 'Bob';
+    const write = vi.fn();
+    input.addEventListener('input', write);
+    expect(f.confirmFill()).toEqual({ filled: 0, failed: 1 });
+    expect(input.value).toBe('Bob');
+    expect(write).not.toHaveBeenCalled();
+    await f.triggerFromText('name: Alice');
+    expect(f.selectedIndices.value.size).toBe(0);
+    f.toggleSelection(0);
+    expect(f.confirmFill()).toEqual({ filled: 1, failed: 0 });
+    expect(input.value).toBe('Alice');
+    expect(f.confirmFill()).toEqual({ filled: 0, failed: 0 });
+    f.undoLastFill();
+    expect(input.value).toBe('Bob');
+  });
+
+  it('does not fall back to the whole page when the configured form is missing', async () => {
+    const root = mountForm('<input name="name" />');
+    const f = useFormAutoFill(makeDeps({ target: '#order' }).deps);
+    await f.triggerFromText('name: Alice');
+    expect(f.availableFields.value).toHaveLength(0);
+    f.confirmFill();
+    expect(root.querySelector('input')!.value).toBe('');
+  });
+
+  it('refuses stale confirmation when the target moves out of scope or is locked', () => {
+    const root = mountForm('<form id="order"><input name="name" /><input name="age" /></form>');
+    const f = useFormAutoFill(makeDeps({ target: '#order' }).deps);
+    f.inspectPasteText('name: Alice\nage: 30');
+    const inputs = Array.from(root.querySelectorAll('input'));
+    root.appendChild(inputs[0]!);
+    inputs[1]!.readOnly = true;
+    expect(f.confirmFill()).toEqual({ filled: 0, failed: 2 });
+    expect(inputs.map((i) => i.value)).toEqual(['', '']);
+  });
+
+  it('does not carry a confirmation into another preview opened by an input listener', () => {
+    const root = mountForm('<input name="name" /><input name="age" />');
+    const f = useFormAutoFill(makeDeps().deps);
+    f.inspectPasteText('name: Alice\nage: 30');
+    const inputs = root.querySelectorAll('input');
+    inputs[0]!.addEventListener('input', () => {
+      f.inspectPasteText('name: Bob\nage: 40');
+    });
+    expect(f.confirmFill()).toEqual({ filled: 1, failed: 1 });
+    expect(inputs[1]!.value).toBe('');
+    expect(f.dialogOpen.value).toBe(true);
+    expect(f.matches.value[1]!.pair.value).toBe('40');
+    f.closeDialog();
+  });
+
+  it('respects a host value change during a confirmed batch', () => {
+    const root = mountForm('<input name="name" /><input name="age" />');
+    const f = useFormAutoFill(makeDeps().deps);
+    f.inspectPasteText('name: Alice\nage: 30');
+    const inputs = root.querySelectorAll('input');
+    inputs[0]!.addEventListener('input', () => {
+      inputs[1]!.value = '42';
+    });
+    expect(f.confirmFill()).toEqual({ filled: 1, failed: 1 });
+    expect(inputs[1]!.value).toBe('42');
   });
 
   it('closeDialog clears matches and selection', () => {
@@ -382,6 +545,18 @@ describe('useFormAutoFill - table mode (Phase 2)', () => {
     expect(f.matches.value).toHaveLength(6);
   });
 
+  it('undo skips a recycled row while restoring the other original row', () => {
+    mountTableForm();
+    const f = useFormAutoFill(makeDeps({ tableMode: true }).deps);
+    f.inspectPasteText('姓名\t电话\n张三\t138\n李四\t139');
+    expect(f.confirmFill().filled).toBe(4);
+    const [first, second] = document.querySelectorAll('[data-ai-fillable-row]');
+    first.setAttribute('data-ai-fillable-row', 'other');
+    f.undoLastFill();
+    expect(first.querySelector('input')!.value).toBe('张三');
+    expect(second.querySelector('input')!.value).toBe('');
+  });
+
   it('falls back to pair mode when no row containers present', () => {
     document.body.innerHTML = '';
     const root = document.createElement('div');
@@ -407,7 +582,7 @@ describe('useFormAutoFill - table mode (Phase 2)', () => {
     expect(f.matches.value).toHaveLength(4); // only fits 2 rows × 2 cols
   });
 
-  it('calls onAddRow to grow the form until rows are enough', async () => {
+  it('requires separate approvals for adding empty rows and filling their fields', async () => {
     document.body.innerHTML = '';
     const root = document.createElement('div');
     root.innerHTML = `
@@ -425,13 +600,149 @@ describe('useFormAutoFill - table mode (Phase 2)', () => {
       r.innerHTML = `<input name="name" /><input name="phone" />`;
       root.appendChild(r);
     };
-    const { deps } = makeDeps({ tableMode: { onAddRow } });
+    const onRowsMissing = vi.fn<NonNullable<TableModeOptions['onRowsMissing']>>();
+    const { deps } = makeDeps({ tableMode: { onAddRow, onRowsMissing } });
     const f = useFormAutoFill(deps);
     await f.triggerFromText('姓名\t电话\n张三\t1\n李四\t2\n王五\t3');
+    expect(f.dialogOpen.value).toBe(true);
+    expect(f.tableInfo.value?.truncatedRows).toBe(2);
+    expect(addCount).toBe(0);
+    f.toggleSelection(1);
+    const request = onRowsMissing.mock.calls[0]![0];
+    expect(request.count).toBe(2);
+    await Promise.all([request.confirm(), request.confirm()]);
     expect(addCount).toBe(2);
     expect(f.tableInfo.value?.formRowCount).toBe(3);
     expect(f.tableInfo.value?.truncatedRows).toBe(0);
     expect(f.matches.value).toHaveLength(6); // 3 rows × 2 cols
+    expect(f.selectedIndices.value.has(1)).toBe(false);
+    expect(Array.from(root.querySelectorAll('input')).every((el) => !el.value)).toBe(true);
+    expect(f.confirmFill()).toEqual({ filled: 5, failed: 0 });
+    expect(Array.from(root.querySelectorAll('input'), (el) => el.value)).toEqual([
+      '张三',
+      '',
+      '李四',
+      '2',
+      '王五',
+      '3',
+    ]);
+  });
+
+  it('never adds rows just from a paste, a rejection, or confirming existing fields', async () => {
+    mountTableForm();
+    const onAddRow = vi.fn();
+    const f = useFormAutoFill(makeDeps({ tableMode: { onAddRow } }).deps);
+    const data = '姓名\t电话\n张三\t1\n李四\t2\n王五\t3';
+    f.inspectPasteText(data);
+    f.closeDialog();
+    await f.triggerFromText(data);
+    expect(f.confirmFill()).toEqual({ filled: 4, failed: 0 });
+    expect(onAddRow).not.toHaveBeenCalled();
+  });
+
+  it('supports an empty table and invalidates an old add-row action on close or replacement', async () => {
+    const root = mountForm('<div id="rows"></div>');
+    const onAddRow = vi.fn(() => {
+      root
+        .querySelector('#rows')!
+        .insertAdjacentHTML(
+          'beforeend',
+          '<div data-ai-fillable-row><input name="name"><input name="phone"></div>',
+        );
+    });
+    const onRowsMissing = vi.fn<NonNullable<TableModeOptions['onRowsMissing']>>();
+    const f = useFormAutoFill(
+      makeDeps({ target: '#rows', tableMode: { onAddRow, onRowsMissing } }).deps,
+    );
+    const data = '姓名\t电话\n张三\t1\n李四\t2';
+    await f.triggerFromText(data);
+    const first = onRowsMissing.mock.calls[0]![0];
+    expect(first.count).toBe(2);
+    f.closeDialog();
+    await f.triggerFromText(data);
+    const second = onRowsMissing.mock.calls[1]![0];
+    await f.triggerFromText(data);
+    expect(first.signal.aborted).toBe(true);
+    expect(second.signal.aborted).toBe(true);
+    await first.confirm();
+    await second.confirm();
+    expect(onAddRow).not.toHaveBeenCalled();
+    await onRowsMissing.mock.calls[2]![0].confirm();
+    expect(onAddRow).toHaveBeenCalledTimes(2);
+    expect(f.tableInfo.value?.truncatedRows).toBe(0);
+    expect(f.matches.value).toHaveLength(4);
+    f.closeDialog();
+    expect(Array.from(root.querySelectorAll('input')).every((el) => !el.value)).toBe(true);
+  });
+
+  it('stops an authorized batch on cancellation, without retrying or reopening its preview', async () => {
+    mountTableForm();
+    let release!: () => void;
+    const onAddRow = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          release = resolve;
+        }),
+    );
+    const onRowsMissing = vi.fn<NonNullable<TableModeOptions['onRowsMissing']>>();
+    const f = useFormAutoFill(makeDeps({ tableMode: { onAddRow, onRowsMissing } }).deps);
+    f.inspectPasteText('姓名\t电话\n张三\t1\n李四\t2\n王五\t3\n赵六\t4');
+    await Promise.resolve();
+    const request = onRowsMissing.mock.calls[0]![0];
+    const pending = request.confirm();
+    expect(f.confirmFill()).toEqual({ filled: 0, failed: 0 });
+    f.closeDialog();
+    expect(request.signal.aborted).toBe(true);
+    release();
+    await pending;
+    await request.confirm();
+    expect(onAddRow).toHaveBeenCalledOnce();
+    expect(f.dialogOpen.value).toBe(false);
+  });
+
+  it('cannot write from a synchronous abort listener when a preview is rejected', async () => {
+    mountTableForm();
+    const onAddRow = vi.fn();
+    const onRowsMissing = vi.fn<NonNullable<TableModeOptions['onRowsMissing']>>();
+    const f = useFormAutoFill(makeDeps({ tableMode: { onAddRow, onRowsMissing } }).deps);
+    await f.triggerFromText('姓名\t电话\n张三\t1\n李四\t2\n王五\t3');
+    const request = onRowsMissing.mock.calls[0]![0];
+    request.signal.addEventListener('abort', () => f.confirmFill());
+    f.closeDialog();
+    expect(Array.from(document.querySelectorAll('input')).every((el) => !el.value)).toBe(true);
+    expect(onAddRow).not.toHaveBeenCalled();
+  });
+
+  it('invalidates a stale row request when the target form changes', async () => {
+    const root = mountForm('<div id="rows"></div>');
+    const onAddRow = vi.fn();
+    const onRowsMissing = vi.fn<NonNullable<TableModeOptions['onRowsMissing']>>();
+    const f = useFormAutoFill(
+      makeDeps({ target: '#rows', tableMode: { onAddRow, onRowsMissing } }).deps,
+    );
+    await f.triggerFromText('姓名\t电话\n张三\t1\n李四\t2');
+    const request = onRowsMissing.mock.calls[0]![0];
+    const initial = root.querySelector('#rows')!;
+    initial.remove();
+    await request.confirm();
+    root.appendChild(initial);
+    await request.confirm();
+    expect(onAddRow).not.toHaveBeenCalled();
+    expect(request.signal.aborted).toBe(true);
+  });
+
+  it('does not repeat a failed or ineffective row insertion', async () => {
+    mountTableForm();
+    const onAddRow = vi.fn();
+    const onRowsMissing = vi.fn<NonNullable<TableModeOptions['onRowsMissing']>>();
+    const f = useFormAutoFill(makeDeps({ tableMode: { onAddRow, onRowsMissing } }).deps);
+    await f.triggerFromText('姓名\t电话\n张三\t1\n李四\t2\n王五\t3\n赵六\t4');
+    const request = onRowsMissing.mock.calls[0]![0];
+    await request.confirm();
+    await request.confirm();
+    expect(onAddRow).toHaveBeenCalledOnce();
+    expect(f.tableInfo.value?.truncatedRows).toBe(2);
+    expect(onRowsMissing).toHaveBeenCalledOnce();
   });
 
   it('fills all rows correctly when user confirms', () => {
@@ -445,6 +756,90 @@ describe('useFormAutoFill - table mode (Phase 2)', () => {
     );
     const values = inputs.map((i) => i.value);
     expect(values).toEqual(['张三', '138', 'a@x.com', '李四', '139', 'b@x.com']);
+  });
+
+  it('writes a manual correction only to its own row after confirmation', () => {
+    mountTableForm();
+    const f = useFormAutoFill(makeDeps({ tableMode: true }).deps);
+    f.inspectPasteText('姓名\t其他\n张三\ta@example.test\n李四\tb@example.test');
+    const emails = Array.from(document.querySelectorAll<HTMLInputElement>('[name=email]'));
+    const second = f.availableFields.value.find((field) => field.el === emails[1])!;
+    f.overrideMatch(3, second.id);
+    f.setAllSelections(false);
+    f.toggleSelection(3);
+    expect(emails.map((el) => el.value)).toEqual(['', '']);
+    expect(f.confirmFill()).toEqual({ filled: 1, failed: 0 });
+    expect(emails.map((el) => el.value)).toEqual(['', 'b@example.test']);
+    f.undoLastFill();
+    expect(emails.map((el) => el.value)).toEqual(['', '']);
+  });
+
+  it('rejects fields moved between existing table rows after preview', () => {
+    mountTableForm();
+    const f = useFormAutoFill(makeDeps({ tableMode: true }).deps);
+    f.inspectPasteText('姓名\t电话\n张三\t138\n李四\t139');
+    const rows = document.querySelectorAll('[data-ai-fillable-row]');
+    const phones = document.querySelectorAll<HTMLInputElement>('[name=phone]');
+    rows[1]!.appendChild(phones[0]!);
+    rows[0]!.appendChild(phones[1]!);
+    expect(f.confirmFill()).toEqual({ filled: 2, failed: 2 });
+    expect(Array.from(phones, (el) => el.value)).toEqual(['', '']);
+  });
+
+  it.each(['confirm', 'undo'])('stops writing a row recycled during %s', (stage) => {
+    mountTableForm();
+    const f = useFormAutoFill(makeDeps({ tableMode: true }).deps);
+    f.inspectPasteText('姓名\t电话\n张三\t138\n李四\t139');
+    const [first, second] = document.querySelectorAll('[data-ai-fillable-row]');
+    if (stage === 'undo') expect(f.confirmFill().filled).toBe(4);
+    const previous = Array.from(second.querySelectorAll('input'), (el) => el.value);
+    first.querySelector('input')!.addEventListener(
+      'input',
+      () => {
+        second.setAttribute('data-ai-fillable-row', 'replacement');
+      },
+      { once: true },
+    );
+    if (stage === 'confirm') expect(f.confirmFill()).toEqual({ filled: 2, failed: 2 });
+    else f.undoLastFill();
+    expect(Array.from(second.querySelectorAll('input'), (el) => el.value)).toEqual(previous);
+  });
+
+  it('rejects a recycled row when refreshing a preview after adding a row', async () => {
+    mountTableForm();
+    const first = document.querySelector('[data-ai-fillable-row]')!;
+    const onRowsMissing = vi.fn<NonNullable<TableModeOptions['onRowsMissing']>>();
+    const onAddRow = vi.fn(() => {
+      first.setAttribute('data-ai-fillable-row', 'replacement');
+      const next = first.cloneNode(true) as HTMLElement;
+      next.setAttribute('data-ai-fillable-row', 'r2');
+      first.parentElement!.appendChild(next);
+    });
+    const f = useFormAutoFill(makeDeps({ tableMode: { onAddRow, onRowsMissing } }).deps);
+    await f.triggerFromText('姓名\t电话\n张三\t138\n李四\t139\n王五\t140');
+    await onRowsMissing.mock.calls[0]![0].confirm();
+    f.confirmFill();
+    expect(first.querySelector('input')!.value).toBe('');
+  });
+
+  it('rejects cross-row manual and AI mappings and discards canceled previews', async () => {
+    mountTableForm();
+    const requestLlm = vi.fn(async () => JSON.stringify([{ index: 3, fieldId: wrongRow }]));
+    const f = useFormAutoFill({
+      ...makeDeps({ tableMode: true, allowLlmFallback: true }).deps,
+      requestLlm,
+    });
+    f.inspectPasteText('姓名\t其他\n张三\ta@example.test\n李四\tb@example.test');
+    const wrongRow = f.availableFields.value[2]!.id;
+    f.overrideMatch(3, wrongRow);
+    expect(f.matches.value[3]!.field).toBeNull();
+    await f.matchWithLlm();
+    expect(requestLlm).toHaveBeenCalledOnce();
+    expect(f.llmError.value).toContain('跨行');
+    expect(f.matches.value[3]!.field).toBeNull();
+    f.closeDialog();
+    expect(f.confirmFill()).toEqual({ filled: 0, failed: 0 });
+    expect(Array.from(document.querySelectorAll('input')).every((el) => !el.value)).toBe(true);
   });
 
   it('tableMode disabled by default — TSV paste goes to pair mode', () => {

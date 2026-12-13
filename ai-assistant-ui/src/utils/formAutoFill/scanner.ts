@@ -138,7 +138,25 @@ export function scanFormFields(opts: ScanFormFieldsOptions = {}): FormField[] {
     if (field) fields.push(field);
   }
 
+  ensureUniqueIds(fields);
   return fields;
+}
+
+// 多行表单会重复生成相同的自动 ID，也可能复用宿主 ID。仅修正冲突的候选键，
+// 保持其余 ID 不变，且不向 DOM 写入任何标识。
+function ensureUniqueIds(fields: FormField[]): void {
+  const reserved = new Set(fields.map((field) => field.id));
+  if (reserved.size === fields.length) return;
+  const used = new Set<string>();
+  let next = 0;
+  for (const field of fields) {
+    if (used.has(field.id)) {
+      do {
+        field.id = '__ai_fill_duplicate_' + next++;
+      } while (reserved.has(field.id));
+    }
+    used.add(field.id);
+  }
 }
 
 /**
@@ -190,6 +208,7 @@ export function scanFormRows(opts: ScanFormRowsOptions = {}): FormRow[] {
     const rowId = container.getAttribute('data-ai-fillable-row') || `__row_${autoIdx++}`;
     out.push({ el: container, rowId, fields });
   }
+  ensureUniqueIds(out.flatMap((row) => row.fields));
   return out;
 }
 
@@ -222,7 +241,7 @@ function shouldSkip(
     const t = (el.type || 'text').toLowerCase();
     if (EXCLUDED_INPUT_TYPES.has(t)) return true;
   }
-  if ((el as HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement).disabled) return true;
+  if (el.matches(':disabled')) return true; // 包含父级 fieldset 禁用
   // 只有 input/textarea 有 readOnly；select 不会进这条
   if (
     (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) &&
@@ -284,20 +303,12 @@ function buildRadioCheckboxGroup(
     label: bestVisibleLabelForRadio(e) || e.value || '',
   }));
 
-  const currentValue =
-    type === 'radio'
-      ? (els.find((e) => e.checked)?.value ?? '')
-      : els
-          .filter((e) => e.checked)
-          .map((e) => e.value || 'on')
-          .join(',');
-
   return {
     el: first,
     els,
     type,
     labels: Array.from(labels),
-    currentValue,
+    currentValue: readGroupValue(els, type),
     options,
     id: `${type}::${groupName || '__anon'}::${idCounter}`,
     visible: els.some((e) => isElementVisible(e)),
@@ -459,6 +470,25 @@ function bestVisibleLabelForRadio(el: HTMLInputElement): string {
   const sib = el.nextElementSibling as HTMLElement | null;
   if (sib) return textContentTrim(sib);
   return el.value || '';
+}
+
+function readGroupValue(els: HTMLInputElement[], type: 'radio' | 'checkbox'): string {
+  return type === 'radio'
+    ? (els.find((e) => e.checked)?.value ?? '')
+    : els
+        .filter((e) => e.checked)
+        .map((e) => e.value || 'on')
+        .join(',');
+}
+
+// 已确认批次中的早期 input/change 也可能同步更新后续控件。
+export function canStillFill(field: FormField): boolean {
+  if (field.els.some((el) => !el.isConnected || el.matches(':disabled, [readonly]'))) return false;
+  const value =
+    field.type === 'radio' || field.type === 'checkbox'
+      ? readGroupValue(field.els as HTMLInputElement[], field.type)
+      : readValue(field.el);
+  return value === field.currentValue;
 }
 
 function readValue(el: HTMLElement): string {

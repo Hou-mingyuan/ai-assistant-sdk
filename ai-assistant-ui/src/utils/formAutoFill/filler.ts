@@ -17,7 +17,7 @@
  * 所有 fill 都先快照 oldValue，方便整批 undo。
  */
 
-import type { FormField, FormFieldOption } from './scanner';
+import { canStillFill, type FormField, type FormFieldOption } from './scanner';
 
 /**
  * 内置 option alias 字典：把常见中文 → 拼音 / 英文 / 缩写双向打通，让
@@ -140,6 +140,70 @@ function getNativeSetter(ctorName: string): ((this: HTMLElement, v: string) => v
   return (desc?.set as ((this: HTMLElement, v: string) => void) | undefined) ?? null;
 }
 
+// Capture the path to each member once. A wrapper can migrate between rows without
+// changing the input's direct parent. No full-table scan is needed before a click.
+export function captureFieldTarget(field: FormField, allowed = () => true): () => boolean {
+  const primary = field.el;
+  const members = [...field.els];
+  const bindings = members.map((el, index) => {
+    const input = el as HTMLInputElement;
+    const { parentElement, name, id, type, form } = input;
+    const row = el.closest('[data-ai-fillable-row]');
+    const key = row?.getAttribute('data-ai-fillable-row');
+    const scope = el.closest('[data-ai-fillable]');
+    const value = type === 'radio' || type === 'checkbox' ? input.value : undefined;
+    return () =>
+      field.els[index] === el &&
+      el.isConnected &&
+      el.parentElement === parentElement &&
+      input.form === form &&
+      input.name === name &&
+      input.id === id &&
+      input.type === type &&
+      (value === undefined || input.value === value) &&
+      !el.matches(':disabled, [readonly], [data-ai-fill-ignore]') &&
+      el.closest('[data-ai-fillable-row]') === row &&
+      row?.getAttribute('data-ai-fillable-row') === key &&
+      el.closest('[data-ai-fillable]') === scope;
+  });
+  return () =>
+    field.el === primary &&
+    field.els.length === members.length &&
+    allowed() &&
+    bindings.every((matches) => matches()) &&
+    radioGroupIsScoped(field);
+}
+
+// Setting a radio clears every same-name option under the same form owner, even
+// when another option belongs to an excluded row. Refuse that implicit write.
+function radioGroupIsScoped(field: FormField): boolean {
+  if (field.type !== 'radio') return true;
+  const input = field.el as HTMLInputElement;
+  if (!input.name) return true;
+  for (const el of input.ownerDocument.getElementsByName(input.name)) {
+    if (
+      el instanceof HTMLInputElement &&
+      el.type === 'radio' &&
+      el.form === input.form &&
+      !field.els.includes(el)
+    )
+      return false;
+  }
+  return true;
+}
+
+// DOM values can repeat (A, B, A). Only a record from the latest write may undo it.
+const latest = new WeakMap<HTMLElement, symbol>();
+const owner = Symbol('fill owner');
+function beginWrite(field: FormField, target: () => boolean) {
+  const token = Symbol();
+  const members = [...field.els];
+  for (const el of members) latest.set(el, token);
+  const current = () => members.every((el) => latest.get(el) === token) && target();
+  return Object.freeze({ current, target });
+}
+type OwnedRecord = FillRecord & { [owner]?: ReturnType<typeof beginWrite> };
+
 /**
  * 真正写一个字段。返回的 FillRecord 既是 undo 记录，也是 UI 反馈来源。
  *
@@ -151,11 +215,36 @@ function getNativeSetter(ctorName: string): ((this: HTMLElement, v: string) => v
  *   - checkbox：value 用 `,` `;` 分割成多值；命中则勾上，其余取消
  */
 export function fillField(field: FormField, newValue: string, opts: FillOptions = {}): FillRecord {
+  return fillGuardedField(field, newValue, opts, captureFieldTarget(field));
+}
+
+export function fillGuardedField(
+  field: FormField,
+  newValue: string,
+  opts: FillOptions,
+  target: () => boolean,
+): FillRecord {
   const oldValue = field.currentValue;
-  if (field.type === 'select') return fillSelect(field, newValue, oldValue, opts);
-  if (field.type === 'radio') return fillRadio(field, newValue, oldValue, opts);
-  if (field.type === 'checkbox') return fillCheckbox(field, newValue, oldValue, opts);
-  return fillTextLike(field, newValue, oldValue);
+  if (!target()) return { field, newValue, oldValue, success: false };
+  const previous = field.els.map((el) => latest.get(el));
+  const write = beginWrite(field, target);
+  let record: FillRecord;
+  if (field.type === 'select') record = fillSelect(field, newValue, oldValue, opts);
+  else if (field.type === 'radio')
+    record = fillRadio(field, newValue, oldValue, opts, write.current);
+  else if (field.type === 'checkbox')
+    record = fillCheckbox(field, newValue, oldValue, opts, write.current);
+  else record = fillTextLike(field, newValue, oldValue);
+  if (!record.success && write.current()) {
+    // A rejected option never wrote anything and must not consume an earlier undo.
+    field.els.forEach((el, i) => {
+      const prior = previous[i];
+      if (prior) latest.set(el, prior);
+      else latest.delete(el);
+    });
+  }
+  Object.defineProperty(record, owner, { value: write });
+  return record;
 }
 
 function fillTextLike(field: FormField, newValue: string, oldValue: string): FillRecord {
@@ -166,9 +255,9 @@ function fillTextLike(field: FormField, newValue: string, oldValue: string): Fil
   try {
     if (setter) setter.call(el, coerced);
     else el.value = coerced;
+    field.currentValue = coerced;
     dispatch(el, 'input');
     dispatch(el, 'change');
-    field.currentValue = coerced;
     return { field, oldValue, newValue: coerced, success: true };
   } catch {
     return { field, oldValue, newValue: coerced, success: false };
@@ -189,9 +278,9 @@ function fillSelect(
   try {
     if (nativeSelectValueSetter) nativeSelectValueSetter.call(el, target.value);
     else el.value = target.value;
+    field.currentValue = target.value;
     dispatch(el, 'input');
     dispatch(el, 'change');
-    field.currentValue = target.value;
     return { field, oldValue, newValue: target.value, success: true, matchedOption: target };
   } catch {
     return { field, oldValue, newValue, success: false };
@@ -203,18 +292,20 @@ function fillRadio(
   newValue: string,
   oldValue: string,
   opts: FillOptions,
+  current: () => boolean,
 ): FillRecord {
   const target = matchOption(field.options, newValue, opts.optionAliases);
   if (!target) return { field, oldValue, newValue, success: false };
   let success = false;
   for (const node of field.els) {
+    if (!current()) break;
     const input = node as HTMLInputElement;
     const shouldCheck = input.value === target.value;
     if (input.checked !== shouldCheck) {
       input.checked = shouldCheck;
       dispatch(input, 'input');
       dispatch(input, 'change');
-      if (shouldCheck) {
+      if (shouldCheck && current()) {
         try {
           input.click?.();
         } catch {
@@ -224,7 +315,7 @@ function fillRadio(
     }
     if (shouldCheck) success = true;
   }
-  if (success) field.currentValue = target.value;
+  if (success && current()) field.currentValue = target.value;
   return { field, oldValue, newValue: target.value, success, matchedOption: target };
 }
 
@@ -233,6 +324,7 @@ function fillCheckbox(
   newValue: string,
   oldValue: string,
   opts: FillOptions,
+  current: () => boolean,
 ): FillRecord {
   const tokens = newValue
     .split(/[,;，；|]/)
@@ -260,26 +352,53 @@ function fillCheckbox(
     const shouldCheck = targets.has(input.value || (input.checked ? 'on' : 'off'));
     if (input.checked !== shouldCheck) toToggle.push(input);
   }
-  scheduleCheckboxClicks(toToggle);
-  const joined = Array.from(targets).join(',');
+  // 与扫描器保持相同的 DOM 顺序，粘贴顺序不同也能识别尚未更改的选项。
+  const joined = field.options
+    .filter((o) => targets.has(o.value))
+    .map((o) => o.value)
+    .join(',');
   field.currentValue = joined;
+  scheduleCheckboxClicks(field, toToggle, joined, current);
   return { field, oldValue, newValue: joined, success: true };
 }
 
-function scheduleCheckboxClicks(inputs: HTMLInputElement[]): void {
+// 同一组可能在最后一次 click 的微任务之前就被撤销或重新填入。
+const pendingCheckboxes = new WeakMap<HTMLElement, { value: string; unchanged: () => boolean }>();
+
+function scheduleCheckboxClicks(
+  field: FormField,
+  inputs: HTMLInputElement[],
+  value: string,
+  current: () => boolean,
+): void {
+  const key = field.el;
+  pendingCheckboxes.delete(key);
   if (inputs.length === 0) return;
+  const members = field.els as HTMLInputElement[];
+  const state = new Map(members.map((el) => [el, el.checked]));
+  const pending = {
+    value,
+    unchanged: () => current() && members.every((el) => el.checked === state.get(el)),
+  };
+  pendingCheckboxes.set(key, pending);
   let i = 0;
   const tick = () => {
-    if (i >= inputs.length) return;
+    if (pendingCheckboxes.get(key) !== pending) return;
     const input = inputs[i++]!;
+    if (!pending.unchanged()) {
+      pendingCheckboxes.delete(key);
+      return;
+    }
+    const desired = !input.checked;
+    state.set(input, desired);
     try {
       input.click();
     } catch {
-      const desired = !input.checked;
       input.checked = desired;
       dispatch(input, 'input');
       dispatch(input, 'change');
     }
+    if (pendingCheckboxes.get(key) !== pending) return;
     if (i < inputs.length) {
       // queueMicrotask is enough for Vue's reactive system to flush between
       // clicks (in tests we used to verify with setTimeout(0); microtask works
@@ -287,7 +406,7 @@ function scheduleCheckboxClicks(inputs: HTMLInputElement[]): void {
       // environments without queueMicrotask.
       if (typeof queueMicrotask === 'function') queueMicrotask(tick);
       else Promise.resolve().then(tick);
-    }
+    } else pendingCheckboxes.delete(key);
   };
   tick();
 }
@@ -482,14 +601,23 @@ function dispatch(el: HTMLElement, type: string): void {
 }
 
 /**
- * 批量撤销：按 records 顺序写回 oldValue。
+ * 批量撤销：只还原仍可写且仍与本次填入值相同的字段。后续填入可能复用 field。
  * 注意 `field.currentValue` 也会同步还原，方便重新 fill。
  */
 export function undoFills(records: FillRecord[]): void {
   for (const r of records) {
     if (!r.success) continue;
+    const write = (r as OwnedRecord)[owner];
+    if (!write?.current()) continue;
+    const pending = pendingCheckboxes.get(r.field.el);
+    if (pending) {
+      if (pending.value !== r.newValue) continue;
+      pendingCheckboxes.delete(r.field.el);
+      if (!pending.unchanged()) continue;
+    } else if (!canStillFill({ ...r.field, currentValue: r.newValue })) continue;
+    const undo = beginWrite(r.field, write.target);
     if (r.field.type === 'radio' || r.field.type === 'checkbox') {
-      restoreRadioCheckbox(r);
+      restoreRadioCheckbox(r, undo.current);
       continue;
     }
     const el = r.field.el as HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
@@ -502,25 +630,25 @@ export function undoFills(records: FillRecord[]): void {
     try {
       if (setter) setter.call(el, r.oldValue);
       else (el as HTMLInputElement).value = r.oldValue;
+      r.field.currentValue = r.oldValue;
       dispatch(el, 'input');
       dispatch(el, 'change');
-      r.field.currentValue = r.oldValue;
     } catch {
       // best-effort; if restoration fails we still keep the dialog open for retry
     }
   }
 }
 
-function restoreRadioCheckbox(r: FillRecord): void {
-  if (r.field.type === 'checkbox') {
-    restoreCheckbox(r);
-  } else {
-    restoreRadio(r);
-  }
+function restoreRadioCheckbox(r: FillRecord, current: () => boolean): void {
   r.field.currentValue = r.oldValue;
+  if (r.field.type === 'checkbox') {
+    restoreCheckbox(r, current);
+  } else {
+    restoreRadio(r, current);
+  }
 }
 
-function restoreCheckbox(r: FillRecord): void {
+function restoreCheckbox(r: FillRecord, current: () => boolean): void {
   const desired = new Set(
     r.oldValue
       .split(/[,;，；|]/)
@@ -533,10 +661,10 @@ function restoreCheckbox(r: FillRecord): void {
     const shouldCheck = desired.has(input.value || 'on');
     if (input.checked !== shouldCheck) toToggle.push(input);
   }
-  scheduleCheckboxClicks(toToggle);
+  scheduleCheckboxClicks(r.field, toToggle, r.oldValue, current);
 }
 
-function restoreRadio(r: FillRecord): void {
+function restoreRadio(r: FillRecord, current: () => boolean): void {
   // 单选组的撤销：因为浏览器无法在 click() 上把 radio 切回「未选」（radio
   // 不可 toggle off），且直接 set .checked=false 后再 dispatch change，Vue 的
   // vModelRadio 会把 modelValue 重新 set 回元素自己的 value。我们在两种
@@ -561,6 +689,7 @@ function restoreRadio(r: FillRecord): void {
     }
   }
   for (const node of r.field.els) {
+    if (!current()) return;
     const input = node as HTMLInputElement;
     if (input.checked) {
       input.checked = false;

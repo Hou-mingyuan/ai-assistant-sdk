@@ -262,6 +262,60 @@ console.log(reply.result)
 
 本次修复适用于当前源码构建的包。已发布的同版本号包可能缺少 OpenAPI 声明或 `/wc` 类型导出，分别触发 `TS2307` 或 `TS7016`。遇到这两种错误时，请核对宿主实际安装的包，保留严格类型检查。Web Component 入口会注册自定义元素，在服务端渲染项目中请只在浏览器端导入。
 
+### 表格先补行，再确认填值
+
+粘贴表格会先打开预览。行数不足时，用户可以只填已有行，也可以先同意补空行，核对更新后的预览再确认填值。手动纠正映射只影响对应行。确认和撤销时，助手会跳过已移出表单、变成只读或被用户改过的字段。
+
+**升级已有表单**　只配置 `onAddRow` 时，粘贴不再触发补行。需要补行的项目还要接入 `onRowsMissing`，在用户同意后调用该次请求的 `confirm()`。每次 `onAddRow` 只追加一行，并等待页面渲染完成。
+
+下面的 Vue 3 示例沿用已有宿主应用。在 `app.mount(...)` 之前调用一次 `installAssistant(app)`，用它替换前面的插件注册。
+
+```ts
+import { nextTick, ref, type App } from 'vue'
+import AiAssistant, { type AiAssistantOptions } from '@ai-assistant/vue/core'
+import '@ai-assistant/vue/dist/style.css'
+
+let nextId = 1
+export const rows = ref([{ id: nextId, name: '', city: '' }])
+
+export function installAssistant(app: App) {
+  const options: AiAssistantOptions = {
+    baseUrl: '/ai-assistant',
+    autoMountToBody: true,
+    formAutoFill: {
+      target: '#customer-form',
+      tableMode: {
+        async onRowsMissing({ count, signal, confirm }) {
+          if (!signal.aborted && window.confirm(`需要新增 ${count} 个空行，继续吗？`)) {
+            await confirm()
+          }
+        },
+        async onAddRow() {
+          rows.value.push({ id: ++nextId, name: '', city: '' })
+          await nextTick()
+        },
+      },
+    },
+  }
+  app.use(AiAssistant, options)
+}
+```
+
+在页面组件中导入同一个 `rows`，为每条记录保留唯一、稳定的行标识。
+
+```vue
+<form id="customer-form">
+  <div v-for="row in rows" :key="row.id" :data-ai-fillable-row="row.id">
+    <input v-model="row.name" name="name" aria-label="姓名" />
+    <input v-model="row.city" name="city" aria-label="城市" />
+  </div>
+</form>
+```
+
+取消或更换预览会使旧的补行请求失效，后续调用停止。已添加的空行和已开始的宿主异步操作需由宿主自行撤回。不同业务记录不要复用同一行标识。同一表单内的单选框按 `name` 互斥，跨行时请按行设置不同的组名，否则助手会拒绝写入该组。
+
+本地使用合成表单验证。三个表单测试文件中的 120 项用例，在修改前有 45 项失败，修改后全部通过。该分支的 641 项 UI 测试全部通过。宿主自定义组件、异步保存和真实业务数据仍需在接入项目中单独验证。
+
 ## 稳定能力
 
 - 同步聊天、翻译、摘要与 SSE 流式响应。

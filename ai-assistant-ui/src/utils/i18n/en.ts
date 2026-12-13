@@ -377,7 +377,7 @@ export const en: I18nMessages = {
   formFillPasteBannerDismiss: 'Dismiss',
   formFillTableSummary: 'Table mode · {dataRows} × {cols} → {formRows} form row(s)',
   formFillTableTruncated:
-    '{n} pasted row(s) skipped — form has no slot (configure onAddRow to grow)',
+    'The form needs {n} more row(s). Review the preview again after adding them.',
   skillStripLabel: 'Quick skills',
   markdownBold: 'Bold (Ctrl+B)',
   markdownItalic: 'Italic (Ctrl+I)',

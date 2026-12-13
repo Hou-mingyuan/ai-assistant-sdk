@@ -265,6 +265,18 @@ describe('scanFormRows', () => {
     expect(rows[0]!.rowId).not.toBe(rows[1]!.rowId);
   });
 
+  it('gives repeated fields distinct stable IDs without changing host DOM IDs', () => {
+    const row =
+      '<div data-ai-fillable-row="item"><input name="name" /><input id="city" name="city" />' +
+      '<input type="checkbox" name="enabled" /></div>';
+    document.body.innerHTML = row + row;
+    const ids = () => scanFormRows().flatMap((r) => r.fields.map((f) => f.id));
+    const first = ids();
+    expect(new Set(first).size).toBe(6);
+    expect(ids()).toEqual(first);
+    expect(document.querySelectorAll('#city')).toHaveLength(2);
+  });
+
   it('returns empty array when no row containers found', () => {
     const host = document.createElement('div');
     host.innerHTML = `<input name="standalone" />`;
