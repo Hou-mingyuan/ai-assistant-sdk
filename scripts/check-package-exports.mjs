@@ -37,6 +37,9 @@ function checkPackagePath(label, relativePath) {
 checkPackagePath('main', packageJson.main);
 checkPackagePath('module', packageJson.module);
 checkPackagePath('types', packageJson.types);
+// vue-tsc references the OpenAPI input from utils/api.d.ts but does not emit .d.ts inputs.
+const apiDeclaration = 'types/api-generated.d.ts';
+checkPackagePath('API declaration', `dist/${apiDeclaration}`);
 
 for (const [exportName, exportValue] of Object.entries(packageJson.exports ?? {})) {
   for (const target of collectExportTargets(exportValue)) {
@@ -48,6 +51,12 @@ if (missing.length > 0) {
   console.error('Package export check failed. Missing files:');
   for (const item of missing) console.error(`  - ${item}`);
   console.error('\nRun `npm run build` in ai-assistant-ui before publishing.');
+  process.exit(1);
+}
+
+const expectedApi = fs.readFileSync(path.join(packageDir, 'src', apiDeclaration));
+if (!expectedApi.equals(fs.readFileSync(path.join(packageDir, 'dist', apiDeclaration)))) {
+  console.error('Package API declaration is stale. Run npm run build:types in ai-assistant-ui.');
   process.exit(1);
 }
 

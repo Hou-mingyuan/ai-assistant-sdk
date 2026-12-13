@@ -36,6 +36,7 @@
       "require": "./dist/plugin.umd.cjs"
     },
     "./wc": {
+      "types": "./dist/web-component.d.ts",
       "import": "./dist/ai-assistant-wc.mjs",
       "require": "./dist/ai-assistant-wc.umd.cjs"
     },
@@ -53,7 +54,7 @@
     "build:lib": "vite build",
     "build:publish": "npm run build:lib && cross-env BUILD_TARGET=wc PRESERVE_DIST=true vite build && npm run build:types && npm run check:exports",
     "build:wc": "cross-env BUILD_TARGET=wc vite build",
-    "build:types": "vue-tsc --declaration --emitDeclarationOnly --outDir dist",
+    "build:types": "vue-tsc --declaration --emitDeclarationOnly --outDir dist && node -e \"require('node:fs').copyFileSync('src/types/api-generated.d.ts', 'dist/types/api-generated.d.ts')\"",
     "check:exports": "node ../scripts/check-package-exports.mjs",
     "smoke:package": "node ../scripts/smoke-package-install.mjs",
     "preview": "vite preview",
