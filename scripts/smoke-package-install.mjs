@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Build the UI package tarball, install it into a temporary consumer project,
- * and verify every public export resolves from that consumer context.
+ * and check runtime resolution and strict TypeScript from that consumer.
  */
 import fs from "node:fs";
 import os from "node:os";
@@ -46,11 +46,32 @@ export function buildConsumerProbe(packageName) {
     ].join("\n");
 }
 
+export function buildTypeProbe(packageName) {
+    return `
+/// <reference types="vite/client" />
+import { postChat, type ChatPayload } from '${packageName}';
+import { streamChat, type ChatResult } from '${packageName}/core';
+import { parseFormData } from '${packageName}/form-fill';
+import { aiAssistantPlugin } from '${packageName}/plugin';
+import { registerAiAssistant } from '${packageName}/wc';
+import '${packageName}/dist/style.css';
+
+const chat: ChatPayload = { text: '你好', action: 'chat' };
+const reply: Promise<ChatResult> = postChat('/ai-assistant', chat);
+streamChat('/ai-assistant', chat);
+parseFormData('地区：上海');
+aiAssistantPlugin({ baseUrl: '/ai-assistant' });
+registerAiAssistant();
+// @ts-expect-error Generated API types must not silently degrade to any.
+const invalid: ChatPayload = { text: 42 };
+`;
+}
+
 function run(command, args, cwd) {
     const result = spawnSync(command, args, {
         cwd,
         stdio: "inherit",
-        shell: process.platform === "win32",
+        shell: process.platform === "win32" && command === "npm",
     });
     if (result.error) {
         throw result.error;
@@ -62,8 +83,12 @@ function run(command, args, cwd) {
     }
 }
 
-function npmCommand() {
-    return "npm";
+function npm(args, cwd) {
+    if (process.env.npm_execpath) {
+        run(process.execPath, [process.env.npm_execpath, ...args], cwd);
+    } else {
+        run("npm", args, cwd);
+    }
 }
 
 if (isCli) {
@@ -71,17 +96,32 @@ if (isCli) {
         fs.readFileSync(path.join(packageDir, "package.json"), "utf8"),
     );
     const tarballName = `${packageJson.name.replace("@", "").replace("/", "-")}-${packageJson.version}.tgz`;
+    const { packages } = JSON.parse(
+        fs.readFileSync(path.join(packageDir, "package-lock.json"), "utf8"),
+    );
+    const devTools = ["vue", "typescript", "vite"].map(
+        (name) => `${name}@${packages[`node_modules/${name}`].version}`,
+    );
+
     const tempDir = fs.mkdtempSync(
         path.join(os.tmpdir(), "ai-assistant-package-smoke-"),
     );
-    const tarballPath = path.join(tempDir, tarballName);
-
     try {
-        run(npmCommand(), ["pack", "--pack-destination", tempDir], packageDir);
-        run(npmCommand(), ["init", "-y"], tempDir);
-        run(
-            npmCommand(),
-            ["install", "--no-audit", "--no-fund", tarballPath],
+        npm(["pack", "--pack-destination", tempDir], packageDir);
+        fs.writeFileSync(
+            path.join(tempDir, "package.json"),
+            JSON.stringify({ private: true, type: "module" }),
+        );
+        npm(
+            [
+                "install",
+                "--no-audit",
+                "--no-fund",
+                "--ignore-scripts",
+                `./${tarballName}`,
+                ...devTools,
+                "@types/node@22",
+            ],
             tempDir,
         );
 
@@ -91,10 +131,34 @@ if (isCli) {
             buildConsumerProbe(packageJson.name),
             "utf8",
         );
-        run(process.execPath, [probePath], tempDir);
+        run(process.execPath, ["probe.mjs"], tempDir);
+
+        fs.writeFileSync(
+            path.join(tempDir, "probe.ts"),
+            buildTypeProbe(packageJson.name),
+        );
+        run(
+            process.execPath,
+            [
+                "node_modules/typescript/bin/tsc",
+                "--noEmit",
+                "--strict",
+                "--skipLibCheck",
+                "false",
+                "--noUncheckedSideEffectImports",
+                "--target",
+                "ES2022",
+                "--module",
+                "ESNext",
+                "--moduleResolution",
+                "bundler",
+                "probe.ts",
+            ],
+            tempDir,
+        );
 
         console.log(
-            `Package install smoke OK (${EXPORTS.length} exports resolved).`,
+            `Package install smoke OK (${EXPORTS.length} exports resolved, strict types checked).`,
         );
     } finally {
         fs.rmSync(tempDir, { recursive: true, force: true });

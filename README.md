@@ -216,6 +216,26 @@ import '@ai-assistant/vue/dist/style.css'
 
 Web Component 复用同一后端、认证头、租户头和 SSE 契约。完整配方见[前端集成文档](docs/guide/frontend-recipes.md)。
 
+### 验证 Vue 发布包的类型
+
+在 `ai-assistant-ui` 目录依次运行 `npm ci`、`npm run build:publish` 和 `npm run smoke:package`。
+构建会校验 `dist/types/api-generated.d.ts` 与源码中的 OpenAPI 声明逐字节一致。最后一条命令将实际的 `.tgz` 安装到临时项目，检查 6 个公开入口的 ESM 和 CommonJS 解析，并用 `strict: true`、`skipLibCheck: false` 编译消费端示例。它不启动浏览器或调用模型。
+
+在自己的 Vue 3 项目中试用时，先在 `ai-assistant-ui` 运行 `npm pack`，再到宿主项目运行 `npm install <生成的 .tgz 路径>`。例如，下面的代码可在已配置同源代理的宿主页面中发送首问。
+
+```ts
+import { postChat, type ChatPayload } from '@ai-assistant/vue/core'
+
+const question: ChatPayload = { text: '你好', action: 'chat' }
+const reply = await postChat('/ai-assistant', question)
+if (!reply.success) throw new Error(reply.error || '首问失败')
+console.log(reply.result)
+```
+
+本地实测 20 项文件路径检查通过，6 个入口均可解析。使用 Vue 3.5.46 和 TypeScript 5.9.3 的独立项目编译上述示例，严格检查零错误。修复前后包内的 JS 和 CSS 内容一致。
+
+本次修复适用于当前源码构建的包。已发布的同版本号包可能缺少 OpenAPI 声明或 `/wc` 类型导出，分别触发 `TS2307` 或 `TS7016`。遇到这两种错误时，请核对宿主实际安装的包，保留严格类型检查。Web Component 入口会注册自定义元素，在服务端渲染项目中请只在浏览器端导入。
+
 ## 稳定能力
 
 - 同步聊天、翻译、摘要与 SSE 流式响应。
