@@ -463,15 +463,15 @@ jobs:
         working-directory: ai-assistant-ui
 
       - name: Build UI library for Playground
-        run: npm run build:lib
+        run: npm run build:lib && npm run build:types
         working-directory: ai-assistant-ui
 
       - name: Install Playground dependencies
         run: npm ci
         working-directory: ai-assistant-vue-playground
 
-      - name: Run Playground Vitest
-        run: npm test
+      - name: Check Playground types, first question and production build
+        run: npm run typecheck && npm test && npm run build
         working-directory: ai-assistant-vue-playground
 
   compose-smoke:

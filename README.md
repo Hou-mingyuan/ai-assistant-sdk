@@ -93,6 +93,32 @@ Playground 将独立服务、Vue 组件和真实 SSE 请求串成一条演示链
 
 打开 `http://localhost:3000/`。页面会显示当前是 Demo 还是真实 Provider，并提供对话和表单填充演示。完整步骤见[演示指南](docs/DEMO.md)。
 
+### 从源码验证 Playground 首问
+
+在仓库根目录运行以下命令，先生成本地 Vue 包的运行时文件和类型声明。
+
+```bash
+cd ai-assistant-ui
+npm ci
+npm run build:lib
+npm run build:types
+cd ../ai-assistant-vue-playground
+npm ci
+npm run typecheck
+npm test
+npm run build
+```
+
+助手在首次点击时从 `@ai-assistant/vue/core` 加载组件，同时加载 `@ai-assistant/vue/dist/style.css`。
+如需手动试用，先启动本机 Demo 后端，再在 Playground 目录运行 `npm run dev`。
+打开 `http://localhost:5173/`，点击悬浮球并发送“你好”。默认代理指向 `http://localhost:8080`，可通过 `VITE_AI_ASSISTANT_PROXY_TARGET` 指定其他本地地址。
+
+本地验证使用 Vue 3.5.46 和 TypeScript 5.9.3。严格类型检查零错误，8 项测试和生产构建通过。
+首问测试在 jsdom 中模拟浏览器通过前进后退缓存恢复页面，验证原输入框仍可用、只发出一次请求且显示模拟 SSE 答复。
+它不验证真实浏览器是否启用缓存，也不衡量模型回答质量。
+
+Playground 通过 `file:../ai-assistant-ui` 使用本地包。演示页的主题切换器和命令面板仍依赖同仓库的 UI 源码，单独复制 Playground 目录无法完整构建。
+
 ## Starter 集成
 
 环境要求：JDK 21、Maven 3.9+、Node.js 22。仓库内的 `ai-assistant-demo` 是可运行宿主示例，默认同样使用 Demo Provider。一键脚本会从 lockfile 安装前端依赖、构建真实 Web Component、打包并启动宿主：
@@ -299,6 +325,7 @@ npm run build:publish
 # Playground
 cd ../ai-assistant-vue-playground
 npm ci
+npm run typecheck
 npm test
 npm run build
 

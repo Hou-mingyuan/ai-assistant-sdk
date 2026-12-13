@@ -1,5 +1,5 @@
 import { createApp, nextTick } from "vue";
-import type { AiAssistantOptions } from "../../ai-assistant-ui/src/index";
+import type { AiAssistantOptions } from "@ai-assistant/vue/core";
 import App from "./App.vue";
 
 const app = createApp(App);
@@ -41,8 +41,10 @@ let openAfterMount = false;
 
 /** Keep the large widget bundle off the initial page path until the user opens it. */
 async function mountAssistant(): Promise<void> {
-  const { default: AiAssistant } =
-    await import("../../ai-assistant-ui/src/components/AiAssistant.vue");
+  const [{ AiAssistant }] = await Promise.all([
+    import("@ai-assistant/vue/core"),
+    import("@ai-assistant/vue/dist/style.css"),
+  ]);
   const shell = document.createElement("div");
   shell.setAttribute("data-ai-assistant-auto-mount", "");
   document.body.appendChild(shell);
@@ -71,14 +73,15 @@ async function mountAssistant(): Promise<void> {
     openAssistantPanel();
   }
 
-  window.addEventListener(
-    "pagehide",
-    () => {
-      assistantApp.unmount();
-      shell.remove();
-    },
-    { once: true },
-  );
+  function onPageHide(event: PageTransitionEvent): void {
+    // Back/forward cache restores this page without rerunning the entry point.
+    if (event.persisted) return;
+    window.removeEventListener("pagehide", onPageHide);
+    window.removeEventListener("ai-assistant-load", onAssistantLoadRequest);
+    assistantApp.unmount();
+    shell.remove();
+  }
+  window.addEventListener("pagehide", onPageHide);
 }
 
 function onAssistantLoadRequest(event: Event): void {
