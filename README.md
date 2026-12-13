@@ -314,6 +314,32 @@ npx playwright install chromium
 npm test
 ```
 
+### 离线验证模拟上游
+
+本机缓存好 Maven 依赖和插件后，可在仓库根目录用 PowerShell 运行以下回归。
+临时文件只给本次测试 JVM 提供 `localhost` 解析，不修改系统 hosts。
+
+```powershell
+$testHosts = New-TemporaryFile
+try {
+  Set-Content -LiteralPath $testHosts.FullName -Encoding ascii -Value '127.0.0.1 localhost'
+  $tests = 'AiAssistantControllerTest,FileUploadControllerTest,UpstreamConfigResolverTest,DirectUpstreamRelayClientTest'
+  $guards = 'DefaultSsrfPolicyTest,AllowlistSsrfPolicyTest,SsrfPinningDnsTest,UrlFetchSafetyTest'
+  mvn -o -B -ntp -f ai-assistant-server/pom.xml `
+    "-Djdk.net.hosts.file=$($testHosts.FullName)" "-Dtest=$tests,$guards" test
+  if ($LASTEXITCODE -ne 0) { throw '离线上游回归失败' }
+} finally {
+  Remove-Item -LiteralPath $testHosts.FullName
+}
+```
+
+控制器和配置解析的模拟上游使用指定的测试 URI。中继测试使用数值地址，保留默认 URL 与二次地址校验，
+通过内存响应验证请求路径、流式内容和错误处理。这些用例不连接真实模型服务，不能证明供应商可用性或公网 DNS 行为。
+
+2026-12-13 在 Windows 11、JDK 21 和 Maven 3.9.16 下按上述条件离线验证，
+72 项模拟上游相关测试与 32 项 URL 及 DNS 安全回归全部通过，共 104 项，零跳过。
+Starter 模块的 `spotless:check` 也通过了。
+
 更多入口：
 
 - [快速开始](docs/guide/quick-start.md)

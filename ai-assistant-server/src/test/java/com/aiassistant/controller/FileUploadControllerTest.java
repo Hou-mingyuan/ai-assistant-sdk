@@ -9,6 +9,7 @@ import static org.mockito.Mockito.when;
 
 import com.aiassistant.service.FileParserService;
 import com.aiassistant.service.LlmService;
+import com.aiassistant.service.llm.UpstreamConfigResolver;
 import com.aiassistant.stats.UsageStats;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -179,6 +180,7 @@ class FileUploadControllerTest {
 
     @Test
     void summarizePdfUsesClientModelWithoutServerConfiguration() throws Exception {
+        String baseUrl = "https://deepseek.test/v1";
         com.aiassistant.config.AiAssistantProperties props =
                 new com.aiassistant.config.AiAssistantProperties();
         FileParserService parser = mock(FileParserService.class);
@@ -188,7 +190,8 @@ class FileUploadControllerTest {
                         parser,
                         llm,
                         new UsageStats(),
-                        new com.aiassistant.service.llm.UpstreamConfigResolver(props));
+                        new UpstreamConfigResolver(
+                                props, uri -> assertEquals(baseUrl, uri.toString())));
 
         MockMultipartFile pdf =
                 new MockMultipartFile(
@@ -197,9 +200,7 @@ class FileUploadControllerTest {
                 new org.springframework.mock.web.MockHttpServletRequest();
         httpReq.addHeader(
                 com.aiassistant.service.llm.UpstreamConfigResolver.HEADER_PROTOCOL, "openai");
-        httpReq.addHeader(
-                com.aiassistant.service.llm.UpstreamConfigResolver.HEADER_BASE_URL,
-                "https://api.deepseek.com/v1");
+        httpReq.addHeader(UpstreamConfigResolver.HEADER_BASE_URL, baseUrl);
         httpReq.addHeader(
                 com.aiassistant.service.llm.UpstreamConfigResolver.HEADER_API_KEY, "sk-user");
         httpReq.addHeader(
