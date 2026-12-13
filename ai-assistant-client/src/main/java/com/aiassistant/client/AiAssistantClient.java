@@ -127,10 +127,8 @@ public class AiAssistantClient {
                     continue;
                 }
                 if (line.startsWith("data:")) {
-                    if (!eventData.isEmpty()) {
-                        eventData.append('\n');
-                    }
-                    eventData.append(parseSseDataLine(line));
+                    // A blank data line still contributes a newline, even at the start.
+                    eventData.append(parseSseDataLine(line)).append('\n');
                 }
             }
             if (!eventData.isEmpty()) {
@@ -213,7 +211,7 @@ public class AiAssistantClient {
         if (eventData.isEmpty()) {
             return false;
         }
-        String data = eventData.toString();
+        String data = eventData.substring(0, eventData.length() - 1);
         eventData.setLength(0);
         if ("[DONE]".equals(data)) {
             return true;

@@ -159,6 +159,23 @@ ai-assistant:
 
 真实 Provider 不可达、鉴权失败或返回限流时，SDK 会返回可诊断错误，不会回退为 Demo 成功响应。供应商配置和默认模型见[配置说明](docs/guide/configuration.md)。
 
+## Java 客户端的流式回答
+
+使用 JDK 21 和本仓库构建的 `ai-assistant-client` 连接已启动的本机 Demo。把每次回调收到的内容按顺序拼接，保留段落开头、中间和末尾的换行。
+
+```java
+var client = com.aiassistant.client.AiAssistantClient.builder()
+        .baseUrl("http://127.0.0.1:8080/ai-assistant")
+        .build();
+var answer = new StringBuilder();
+client.chatStream("你好，请介绍一下这个系统。", answer::append);
+System.out.print(answer);
+```
+
+在可抛出 `Exception` 的方法中运行。包含空 `data:` 的事件可能回调空字符串，只有心跳注释的事件不会回调。不要对分片调用 `trim()` 或自行添加换行。
+
+本地运行 `mvn -f ai-assistant-client/pom.xml verify` 通过 17 项测试。确定性 Demo 下，Starter 示例和独立服务的流式拼接结果都与同一问题的同步回答逐字相同。该修复适用于当前源码构建，已发布的 Maven 包需另行核对。真实模型两次独立生成的文本可能不同。
+
 ## Vue 3 与 Web Component
 
 Vue 3：

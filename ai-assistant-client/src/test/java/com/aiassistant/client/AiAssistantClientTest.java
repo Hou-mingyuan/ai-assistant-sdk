@@ -197,6 +197,35 @@ class AiAssistantClientTest {
     }
 
     @Test
+    void chatStreamPreservesLeadingBlankLinesInDemoParagraphs() throws Exception {
+        assertStreamChunks(
+                "data: demo\n\ndata: \ndata: \ndata: 第一段\n\ndata: [DONE]\n\n", "demo", "\n\n第一段");
+    }
+
+    @Test
+    void chatStreamPreservesInternalAndTrailingEmptyDataLines() throws Exception {
+        assertStreamChunks("data: 甲\r\ndata:\r\n: ignored\r\ndata: 乙\r\ndata:\r\n\r\n", "甲\n\n乙\n");
+    }
+
+    @Test
+    void chatStreamDistinguishesAnEmptyPayloadFromEventsWithNoData() throws Exception {
+        assertStreamChunks(
+                ": heartbeat\n\nevent: ping\n\ndata:\n\ndata: \ndata:\n\ndata:\ndata:",
+                "",
+                "\n",
+                "\n");
+    }
+
+    private void assertStreamChunks(String body, String... expected) throws Exception {
+        startServer(
+                "/ai-assistant/stream",
+                exchange -> respond(exchange, 200, body, "text/event-stream;charset=UTF-8"));
+        List<String> chunks = new ArrayList<>();
+        client().chatStream("你好", chunks::add);
+        assertEquals(List.of(expected), chunks);
+    }
+
+    @Test
     void chatStreamSendsTokenAndRuntimeModelPayload() throws Exception {
         startServer(
                 "/ai-assistant/stream",
