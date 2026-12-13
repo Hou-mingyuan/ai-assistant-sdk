@@ -30,6 +30,11 @@ class DirectUpstreamRelayClientTest {
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
+    // The production policy validates the initial URI before the injected resolver runs.
+    // Use the existing public fixture IP for that check. WebClient has a mock exchange only.
+    private static final URI PUBLIC_ORIGIN = URI.create("https://93.184.216.34");
+    private static final URI PUBLIC_V1 = PUBLIC_ORIGIN.resolve("/v1");
+
     @Test
     void sendsSelectedEffortInTheProviderWireFormat() {
         DirectUpstreamRelayClient client =
@@ -73,11 +78,7 @@ class DirectUpstreamRelayClientTest {
                         },
                         new AiAssistantProperties());
         UpstreamTarget target =
-                new UpstreamTarget(
-                        "openai-responses",
-                        URI.create("https://api.openai.com/v1"),
-                        "test-key",
-                        "vision-model");
+                new UpstreamTarget("openai-responses", PUBLIC_V1, "test-key", "vision-model");
         ChatRequest.MessageItem previousAnswer = new ChatRequest.MessageItem();
         previousAnswer.setRole("assistant");
         previousAnswer.setContent("previous answer");
@@ -108,7 +109,7 @@ class DirectUpstreamRelayClientTest {
                         "17+26",
                         List.of(),
                         List.of("data:image/png;base64,abc")));
-        assertEquals("https://api.openai.com/v1/responses", captured.get().url().toString());
+        assertEquals(PUBLIC_V1 + "/responses", captured.get().url().toString());
         assertEquals(
                 List.of("43"),
                 client.stream(target, "system", "17+26", List.of(), List.of())
@@ -176,16 +177,12 @@ class DirectUpstreamRelayClientTest {
                         props);
 
         UpstreamTarget openAiTarget =
-                new UpstreamTarget(
-                        "openai",
-                        URI.create("https://api.openai.com/v1"),
-                        "sk-oai",
-                        "gpt-5.4-mini");
+                new UpstreamTarget("openai", PUBLIC_V1, "sk-oai", "gpt-5.4-mini");
         String syncResult =
                 openAiClient.complete(openAiTarget, "sys", "hello", List.of(), List.of());
         assertEquals("<think>\nhmm\n</think>\nok", syncResult);
         assertEquals("Bearer sk-oai", captured.get().headers().getFirst(HttpHeaders.AUTHORIZATION));
-        assertEquals("https://api.openai.com/v1/chat/completions", captured.get().url().toString());
+        assertEquals(PUBLIC_V1 + "/chat/completions", captured.get().url().toString());
 
         List<String> openAiChunks =
                 openAiClient.stream(openAiTarget, "sys", "hello", List.of(), List.of())
@@ -211,10 +208,7 @@ class DirectUpstreamRelayClientTest {
         histUser.setContent("first turn");
         UpstreamTarget antTarget =
                 new UpstreamTarget(
-                        "anthropic",
-                        URI.create("https://api.anthropic.com"),
-                        "sk-ant-123",
-                        "claude-sonnet-4-20250514");
+                        "anthropic", PUBLIC_ORIGIN, "sk-ant-123", "claude-sonnet-4-20250514");
         List<String> antChunks =
                 anthropicClient.stream(
                                 antTarget,
@@ -227,7 +221,7 @@ class DirectUpstreamRelayClientTest {
         assertEquals(List.of("Claude ", "reply"), antChunks);
         assertEquals("sk-ant-123", captured.get().headers().getFirst("x-api-key"));
         assertEquals("2023-06-01", captured.get().headers().getFirst("anthropic-version"));
-        assertEquals("https://api.anthropic.com/v1/messages", captured.get().url().toString());
+        assertEquals(PUBLIC_V1 + "/messages", captured.get().url().toString());
         assertNotNull(capturedAnthropicBody);
 
         // 3. Gemini header key + model discovery filtering generateContent
@@ -246,11 +240,7 @@ class DirectUpstreamRelayClientTest {
                         },
                         props);
         UpstreamTarget gemTarget =
-                new UpstreamTarget(
-                        "gemini",
-                        URI.create("https://generativelanguage.googleapis.com"),
-                        "gem-key-xyz",
-                        "gemini-2.5-flash");
+                new UpstreamTarget("gemini", PUBLIC_ORIGIN, "gem-key-xyz", "gemini-2.5-flash");
         assertEquals(
                 "Gemini ok", geminiClient.complete(gemTarget, "sys", "hi", List.of(), List.of()));
         assertEquals("gem-key-xyz", captured.get().headers().getFirst("x-goog-api-key"));
@@ -261,15 +251,18 @@ class DirectUpstreamRelayClientTest {
     @Test
     void blocksDnsRebindingToPrivateAddressAndRedactsKeyInErrors() {
         AiAssistantProperties props = new AiAssistantProperties();
+        AtomicReference<String> resolved = new AtomicReference<>();
         DirectUpstreamRelayClient.DnsResolver internalDns =
-                host ->
-                        new InetAddress[] {
-                            InetAddress.getByAddress(host, new byte[] {127, 0, 0, 1})
-                        };
+                host -> {
+                    resolved.set(host);
+                    return new InetAddress[] {
+                        InetAddress.getByAddress(host, new byte[] {127, 0, 0, 1})
+                    };
+                };
         DirectUpstreamRelayClient ssrfBlockedClient =
                 new DirectUpstreamRelayClient(
                         WebClient.builder()
-                                .exchangeFunction(req -> jsonResponse(HttpStatus.OK, "{}"))
+                                .exchangeFunction(req -> fail("Blocked target reached transport"))
                                 .build(),
                         props,
                         DefaultSsrfPolicy.INSTANCE,
@@ -277,9 +270,7 @@ class DirectUpstreamRelayClientTest {
                         MAPPER,
                         null);
 
-        UpstreamTarget evilTarget =
-                new UpstreamTarget(
-                        "openai", URI.create("https://rebind.example/v1"), "sk-secret", "gpt-4o");
+        UpstreamTarget evilTarget = new UpstreamTarget("openai", PUBLIC_V1, "sk-secret", "gpt-4o");
         UpstreamConfigResolver.InvalidUpstreamException ex =
                 assertThrows(
                         UpstreamConfigResolver.InvalidUpstreamException.class,
@@ -287,6 +278,8 @@ class DirectUpstreamRelayClientTest {
                                 ssrfBlockedClient.complete(
                                         evilTarget, null, "hi", List.of(), List.of()));
         assertEquals(403, ex.getStatusCode());
+        assertEquals("SSRF_BLOCKED", ex.getErrorCode());
+        assertEquals(PUBLIC_V1.getHost(), resolved.get());
 
         DirectUpstreamRelayClient errorClient =
                 clientWith(
@@ -296,11 +289,7 @@ class DirectUpstreamRelayClientTest {
                                         "Invalid API key: sk-must-not-leak"),
                         props);
         UpstreamTarget secretTarget =
-                new UpstreamTarget(
-                        "openai",
-                        URI.create("https://api.openai.com/v1"),
-                        "sk-must-not-leak",
-                        "gpt-4o");
+                new UpstreamTarget("openai", PUBLIC_V1, "sk-must-not-leak", "gpt-4o");
         IllegalStateException err =
                 assertThrows(
                         IllegalStateException.class,

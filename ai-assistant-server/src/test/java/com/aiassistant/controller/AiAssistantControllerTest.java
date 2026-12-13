@@ -11,6 +11,7 @@ import com.aiassistant.service.LlmService;
 import com.aiassistant.service.SearchSource;
 import com.aiassistant.service.UrlFetchService;
 import com.aiassistant.service.WebSearchResult;
+import com.aiassistant.service.llm.UpstreamConfigResolver;
 import com.aiassistant.stats.UsageStats;
 import java.time.Instant;
 import java.util.List;
@@ -663,17 +664,28 @@ class AiAssistantControllerTest {
                 .chat(anyString(), any(), any(), anyString(), any(List.class), any(), any());
     }
 
+    // Only the mocked upstream uses this exact-URI policy. Rejection tests use the default policy.
+    private AiAssistantController withMockUpstream(String baseUrl) {
+        return new AiAssistantController(
+                llmService,
+                usageStats,
+                urlFetchService,
+                props,
+                new ModelCapabilityRegistry(),
+                new UpstreamConfigResolver(props, uri -> assertEquals(baseUrl, uri.toString())));
+    }
+
     @Test
     void chatAndStreamUseClientModelWithoutServerConfiguration() {
         props.setApiKey(null);
         props.setModel(null);
+        String baseUrl = "https://anthropic.test";
+        var clientController = withMockUpstream(baseUrl);
         org.springframework.mock.web.MockHttpServletRequest httpReq =
                 new org.springframework.mock.web.MockHttpServletRequest();
         httpReq.addHeader(
                 com.aiassistant.service.llm.UpstreamConfigResolver.HEADER_PROTOCOL, "anthropic");
-        httpReq.addHeader(
-                com.aiassistant.service.llm.UpstreamConfigResolver.HEADER_BASE_URL,
-                "https://api.anthropic.com");
+        httpReq.addHeader(UpstreamConfigResolver.HEADER_BASE_URL, baseUrl);
         httpReq.addHeader(
                 com.aiassistant.service.llm.UpstreamConfigResolver.HEADER_API_KEY, "sk-ant-key");
         httpReq.addHeader(
@@ -688,13 +700,13 @@ class AiAssistantControllerTest {
 
         ChatRequest req = new ChatRequest();
         req.setText("hello");
-        var chatResp = controller.chat(req, httpReq);
+        var chatResp = clientController.chat(req, httpReq);
         assertEquals(200, chatResp.getStatusCode().value());
         assertEquals("from-claude", chatResp.getBody().getResult());
         assertEquals("anthropic", chatResp.getBody().getMeta().getProvider());
         assertEquals("claude-sonnet-4-20250514", chatResp.getBody().getMeta().getEffectiveModel());
 
-        var streamResp = controller.stream(req, httpReq);
+        var streamResp = clientController.stream(req, httpReq);
         assertEquals(200, streamResp.getStatusCode().value());
         assertEquals(2, streamResp.getBody().collectList().block().size());
     }
@@ -718,6 +730,7 @@ class AiAssistantControllerTest {
 
     @Test
     void discoverModelsProxiesClientUpstreamThroughService() {
+        String baseUrl = "https://deepseek.test/v1";
         when(llmService.discoverUpstreamModels(any()))
                 .thenReturn(List.of("deepseek-chat", "deepseek-reasoner"));
 
@@ -725,13 +738,11 @@ class AiAssistantControllerTest {
                 new org.springframework.mock.web.MockHttpServletRequest();
         httpReq.addHeader(
                 com.aiassistant.service.llm.UpstreamConfigResolver.HEADER_PROTOCOL, "openai");
-        httpReq.addHeader(
-                com.aiassistant.service.llm.UpstreamConfigResolver.HEADER_BASE_URL,
-                "https://api.deepseek.com/v1");
+        httpReq.addHeader(UpstreamConfigResolver.HEADER_BASE_URL, baseUrl);
         httpReq.addHeader(
                 com.aiassistant.service.llm.UpstreamConfigResolver.HEADER_API_KEY, "sk-ds");
 
-        var resp = controller.discoverModels(java.util.Map.of(), httpReq);
+        var resp = withMockUpstream(baseUrl).discoverModels(java.util.Map.of(), httpReq);
         assertEquals(200, resp.getStatusCode().value());
         assertEquals(Boolean.TRUE, resp.getBody().get("success"));
         assertEquals(List.of("deepseek-chat", "deepseek-reasoner"), resp.getBody().get("models"));

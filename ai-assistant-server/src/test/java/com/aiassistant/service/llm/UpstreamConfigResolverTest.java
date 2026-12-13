@@ -8,6 +8,12 @@ import org.springframework.mock.web.MockHttpServletRequest;
 
 class UpstreamConfigResolverTest {
 
+    // Pin the accepted test URI so header/model checks never depend on public DNS.
+    private static UpstreamConfigResolver withMockUpstream(
+            AiAssistantProperties props, String baseUrl) {
+        return new UpstreamConfigResolver(props, uri -> assertEquals(baseUrl, uri.toString()));
+    }
+
     @Test
     void returnsNullWhenNoUpstreamHeadersProvided() {
         AiAssistantProperties props = new AiAssistantProperties();
@@ -21,10 +27,11 @@ class UpstreamConfigResolverTest {
     @Test
     void resolvesClientModelWithoutServerConfiguration() {
         AiAssistantProperties props = new AiAssistantProperties();
-        UpstreamConfigResolver resolver = new UpstreamConfigResolver(props);
+        String baseUrl = "https://openai.test/v1";
+        UpstreamConfigResolver resolver = withMockUpstream(props, baseUrl);
 
         MockHttpServletRequest request = new MockHttpServletRequest();
-        request.addHeader(UpstreamConfigResolver.HEADER_BASE_URL, "https://api.openai.com/v1");
+        request.addHeader(UpstreamConfigResolver.HEADER_BASE_URL, baseUrl);
         request.addHeader(UpstreamConfigResolver.HEADER_API_KEY, "sk-test");
         request.addHeader(UpstreamConfigResolver.HEADER_MODEL, "client-model");
 
@@ -37,18 +44,19 @@ class UpstreamConfigResolverTest {
     @Test
     void resolvesOpenAiAnthropicGeminiAndMasksApiKeyInToString() {
         AiAssistantProperties props = new AiAssistantProperties();
-        UpstreamConfigResolver resolver = new UpstreamConfigResolver(props);
+        String baseUrl = "https://anthropic.test";
+        UpstreamConfigResolver resolver = withMockUpstream(props, baseUrl);
 
         MockHttpServletRequest request = new MockHttpServletRequest();
         request.addHeader(UpstreamConfigResolver.HEADER_PROTOCOL, "anthropic");
-        request.addHeader(UpstreamConfigResolver.HEADER_BASE_URL, "https://api.anthropic.com");
+        request.addHeader(UpstreamConfigResolver.HEADER_BASE_URL, baseUrl);
         request.addHeader(UpstreamConfigResolver.HEADER_API_KEY, "sk-ant-secret-key");
         request.addHeader(UpstreamConfigResolver.HEADER_MODEL, "claude-sonnet-4-20250514");
 
         UpstreamTarget target = resolver.resolveOptional(request, null);
         assertNotNull(target);
         assertEquals("anthropic", target.protocol());
-        assertEquals("https://api.anthropic.com", target.baseUri().toString());
+        assertEquals(baseUrl, target.baseUri().toString());
         assertEquals("sk-ant-secret-key", target.apiKey());
         assertEquals("claude-sonnet-4-20250514", target.model());
         assertFalse(target.toString().contains("sk-ant-secret-key"));
@@ -57,10 +65,11 @@ class UpstreamConfigResolverTest {
     @Test
     void fallsBackToRequestModelAndDefaultOpenAiProtocol() {
         AiAssistantProperties props = new AiAssistantProperties();
-        UpstreamConfigResolver resolver = new UpstreamConfigResolver(props);
+        String baseUrl = "https://deepseek.test/v1";
+        UpstreamConfigResolver resolver = withMockUpstream(props, baseUrl);
 
         MockHttpServletRequest request = new MockHttpServletRequest();
-        request.addHeader(UpstreamConfigResolver.HEADER_BASE_URL, "https://api.deepseek.com/v1");
+        request.addHeader(UpstreamConfigResolver.HEADER_BASE_URL, baseUrl);
         request.addHeader(UpstreamConfigResolver.HEADER_API_KEY, "sk-ds-123");
 
         UpstreamTarget target = resolver.resolveOptional(request, "deepseek-chat");
@@ -86,12 +95,14 @@ class UpstreamConfigResolverTest {
                         .getStatusCode());
 
         MockHttpServletRequest missingModel = new MockHttpServletRequest();
-        missingModel.addHeader(UpstreamConfigResolver.HEADER_BASE_URL, "https://api.openai.com/v1");
+        String baseUrl = "https://openai.test/v1";
+        var modelResolver = withMockUpstream(props, baseUrl);
+        missingModel.addHeader(UpstreamConfigResolver.HEADER_BASE_URL, baseUrl);
         assertEquals(
                 400,
                 assertThrows(
                                 UpstreamConfigResolver.InvalidUpstreamException.class,
-                                () -> resolver.resolveOptional(missingModel, null))
+                                () -> modelResolver.resolveOptional(missingModel, null))
                         .getStatusCode());
 
         MockHttpServletRequest localhostUrl = new MockHttpServletRequest();
