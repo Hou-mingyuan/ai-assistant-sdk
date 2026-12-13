@@ -185,6 +185,47 @@ ai-assistant:
 
 真实 Provider 不可达、鉴权失败或返回限流时，SDK 会返回可诊断错误，不会回退为 Demo 成功响应。供应商配置和默认模型见[配置说明](docs/guide/configuration.md)。
 
+### 在 Java 中判断制度适用日期
+
+需要按单日选择制度时，可以直接调用当前源码构建的 Starter 包里的 `KnowledgeDateResolver`。这是宿主可用的 Java 工具，尚未接入聊天、HTTP 问答或自动检索。示例中的固定时钟对应香港时间 2026 年 1 月 1 日凌晨。
+
+将下面的代码保存为 `PolicyDates.java`，在引入该版本 Starter 的 JDK 21 项目中运行。两次提问都传入上轮已确认的日期 `2024-05-01`。
+
+```java
+import com.aiassistant.knowledge.KnowledgeDateResolver;
+import com.aiassistant.knowledge.KnowledgePolicy;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneId;
+
+public class PolicyDates {
+    public static void main(String[] args) {
+        var zone = ZoneId.of("Asia/Hong_Kong");
+        var clock = Clock.fixed(Instant.parse("2025-12-31T16:30:00Z"), zone);
+        var resolver = new KnowledgeDateResolver(clock, zone);
+        var previous = resolver.resolve("年假标准", "2024-05-01", null);
+
+        var range = resolver.resolve("昨天到今天的住宿标准", null, previous);
+        if (range.needsClarification()) {
+            System.out.println(range.clarification());
+        }
+
+        var single = resolver.resolve("截至2025-07-01，2人同行的住宿标准", null, previous);
+        if (!single.needsClarification()) {
+            var policy = new KnowledgePolicy("travel", "2025-07-01", "2026-01-01");
+            System.out.println(single.asOf() + " " + single.query());
+            System.out.println(single.applicability().applies(policy));
+        }
+    }
+}
+```
+
+第一问要求用户指定具体日期，`range.asOf()` 为 `null`，此时应暂停检索。第二问输出 `2025-07-01 2人同行的住宿标准` 和 `true`，人数条件保留在 `query()` 中。制度自生效日当天起适用，失效日当天起不再适用。
+
+接入时由宿主提供业务时区、时钟及同一用户会话中可继承的上轮结果。文本中的日期范围、矛盾日期或模糊年份需要澄清。第二个参数是结构化日期，只接受有效的 `YYYY-MM-DD` 或 `null`，格式错误会抛出 `IllegalArgumentException`。
+
+本地运行 `mvn -f ai-assistant-server/pom.xml verify`，日期专项 165 项全部通过。Starter 共 881 项通过，4 项 Redis 跨副本测试因缺少 Docker 跳过。示例已用构建出的 JAR 编译并运行。该工具识别有界的日期指令，不覆盖所有自然语言时间表达；目前没有发布包含这一功能的新版本。
+
 ## Java 客户端的流式回答
 
 使用 JDK 21 和本仓库构建的 `ai-assistant-client` 连接已启动的本机 Demo。把每次回调收到的内容按顺序拼接，保留段落开头、中间和末尾的换行。
