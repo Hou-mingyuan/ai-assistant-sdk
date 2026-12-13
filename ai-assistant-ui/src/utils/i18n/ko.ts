@@ -370,7 +370,7 @@ export const ko: I18nMessages = {
   formFillPasteBannerFill: '자동 채우기',
   formFillPasteBannerDismiss: '무시',
   formFillTableSummary: '테이블 모드 · {dataRows} 행 × {cols} 열 → {formRows} 행 채움',
-  formFillTableTruncated: '{n}개 행은 채우지 못함 (폼 행 부족, onAddRow 설정 시 자동 추가)',
+  formFillTableTruncated: '폼에 {n}개 행이 부족합니다. 행을 추가한 후 미리보기를 다시 확인하세요.',
   skillStripLabel: '빠른 스킬',
   markdownBold: '굵게 (Ctrl+B)',
   markdownItalic: '기울임 (Ctrl+I)',

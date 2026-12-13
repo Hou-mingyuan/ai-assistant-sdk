@@ -331,6 +331,213 @@ describe('undoFills', () => {
     expect(field.currentValue).toBe('original');
   });
 
+  it('cancels pending checkbox clicks when immediately undoing a group', async () => {
+    document.body.innerHTML =
+      '<input name="g" type="checkbox" value="a"><input name="g" type="checkbox" value="b">';
+    const els = Array.from(document.querySelectorAll('input'));
+    const field = makeField({
+      el: els[0],
+      els,
+      type: 'checkbox',
+      options: [
+        { value: 'a', label: 'A' },
+        { value: 'b', label: 'B' },
+      ],
+    });
+    const record = fillField(field, 'a,b');
+    undoFills([record]);
+    await Promise.resolve();
+    expect(els.map((el) => el.checked)).toEqual([false, false]);
+  });
+
+  it.each(['edited', 'moved', 'ignored'])(
+    'stops queued checkbox undo after a later box is %s',
+    async (reason) => {
+      document.body.innerHTML =
+        '<div><input name="g" type="checkbox" value="a"><input name="g" type="checkbox" value="b"></div>';
+      const els = Array.from(document.querySelectorAll('input'));
+      const field = makeField({
+        el: els[0],
+        els,
+        type: 'checkbox',
+        options: [
+          { value: 'a', label: 'A' },
+          { value: 'b', label: 'B' },
+        ],
+      });
+      const record = fillField(field, 'a,b');
+      await Promise.resolve();
+      undoFills([record]);
+      if (reason === 'edited') els[1].checked = false;
+      if (reason === 'moved') document.body.appendChild(els[1]);
+      if (reason === 'ignored') els[1].setAttribute('data-ai-fill-ignore', '');
+      await Promise.resolve();
+      expect(els.map((el) => el.checked)).toEqual([false, reason !== 'edited']);
+    },
+  );
+
+  it('does not let a stale record roll back a newer fill of the same field', () => {
+    const el = document.createElement('input');
+    document.body.appendChild(el);
+    const field = makeField({ el });
+    const old = fillField(field, 'first');
+    const latest = fillField(field, 'second');
+    undoFills([old]);
+    expect(el.value).toBe('second');
+    undoFills([latest]);
+    expect(el.value).toBe('first');
+  });
+
+  it('treats equal values written by different fills as different revisions', () => {
+    const el = document.createElement('input');
+    document.body.appendChild(el);
+    const field = makeField({ el });
+    const old = fillField(field, 'A');
+    fillField(field, 'B');
+    const latest = fillField(field, 'A');
+    undoFills([old]);
+    expect(el.value).toBe('A');
+    undoFills([latest]);
+    expect(el.value).toBe('B');
+  });
+
+  it('does not invalidate a successful record when a later selection cannot be matched', () => {
+    document.body.innerHTML =
+      '<select><option value="old">Old</option><option value="new">New</option></select>';
+    const el = document.querySelector('select')!;
+    const field = makeField({
+      el,
+      type: 'select',
+      currentValue: 'old',
+      options: [{ value: 'new', label: 'New' }],
+    });
+    const record = fillField(field, 'new');
+    expect(fillField(field, 'missing').success).toBe(false);
+    undoFills([record]);
+    expect(el.value).toBe('old');
+  });
+
+  it('does not clear a same-name radio in another row outside the approved field', () => {
+    document.body.innerHTML =
+      '<div data-ai-fillable-row="a"><input name="g" type="radio" value="a" checked></div><div data-ai-fillable-row="b"><input name="g" type="radio" value="b"></div>';
+    const [other, el] = document.querySelectorAll('input');
+    const field = makeField({ el, type: 'radio', options: [{ value: 'b', label: 'B' }] });
+    expect(fillField(field, 'b').success).toBe(false);
+    expect([other.checked, el.checked]).toEqual([true, false]);
+  });
+
+  it('preserves the true previous value when the same field is filled inside its input listener', () => {
+    const el = document.createElement('input');
+    document.body.appendChild(el);
+    const field = makeField({ el });
+    const records: ReturnType<typeof fillField>[] = [];
+    el.addEventListener('input', () => records.push(fillField(field, 'second')), { once: true });
+    const stale = fillField(field, 'first');
+    undoFills([stale]);
+    expect([el.value, field.currentValue]).toEqual(['second', 'second']);
+    undoFills(records);
+    expect(el.value).toBe('first');
+  });
+
+  it.each(['fill', 'undo'])(
+    'cancels queued checkbox %s after an ancestor moved across rows',
+    async (stage) => {
+      document.body.innerHTML =
+        '<div data-ai-fillable-row="a"><label><input name="g" type="checkbox" value="a"></label><label><input name="g" type="checkbox" value="b"></label></div><div data-ai-fillable-row="b"></div>';
+      const els = Array.from(document.querySelectorAll('input'));
+      const field = makeField({
+        el: els[0],
+        els,
+        type: 'checkbox',
+        options: [
+          { value: 'a', label: 'A' },
+          { value: 'b', label: 'B' },
+        ],
+      });
+      const record = fillField(field, 'a,b');
+      if (stage === 'undo') {
+        await Promise.resolve();
+        undoFills([record]);
+      }
+      document.querySelector('[data-ai-fillable-row="b"]')!.appendChild(els[1].parentElement!);
+      await Promise.resolve();
+      expect(els.map((el) => el.checked)).toEqual(stage === 'fill' ? [true, false] : [false, true]);
+    },
+  );
+
+  it('abandons queued group changes if an earlier member was edited', async () => {
+    document.body.innerHTML =
+      '<input name="g" type="checkbox" value="a"><input name="g" type="checkbox" value="b">';
+    const els = Array.from(document.querySelectorAll('input'));
+    const field = makeField({
+      el: els[0],
+      els,
+      type: 'checkbox',
+      options: [
+        { value: 'a', label: 'A' },
+        { value: 'b', label: 'B' },
+      ],
+    });
+    fillField(field, 'a,b');
+    els[0].checked = false;
+    await Promise.resolve();
+    expect(els.map((el) => el.checked)).toEqual([false, false]);
+  });
+
+  it('skips a selection changed after filling', () => {
+    const el = document.createElement('select');
+    el.innerHTML =
+      '<option value="">-</option><option value="a">A</option><option value="b">B</option>';
+    document.body.appendChild(el);
+    const field = makeField({ el, type: 'select', options: [{ value: 'a', label: 'A' }] });
+    const record = fillField(field, 'a');
+    el.value = 'b';
+    undoFills([record]);
+    expect(el.value).toBe('b');
+  });
+
+  it('skips a radio group manually cleared after filling', () => {
+    document.body.innerHTML =
+      '<input name="r" type="radio" value="a" checked><input name="r" type="radio" value="b">';
+    const els = Array.from(document.querySelectorAll('input'));
+    const field = makeField({
+      el: els[0],
+      els,
+      type: 'radio',
+      currentValue: 'a',
+      options: [{ value: 'b', label: 'B' }],
+    });
+    const record = fillField(field, 'b');
+    els[1].checked = false;
+    undoFills([record]);
+    expect(els.map((el) => el.checked)).toEqual([false, false]);
+  });
+
+  it.each([true, false])(
+    'checks the whole checkbox group even in reverse order, edited=%s',
+    async (edit) => {
+      document.body.innerHTML =
+        '<input name="r" type="checkbox" value="a"><input name="r" type="checkbox" value="b">';
+      const els = Array.from(document.querySelectorAll('input'));
+      const field = makeField({
+        el: els[0],
+        els,
+        type: 'checkbox',
+        options: [
+          { value: 'a', label: 'A' },
+          { value: 'b', label: 'B' },
+        ],
+      });
+      const record = fillField(field, 'b,a');
+      await Promise.resolve();
+      expect(els.map((el) => el.checked)).toEqual([true, true]);
+      if (edit) els[1].checked = false;
+      undoFills([record]);
+      await Promise.resolve();
+      expect(els.map((el) => el.checked)).toEqual([edit, false]);
+    },
+  );
+
   it('restores radio selection', () => {
     const wrap = document.createElement('div');
     wrap.innerHTML = `

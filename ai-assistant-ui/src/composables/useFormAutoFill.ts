@@ -17,7 +17,7 @@
  *   - `confirmFill` 总是在一次 microtask 内完成所有写入，方便整批 undo。
  */
 
-import { computed, ref, getCurrentScope, onScopeDispose } from 'vue';
+import { computed, nextTick, ref, getCurrentScope, onScopeDispose } from 'vue';
 import {
   applyLlmMatches,
   buildLlmMatchPrompt,
@@ -26,17 +26,13 @@ import {
 import type { ComputedRef, Ref } from 'vue';
 import { parseFormData, parseFormDataAsTable } from '../utils/formAutoFill/parser';
 import type { ParsedPair, ParsedTable } from '../utils/formAutoFill/parser';
-import { scanFormFields, scanFormRows } from '../utils/formAutoFill/scanner';
-import type {
-  FormField,
-  FormRow,
-  ScanFormFieldsOptions,
-  ScanFormRowsOptions,
-} from '../utils/formAutoFill/scanner';
+import { canStillFill, scanFormFields, scanFormRows } from '../utils/formAutoFill/scanner';
+import type { FormField, FormRow, ScanFormFieldsOptions } from '../utils/formAutoFill/scanner';
 import { matchFields } from '../utils/formAutoFill/matcher';
 import type { MatchResult, MatcherOptions } from '../utils/formAutoFill/matcher';
 import {
-  fillField,
+  captureFieldTarget,
+  fillGuardedField,
   highlightFilledField,
   undoFills,
   clearFillHighlights,
@@ -95,11 +91,19 @@ export interface TableModeOptions {
   /** 行容器 selector，默认 `[data-ai-fillable-row]` */
   rowSelector?: string;
   /**
-   * 当粘贴行数超过页面已有行数时调用，宿主在此处插入新行（如点击 antd
-   * Table 的「+ 新增行」按钮、或往 form 数据数组 push 一项）。不提供时多余
-   * 数据行被忽略且 dialog 顶部会给出提示。
+   * 仅在用户单独确认补行后串行调用。每次只追加一行，异步实现须在渲染完成后返回。
+   * 仅配置 onAddRow 不会自动新增，需同时接入 onRowsMissing。
    */
   onAddRow?: () => void | Promise<void>;
+  /**
+   * 预览行数不足时通知宿主。宿主应展示缺少的行数，用户明确同意后再调用 confirm()。
+   * 它只补空行并刷新预览，填值仍需另行确认。预览关闭或替换时 signal 会中止。
+   */
+  onRowsMissing?: (request: {
+    readonly count: number;
+    readonly signal: AbortSignal;
+    readonly confirm: () => Promise<void>;
+  }) => void | Promise<void>;
   /** 检测表格的最少数据行，默认 2 */
   minDataRows?: number;
 }
@@ -111,7 +115,7 @@ export interface TableModeInfo {
   dataRowCount: number;
   /** 当前页面上 `[data-ai-fillable-row]` 行数（开 dialog 时快照） */
   formRowCount: number;
-  /** 因 form 行数不够而被忽略的数据行数（无 onAddRow 时 > 0） */
+  /** 预览中因页面行数不够而暂未匹配的数据行数 */
   truncatedRows: number;
 }
 
@@ -172,6 +176,22 @@ export interface UseFormAutoFillDeps {
 
 const TOAST_AUTO_DISMISS_MS = 15_000;
 
+function matchesPreview(field: FormField, current?: FormField, checkValue = true): boolean {
+  return (
+    !!current &&
+    current.type === field.type &&
+    (!checkValue || canStillFill(field)) &&
+    current.els.length === field.els.length &&
+    current.els.every((el, i) => el === field.els[i]) &&
+    current.labels.length === field.labels.length &&
+    current.labels.every((label, i) => label === field.labels[i]) &&
+    current.options.length === field.options.length &&
+    current.options.every(
+      (o, i) => o.value === field.options[i].value && o.label === field.options[i].label,
+    )
+  );
+}
+
 // eslint-disable-next-line max-lines-per-function
 export function useFormAutoFill(deps: UseFormAutoFillDeps): UseFormAutoFillReturn {
   const dialogOpen = ref(false);
@@ -179,8 +199,26 @@ export function useFormAutoFill(deps: UseFormAutoFillDeps): UseFormAutoFillRetur
   const tableInfo = ref<TableModeInfo | null>(null);
   const matches = ref<MatchResult[]>([]);
   const availableFields = ref<FormField[]>([]);
+  let previewRows: FormRow[] = [];
+  let previewTargets = new Map<HTMLElement, () => boolean>();
+  let latestConfirmation = 0;
+  let rowRequest: AbortController | null = null;
+  let addingRows = false;
+  function cancelRows() {
+    const pending = rowRequest;
+    if (!pending) return;
+    rowRequest = null;
+    // AbortSignal 的监听器同步执行，不能在撤销或刷新预览时重入填入操作。
+    addingRows = true;
+    try {
+      pending.abort();
+    } finally {
+      addingRows = false;
+    }
+  }
   const selectedIndices = ref(new Set<number>());
   const lastFillRecords = ref<FillRecord[]>([]);
+  let undoScope: { root?: HTMLElement; rows: FormRow[] | null } | null = null;
   const toastVisible = ref(false);
   const toastSummary = ref<{ filled: number; failed: number } | null>(null);
   const llmFallbackHinted = ref(false);
@@ -197,7 +235,10 @@ export function useFormAutoFill(deps: UseFormAutoFillDeps): UseFormAutoFillRetur
   }
   if (getCurrentScope())
     onScopeDispose(() => {
-      cancelLlm();
+      latestConfirmation++;
+      closeDialog();
+      undoScope = null;
+      lastFillRecords.value = [];
       if (toastTimer) clearTimeout(toastTimer);
     });
   const lastTriggerFailure = ref<FormFillTriggerFailure | null>(null);
@@ -212,12 +253,17 @@ export function useFormAutoFill(deps: UseFormAutoFillDeps): UseFormAutoFillRetur
     return v ?? {};
   }
 
-  function buildScannerOptions(): ScanFormFieldsOptions {
+  function buildScannerOptions(): ScanFormFieldsOptions | null {
     const o = resolveOptions();
     const out: ScanFormFieldsOptions = {};
     if (o.target && typeof document !== 'undefined') {
-      const root = document.querySelector(o.target);
-      if (root instanceof HTMLElement) out.root = root;
+      try {
+        const root = document.querySelector(o.target);
+        if (!(root instanceof HTMLElement)) return null;
+        out.root = root;
+      } catch {
+        return null;
+      }
     }
     if (o.excludeSelectors?.length) out.excludeSelectors = [...o.excludeSelectors];
     return out;
@@ -238,21 +284,66 @@ export function useFormAutoFill(deps: UseFormAutoFillDeps): UseFormAutoFillRetur
     return o.tableMode === true ? {} : o.tableMode;
   }
 
-  function buildRowScannerOptions(tm: TableModeOptions): ScanFormRowsOptions {
+  function scanRows(tm: TableModeOptions): FormRow[] {
     const opts = buildScannerOptions();
-    const o: ScanFormRowsOptions = { ...opts };
-    if (tm.rowSelector) o.rowSelector = tm.rowSelector;
-    return o;
+    return opts ? scanFormRows({ ...opts, rowSelector: tm.rowSelector }) : [];
   }
 
-  async function tryOpenAsTable(text: string): Promise<boolean> {
+  function scanPairs(): FormField[] {
+    const opts = buildScannerOptions();
+    return opts ? scanFormFields(opts) : [];
+  }
+
+  function captureTargets(fields: FormField[], rows?: FormRow[]): void {
+    const targets = new Map<HTMLElement, () => boolean>();
+    const { target } = resolveOptions();
+    const scope = buildScannerOptions();
+    const rowSelector = rows ? tableModeEnabled()?.rowSelector : undefined;
+    const bind = (field: FormField, row?: FormRow) => {
+      const allowed = () => {
+        const current = resolveOptions();
+        if (!scope || current.target !== target) return false;
+        if (scope.root && target && !scope.root.matches(target)) return false;
+        if (row && (!current.tableMode || tableModeEnabled()?.rowSelector !== rowSelector))
+          return false;
+        return field.els.every(
+          (el) =>
+            (!scope.root || scope.root.contains(el)) &&
+            (!row || row.el.contains(el)) &&
+            (!rowSelector || el.closest(rowSelector) === row?.el) &&
+            !el.closest('.ai-assistant-wrapper, [data-ai-assistant-auto-mount]') &&
+            !current.excludeSelectors?.some((selector) => !!selector && el.closest(selector)),
+        );
+      };
+      targets.set(field.el, captureFieldTarget(field, allowed));
+    };
+    if (rows) for (const row of rows) for (const field of row.fields) bind(field, row);
+    else for (const field of fields) bind(field);
+    previewTargets = targets;
+  }
+
+  function rescanPreview(rows: FormRow[] | null): FormField[] {
+    if (!rows) return scanPairs();
+    const tm = tableModeEnabled();
+    if (!tm) return [];
+    return scanRows(tm).flatMap((row, i) => {
+      const preview = rows[i];
+      if (preview?.el !== row.el || preview.rowId !== row.rowId) return [];
+      const members = new Set(preview.fields.map((field) => field.el));
+      return row.fields.filter((field) => members.has(field.el));
+    });
+  }
+
+  function tryOpenAsTable(text: string): boolean {
     const tm = tableModeEnabled();
     if (!tm) return false;
     const table = parseFormDataAsTable(text, { minDataRows: tm.minDataRows });
     if (!table) return false;
-    const rows = scanFormRows(buildRowScannerOptions(tm));
-    if (rows.length === 0) return false;
-    await openWithTable(table, rows, tm);
+    const rows = scanRows(tm);
+    if (rows.length === 0 && !tm.onAddRow) return false;
+    cancelRows();
+    renderTable(table, rows);
+    if (rows.length < table.rows.length) requestRows(table, tm);
     return true;
   }
 
@@ -262,17 +353,7 @@ export function useFormAutoFill(deps: UseFormAutoFillDeps): UseFormAutoFillRetur
     if (!text || typeof text !== 'string') return false;
 
     // 先试表格，命中就走表格模式
-    if (tableModeEnabled()) {
-      const tm = tableModeEnabled()!;
-      const table = parseFormDataAsTable(text, { minDataRows: tm.minDataRows });
-      if (table) {
-        const rows = scanFormRows(buildRowScannerOptions(tm));
-        if (rows.length > 0) {
-          void openWithTable(table, rows, tm);
-          return true;
-        }
-      }
-    }
+    if (tryOpenAsTable(text)) return true;
 
     const minPairs = Math.max(1, o.autoDetectMinPairs ?? 2);
     const parsed = parseFormData(text);
@@ -301,7 +382,7 @@ export function useFormAutoFill(deps: UseFormAutoFillDeps): UseFormAutoFillRetur
       lastTriggerFailure.value = clipboardDenied ? 'clipboard-denied' : 'empty';
       return false;
     }
-    if (await tryOpenAsTable(source)) return true;
+    if (tryOpenAsTable(source)) return true;
     const parsed = parseFormData(source);
     if (parsed.length === 0) {
       lastTriggerFailure.value = 'no-pairs';
@@ -312,8 +393,11 @@ export function useFormAutoFill(deps: UseFormAutoFillDeps): UseFormAutoFillRetur
   }
 
   function openWithPairs(pairs: ParsedPair[]): void {
+    cancelRows();
     cancelLlm();
-    const fields = scanFormFields(buildScannerOptions());
+    previewRows = [];
+    const fields = scanPairs();
+    captureTargets(fields);
     availableFields.value = fields;
     const ms = matchFields(pairs, fields, buildMatcherOptions());
     matches.value = ms;
@@ -324,31 +408,70 @@ export function useFormAutoFill(deps: UseFormAutoFillDeps): UseFormAutoFillRetur
     dialogOpen.value = true;
   }
 
-  async function openWithTable(
-    table: ParsedTable,
-    initialRows: FormRow[],
-    tm: TableModeOptions,
-  ): Promise<void> {
-    cancelLlm();
-    const openingRevision = revision;
-    let rows = initialRows;
-    let truncated = 0;
-    const want = table.rows.length;
-    if (rows.length < want && tm.onAddRow) {
-      // 依次调用 host 的 onAddRow 直到行数足够；每次调用后重新扫描以拿到新行。
-      // 用 await 串行执行，避免 host 在异步中并发推数据出错。
-      const maxAttempts = want - rows.length + 8; // 防御：极端情况下不要无限循环
-      for (let i = 0; i < maxAttempts && rows.length < want; i++) {
-        try {
-          await tm.onAddRow();
-        } catch {
-          break;
+  function requestRows(table: ParsedTable, tm: TableModeOptions): void {
+    const { onRowsMissing, onAddRow, rowSelector } = tm;
+    const scope = buildScannerOptions();
+    if (!scope || !onRowsMissing || !onAddRow) return;
+    const controller = new AbortController();
+    rowRequest = controller;
+    const { signal } = controller;
+    const count = table.rows.length - previewRows.length;
+    const current = () => {
+      const options = buildScannerOptions();
+      return (
+        rowRequest === controller &&
+        dialogOpen.value &&
+        tableModeEnabled() === tm &&
+        tm.onAddRow === onAddRow &&
+        tm.onRowsMissing === onRowsMissing &&
+        tm.rowSelector === rowSelector &&
+        !!options &&
+        options.root === scope.root
+      );
+    };
+
+    const confirm = async (): Promise<void> => {
+      if (addingRows || signal.aborted) return;
+      if (!current()) return cancelRows();
+      addingRows = true;
+      cancelLlm();
+      try {
+        let rows = scanRows(tm);
+        // 补行请求只绑定本次预览的容器和行序。失效或没有增长时不重试。
+        if (rows.length !== previewRows.length || !samePrefix(previewRows, rows)) return;
+        for (let i = 0; i < count && current(); i++) {
+          try {
+            await onAddRow.call(tm);
+          } catch {
+            break;
+          }
+          if (!current()) return;
+          const next = scanRows(tm);
+          if (next.length !== rows.length + 1 || !samePrefix(rows, next)) return;
+          rows = next;
         }
-        rows = scanFormRows(buildRowScannerOptions(tm));
+        if (current() && samePrefix(rows, scanRows(tm))) renderTable(table, rows, true);
+      } finally {
+        if (rowRequest === controller) cancelRows();
       }
-    }
-    if (openingRevision !== revision) return;
-    if (rows.length < want) truncated = want - rows.length;
+    };
+    void nextTick()
+      .then(() => {
+        if (current()) return onRowsMissing({ count, signal, confirm });
+        if (rowRequest === controller) cancelRows();
+      })
+      .catch(() => {
+        if (rowRequest === controller) cancelRows();
+      });
+  }
+
+  function samePrefix(before: FormRow[], after: FormRow[]): boolean {
+    return before.every((row, i) => row.el === after[i]?.el && row.rowId === after[i].rowId);
+  }
+
+  function renderTable(table: ParsedTable, rows: FormRow[], refresh = false): void {
+    cancelLlm();
+    const want = table.rows.length;
     const usableRows = rows.slice(0, Math.min(want, rows.length));
 
     const aggregated: MatchResult[] = [];
@@ -371,16 +494,38 @@ export function useFormAutoFill(deps: UseFormAutoFillDeps): UseFormAutoFillRetur
         aggregated.push(suffix ? { ...m, pair: { ...m.pair, key: `${m.pair.key}${suffix}` } } : m);
       }
     }
+    const selected = computeDefaultSelections(aggregated);
+    if (refresh) {
+      // 已有行保留手动纠错和拒选。控件被替换或值改变时，要求重新勾选。
+      matches.value.forEach((old, idx) => {
+        const row = Math.floor(idx / table.headers.length);
+        const next = aggregated[idx];
+        if (!next) return;
+        selected.delete(idx);
+        const field = usableRows[row].fields.find((f) => f.el === old.field?.el);
+        if (!old.field || (field && matchesPreview(old.field, field))) {
+          aggregated[idx] = {
+            ...old,
+            field: field ?? null,
+            pair: next.pair,
+            candidateFieldIds: next.candidateFieldIds,
+          };
+          if (field && selectedIndices.value.has(idx)) selected.add(idx);
+        }
+      });
+    }
+    previewRows = usableRows;
+    captureTargets(allFields, usableRows);
     availableFields.value = allFields;
     matches.value = aggregated;
-    selectedIndices.value = computeDefaultSelections(aggregated);
+    selectedIndices.value = selected;
     llmFallbackHinted.value = computeLlmHint(aggregated);
     mode.value = 'table';
     tableInfo.value = {
       headers: table.headers,
       dataRowCount: want,
       formRowCount: rows.length,
-      truncatedRows: truncated,
+      truncatedRows: Math.max(0, want - rows.length),
     };
     dialogOpen.value = true;
   }
@@ -411,8 +556,12 @@ export function useFormAutoFill(deps: UseFormAutoFillDeps): UseFormAutoFillRetur
   }
 
   function closeDialog(): void {
-    cancelLlm();
     dialogOpen.value = false;
+    cancelRows();
+    cancelLlm();
+    previewRows = [];
+    availableFields.value = [];
+    previewTargets = new Map();
     matches.value = [];
     selectedIndices.value = new Set();
     llmFallbackHinted.value = false;
@@ -469,7 +618,8 @@ export function useFormAutoFill(deps: UseFormAutoFillDeps): UseFormAutoFillRetur
   }
 
   async function matchWithLlm(): Promise<void> {
-    if (!dialogOpen.value || llmLoading.value || !resolveOptions().allowLlmFallback) return;
+    if (addingRows || !dialogOpen.value || llmLoading.value || !resolveOptions().allowLlmFallback)
+      return;
     llmError.value = '';
     if (!deps.requestLlm) {
       llmError.value = '未配置模型连接，请先在设置中配置';
@@ -507,27 +657,42 @@ export function useFormAutoFill(deps: UseFormAutoFillDeps): UseFormAutoFillRetur
   }
 
   function confirmFill(): { filled: number; failed: number } {
-    if (llmLoading.value) return { filled: 0, failed: 0 };
-    cancelLlm();
+    if (!dialogOpen.value || llmLoading.value || addingRows) return { filled: 0, failed: 0 };
+    const confirmation = ++latestConfirmation;
+    const targets = previewTargets;
+    const selected = Array.from(selectedIndices.value, (idx) => matches.value[idx]);
+    const rows = mode.value === 'table' ? previewRows : null;
+    const root = buildScannerOptions()?.root;
+    const current = new Map(rescanPreview(rows).map((field) => [field.el, field]));
+    // 先消费本次确认，避免宿主在 input/change 回调中重入或替换待写入的预览。
+    closeDialog();
+    const confirmedRevision = revision;
     const records: FillRecord[] = [];
-    const selected = Array.from(selectedIndices.value);
+    let stale = 0;
     const o = resolveOptions();
     const fillOpts = { optionAliases: o.optionAliases };
-    for (const idx of selected) {
-      const m = matches.value[idx];
+    for (const m of selected) {
       if (!m?.field) continue;
-      const record = fillField(m.field, m.pair.value, fillOpts);
+      const target = targets.get(m.field.el);
+      if (
+        !target ||
+        revision !== confirmedRevision ||
+        !matchesPreview(m.field, current.get(m.field.el))
+      ) {
+        stale++;
+        continue;
+      }
+      const record = fillGuardedField(m.field, m.pair.value, fillOpts, target);
       records.push(record);
       if (record.success) highlightFilledField(m.field);
     }
     const filled = records.filter((r) => r.success).length;
-    const failed = records.length - filled;
+    const failed = records.length - filled + stale;
+    if (confirmation !== latestConfirmation) return { filled, failed };
+    undoScope = filled ? { root, rows } : null;
     lastFillRecords.value = records.filter((r) => r.success);
     toastSummary.value = { filled, failed };
     toastVisible.value = filled > 0 || failed > 0;
-    dialogOpen.value = false;
-    matches.value = [];
-    selectedIndices.value = new Set();
     if (toastTimer) clearTimeout(toastTimer);
     if (toastVisible.value) {
       toastTimer = setTimeout(() => {
@@ -539,15 +704,24 @@ export function useFormAutoFill(deps: UseFormAutoFillDeps): UseFormAutoFillRetur
   }
 
   function undoLastFill(): void {
-    if (lastFillRecords.value.length === 0) return;
-    undoFills(lastFillRecords.value);
-    clearFillHighlights();
+    const scope = undoScope;
+    if (!scope) return;
+    const records = lastFillRecords.value;
+    const undoRevision = revision;
+    // 先消费旧的撤销记录。宿主可能在 input/change 回调里开启并确认下一批。
+    undoScope = null;
     lastFillRecords.value = [];
-    toastVisible.value = false;
-    toastSummary.value = null;
-    if (toastTimer) {
-      clearTimeout(toastTimer);
-      toastTimer = null;
+    clearFillHighlights();
+    dismissToast();
+    const { root } = scope;
+    if (buildScannerOptions()?.root !== root) return;
+    const current = new Map(rescanPreview(scope.rows).map((field) => [field.el, field]));
+    for (const record of records) {
+      if (revision !== undoRevision) break;
+      const { field } = record;
+      if (root && !field.els.every((el) => root.contains(el))) continue;
+      // undoFills 依据本次记录验证最终值或尚在逐项执行的复选框组。
+      if (matchesPreview(field, current.get(field.el), false)) undoFills([record]);
     }
   }
 

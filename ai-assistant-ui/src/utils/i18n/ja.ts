@@ -371,7 +371,8 @@ export const ja: I18nMessages = {
   formFillPasteBannerFill: '自動入力',
   formFillPasteBannerDismiss: '無視',
   formFillTableSummary: 'テーブルモード · {dataRows} 行 × {cols} 列 → {formRows} 行に入力',
-  formFillTableTruncated: '{n} 行は入力されません（フォームの行が不足。onAddRow を設定で自動追加）',
+  formFillTableTruncated:
+    'フォームの行が {n} 行不足しています。追加後にプレビューを再確認してください。',
   skillStripLabel: 'クイックスキル',
   markdownBold: '太字（Ctrl+B）',
   markdownItalic: '斜体（Ctrl+I）',
