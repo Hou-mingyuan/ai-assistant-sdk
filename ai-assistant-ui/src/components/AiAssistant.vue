@@ -55,10 +55,10 @@
         aria-modal="true"
         :aria-labelledby="uid + '-title'"
         @keydown="trapFocus"
-        @dragover.prevent="onBodyDragOver"
-        @dragenter.prevent="onBodyDragEnter"
-        @dragleave.prevent="onBodyDragLeave"
-        @drop.prevent="onBodyDrop"
+        @dragover.prevent="!knowledgeOpen && onBodyDragOver($event)"
+        @dragenter.prevent="!knowledgeOpen && onBodyDragEnter($event)"
+        @dragleave.prevent="!knowledgeOpen && onBodyDragLeave($event)"
+        @drop.prevent="!knowledgeOpen && onBodyDrop($event)"
       >
         <div class="ai-panel-resize-overlay" aria-hidden="true">
           <div
@@ -73,6 +73,7 @@
 
         <AssistantHeader
           :uid="uid"
+          :private-title="knowledgeOpen ? knowledgeCopy.title : undefined"
           :panel-dragging="panelDragging"
           :panel-expanded="panelExpanded"
           :has-messages="messages.length > 0"
@@ -89,8 +90,37 @@
             sessionsDrawerOpen = false;
             edgeDockSettingsOpen = !edgeDockSettingsOpen;
           "
-          @start-new-session="startNewSession"
+          @start-new-session="startCurrentSession"
           @close-panel="isOpen = false"
+        >
+          <template v-if="options.knowledge" #mode>
+            <button
+              type="button"
+              class="ai-knowledge-toggle"
+              :class="{ active: knowledgeOpen }"
+              :disabled="loading || dragActive"
+              :aria-pressed="knowledgeOpen"
+              :aria-label="knowledgeOpen ? knowledgeCopy.back : knowledgeCopy.title"
+              :title="knowledgeOpen ? knowledgeCopy.back : knowledgeCopy.title"
+              @pointerdown.stop
+              @click.stop="toggleKnowledge"
+            >
+              <AssistantIcon :name="knowledgeOpen ? 'message-circle' : 'book-open'" :size="15" />
+              <span>{{ knowledgeOpen ? knowledgeCopy.back : knowledgeCopy.title }}</span>
+            </button>
+          </template>
+        </AssistantHeader>
+
+        <KnowledgeChat
+          v-if="knowledgeOpen && options.knowledge"
+          :key="knowledgeEpoch"
+          :base-url="options.baseUrl || '/ai-assistant'"
+          :token="options.accessToken"
+          :collection="options.knowledge.collection"
+          :label="options.knowledge.label"
+          :copy="knowledgeCopy"
+          :send-label="t.send"
+          :stop-label="t.stopGenerate"
         />
 
         <div class="ai-sr-only" aria-live="polite" aria-atomic="true">{{ a11yStatusText }}</div>
@@ -99,6 +129,7 @@
         </div>
 
         <SessionTabs
+          v-if="!knowledgeOpen"
           :sessions="multiSessions.sessions.value"
           :active-id="multiSessions.activeSessionId.value"
           :new-label="t.newSession"
@@ -120,6 +151,7 @@
         </Transition>
 
         <div
+          v-if="!knowledgeOpen"
           ref="bodyRef"
           class="ai-body"
           :class="{ 'ai-body-idle': !messages.length && !quickPrompts.length }"
@@ -172,20 +204,26 @@
         </div>
 
         <Transition name="ai-fade">
-          <div v-if="statusToastText" class="ai-status-toast" role="status" aria-live="polite">
+          <div
+            v-if="!knowledgeOpen && statusToastText"
+            class="ai-status-toast"
+            role="status"
+            aria-live="polite"
+          >
             {{ statusToastText }}
           </div>
         </Transition>
 
         <Transition name="ai-fade">
           <ScrollToBottomButton
-            v-if="showScrollToBottomBtn && !loading"
+            v-if="!knowledgeOpen && showScrollToBottomBtn && !loading"
             :label="t.scrollToBottom"
             @click="scrollToBottomClick"
           />
         </Transition>
 
         <ChatInputArea
+          v-if="!knowledgeOpen"
           ref="chatInputRef"
           v-model="input"
           :loading="loading"
@@ -380,6 +418,7 @@ import { useFabDrag } from '../composables/useFabDrag';
 import { useEdgeDockStyle } from '../composables/useEdgeDockStyle';
 import { usePanelGeometry } from '../composables/usePanelGeometry';
 import { usePanelFit } from '../composables/usePanelFit';
+import { knowledgeLabels } from '../utils/knowledgeLabels';
 import PromptStrip from './PromptStrip.vue';
 import { usePanelMemory } from '../composables/usePanelMemory';
 import { usePanelTransitions } from '../composables/usePanelTransitions';
@@ -410,6 +449,10 @@ import { DOCUMENT_ACCEPT_TYPES } from '../utils/fileTypes';
 import { useConnectionConfig, type ConnectionConfig } from '../composables/useConnectionConfig';
 
 const SessionsDrawer = defineAsyncComponent(() => import('./SessionsDrawer.vue'));
+// Single-file consumers can inline the import as a plain object without module markers.
+const KnowledgeChat = defineAsyncComponent(() =>
+  import('./KnowledgeChat.vue').then(({ default: component }) => component),
+);
 const FormAutoFillDialog = defineAsyncComponent(() => import('./FormAutoFillDialog.vue'));
 
 const MAX_RENDERED_MESSAGES = 60;
@@ -454,6 +497,9 @@ const fabButtonRef = ref<InstanceType<typeof FabButton> | null>(null);
 const chatInputRef = ref<InstanceType<typeof ChatInputArea> | null>(null);
 
 const isOpen = ref(false);
+const knowledgeOpen = ref(false);
+const knowledgeEpoch = ref(0);
+const knowledgeCopy = computed(() => knowledgeLabels[options.locale || 'en']);
 const fabHidden = ref(false);
 const input = ref('');
 const loading = ref(false);
@@ -1423,7 +1469,42 @@ watch(
   { deep: true },
 );
 
+function leaveKnowledge() {
+  knowledgeOpen.value = false;
+  knowledgeEpoch.value++;
+}
+
+function toggleKnowledge() {
+  if (knowledgeOpen.value) {
+    leaveKnowledge();
+    void nextTick(() => chatInputRef.value?.focusInput());
+  } else if (options.knowledge && !loading.value && !dragActive.value) {
+    edgeDockSettingsOpen.value = false;
+    sessionsDrawerOpen.value = false;
+    knowledgeOpen.value = true;
+  }
+}
+
+function startCurrentSession() {
+  if (knowledgeOpen.value) knowledgeEpoch.value++;
+  else startNewSession();
+}
+
+watch(
+  [
+    () => options.knowledge?.scopeKey,
+    () => options.knowledge?.collection,
+    () => !!options.knowledge,
+    () => options.tenantId,
+    hostBaseUrlRef,
+    hostAccessTokenRef,
+    multiSessions.activeSessionId,
+  ],
+  leaveKnowledge,
+  { flush: 'sync' },
+);
 watch(isOpen, (open) => {
+  if (!open) leaveKnowledge();
   dockRevealed.value = false;
   if (open) {
     void refreshChatModels();
@@ -1523,8 +1604,8 @@ const { trapFocus, onEscKeydown } = useAssistantKeyboard({
   edgeDockSettingsOpen,
   formAutoFillDialogOpen: formAutoFill.dialogOpen,
   onCloseFormAutoFillDialog: () => formAutoFill.closeDialog(),
-  clearMessages,
-  startNewSession,
+  clearMessages: () => (knowledgeOpen.value ? startCurrentSession() : clearMessages()),
+  startNewSession: startCurrentSession,
 });
 
 onMounted(() => {
@@ -1542,6 +1623,7 @@ onMounted(() => {
     }
   });
   window.addEventListener('resize', onWinResize);
+  window.addEventListener('pagehide', leaveKnowledge);
   window.addEventListener('keydown', onEscKeydown, true);
   document.addEventListener('mousedown', onDocPointerDown, true);
 });
@@ -1557,6 +1639,7 @@ onUnmounted(() => {
   streamAbortController = null;
   cleanupGeometry();
   window.removeEventListener('resize', onWinResize);
+  window.removeEventListener('pagehide', leaveKnowledge);
   window.removeEventListener('keydown', onEscKeydown, true);
   document.removeEventListener('mousedown', onDocPointerDown, true);
 });
@@ -1576,3 +1659,4 @@ defineExpose({ isOpen, messages, clearMessages });
 <style src="./styles/13-containment.css"></style>
 <style src="./styles/99-enterprise-overhaul.css"></style>
 <style src="./styles/100-fluid.css"></style>
+<style src="./styles/101-knowledge.css"></style>

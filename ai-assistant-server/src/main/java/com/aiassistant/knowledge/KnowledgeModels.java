@@ -317,9 +317,16 @@ public final class KnowledgeModels {
         }
     }
 
-    /**
-     * Grounding status reports the actual check performed, not a guarantee of answer correctness.
-     */
+    /** User-editable text and calendar selection. Contains no document text or identity. */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record AnswerRefinement(
+            String query,
+            String asOf,
+            String basis,
+            Integer effectiveYear,
+            Integer sourceListStart) {}
+
+    /** Grounding status reports the check performed, not a guarantee of answer correctness. */
     public record AnswerResult(
             String answer,
             List<Evidence> evidence,
@@ -327,11 +334,56 @@ public final class KnowledgeModels {
             String groundingStatus,
             boolean modelCalled,
             List<String> limitations,
-            @JsonInclude(JsonInclude.Include.NON_NULL) List<Claim> claims) {
+            @JsonInclude(JsonInclude.Include.NON_NULL) List<Claim> claims,
+            @JsonInclude(JsonInclude.Include.NON_NULL) AnswerRefinement refinement) {
         public AnswerResult {
             evidence = List.copyOf(evidence);
             limitations = List.copyOf(limitations);
             claims = claims == null ? null : List.copyOf(claims);
+        }
+
+        public AnswerResult(
+                String answer,
+                List<Evidence> evidence,
+                String retrievalMode,
+                String groundingStatus,
+                boolean modelCalled,
+                List<String> limitations,
+                List<Claim> claims) {
+            this(
+                    answer,
+                    evidence,
+                    retrievalMode,
+                    groundingStatus,
+                    modelCalled,
+                    limitations,
+                    claims,
+                    null);
+        }
+
+        AnswerResult withRefinement(KnowledgeDateResolver.Resolution resolution) {
+            // Never locate the appendix by searching arbitrary model text for a source label.
+            Integer suffix = null;
+            if (!evidence.isEmpty()) {
+                String list = KnowledgeSourceFormatter.sourceList(evidence);
+                if (answer.endsWith(list)) suffix = answer.length() - list.length();
+            }
+            var next =
+                    new AnswerRefinement(
+                            resolution.query(),
+                            resolution.asOf(),
+                            resolution.basis(),
+                            resolution.effectiveYear(),
+                            suffix);
+            return new AnswerResult(
+                    answer,
+                    evidence,
+                    retrievalMode,
+                    groundingStatus,
+                    modelCalled,
+                    limitations,
+                    claims,
+                    next);
         }
 
         public AnswerResult(

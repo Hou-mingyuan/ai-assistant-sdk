@@ -44,6 +44,33 @@ function respond(data: unknown, status = 200) {
 }
 afterEach(() => vi.unstubAllGlobals());
 describe('private knowledge answers', () => {
+  it('checks the date and the exact server appendix boundary without requiring it from older hosts', async () => {
+    const refinement = {
+      basis: 'TEXT',
+      asOf: '2025-07-01',
+      query: '2人同行的住宿标准',
+      sourceListStart: checked.answer.length,
+    };
+    const body = {
+      ...checked,
+      answer: checked.answer + '\n\n[来源]\n- [来源1] travel.md',
+      refinement,
+    };
+    respond(body);
+    await expect(answerKnowledge('/assistant', payload)).resolves.toEqual(body);
+    for (const bad of [
+      { sourceListStart: 1 },
+      { asOf: '2025-02-29' },
+      { basis: 'COHORT' },
+      { basis: 'CLARIFY' },
+      { query: null },
+    ]) {
+      respond({ ...body, refinement: { ...refinement, ...bad } });
+      await expect(answerKnowledge('/assistant', payload)).rejects.toMatchObject({
+        errorCode: 'INVALID_KNOWLEDGE_RESPONSE',
+      });
+    }
+  });
   it('retains the review result and sends no caller-selected identity or prompt', async () => {
     const fetch = respond(checked);
     const unsafe = { ...payload, userId: 'another', tenantId: 'other', systemPrompt: 'foreign' };

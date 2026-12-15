@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync, realpathSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as sdk from '@ai-assistant/vue/core';
 
 const port = process.argv[2];
@@ -35,6 +35,8 @@ const ask = (question, asOf) => sdk.answerKnowledge(base, {collection, question,
 const clarification = await ask('昨天到今天的住宿标准', '2025-07-01');
 assert.equal(clarification.groundingStatus,'date_clarification');
 assert.equal(clarification.modelCalled,false);
+assert.equal(clarification.refinement.query,'住宿标准');
+assert.equal(clarification.refinement.basis,'CLARIFY');
 assert.deepEqual(clarification.evidence,[]);
 const answer = await ask('截至2025-07-01，2人同行的上海住宿 ROOM-210');
 assert.equal(answer.groundingStatus,'evidence_provided_unverified');
@@ -42,6 +44,12 @@ assert.equal(answer.modelCalled,true);
 assert.equal(answer.evidence[0].documentId, first.id);
 assert.equal(answer.evidence[0].version, second.version);
 assert.equal(answer.evidence[0].text, hit.text);
+assert.equal(answer.refinement.query,'2人同行的上海住宿 ROOM-210');
+assert.equal(answer.refinement.asOf,'2025-07-01');
+if (process.argv[3]) {
+  const {checkWidget}=await import(pathToFileURL(process.argv[3]).href);
+  await checkWidget(base,collection);
+}
 await sdk.deleteKnowledgeDocument(base, first.id, collection, options);
 const missing = await ask('ROOM-210','2025-07-01');
 assert.equal(missing.groundingStatus,'no_evidence');

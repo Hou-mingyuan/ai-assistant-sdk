@@ -97,7 +97,8 @@ public final class KnowledgeAnswerService {
                     HttpStatus.BAD_REQUEST, "Invalid knowledge asOf date");
         }
         return answerResolved(
-                scope, collection, resolution.query(), limit, model, request, resolution);
+                        scope, collection, resolution.query(), limit, model, request, resolution)
+                .withRefinement(resolution);
     }
 
     /** Executes an admission snapshot without reparsing historical questions or relative dates. */

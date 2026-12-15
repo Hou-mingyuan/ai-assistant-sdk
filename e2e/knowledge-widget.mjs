@@ -1,0 +1,138 @@
+// Runs in the disposable, installed-tarball consumer with KnowledgeLifecycleHttpTest.
+// Only GET models and POST knowledge/answer reach the authenticated loopback host.
+import { chromium } from "@playwright/test";
+import { build } from "vite";
+import assert from "node:assert/strict";
+import { writeFileSync } from "node:fs";
+import { resolve } from "node:path";
+
+export async function checkWidget(base, collection) {
+    const { origin } = new URL(base);
+    assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/);
+    assert.match(collection, /^kb-[a-f\d-]+$/);
+    writeFileSync(
+        "index.html",
+        `<!doctype html><html lang="zh"><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <style>body{margin:0;background:#e9edf4}</style><div id="app"></div><script type="module">
+    import {createApp} from 'vue';
+    import {AiAssistant} from '@ai-assistant/vue/core';
+    import '@ai-assistant/vue/dist/style.css';
+    const app=createApp(AiAssistant);
+    app.provide('ai-assistant-options',{locale:'zh',baseUrl:'/helper',accessToken:'local-fixture',
+      persistHistory:true,knowledge:{collection:'${collection}',label:'差旅制度',scopeKey:'one'}});
+    app.mount('#app');
+    </script></html>`,
+    );
+    await build({
+        configFile: false,
+        logLevel: "silent",
+        build: {
+            outDir: "widget-dist",
+            rollupOptions: { external: ["mermaid"] },
+        },
+    });
+    const browser = await chromium.launch({
+        headless: true,
+        chromiumSandbox: true,
+        args: ["--no-proxy-server"],
+    });
+    try {
+        const page = await browser.newPage({
+            reducedMotion: "reduce",
+            viewport: { width: 1100, height: 790 },
+        });
+        page.setDefaultTimeout(6000);
+        const errors = [],
+            requests = [];
+        page.on("pageerror", (e) => errors.push(e.message));
+        await page.route("**/*", (route) => {
+            const request = route.request(),
+                url = new URL(request.url()),
+                path = url.pathname;
+            if (url.origin === origin) {
+                if (
+                    request.method() === "GET" &&
+                    (path === "/" || /^\/assets\/[\w.-]+$/.test(path))
+                ) {
+                    return route.fulfill({
+                        path: resolve(
+                            "widget-dist",
+                            path === "/" ? "index.html" : path.slice(1),
+                        ),
+                    });
+                }
+                if (request.method() === "GET" && path === "/helper/models")
+                    return route.continue();
+                if (
+                    request.method() === "POST" &&
+                    path === "/helper/knowledge/answer"
+                ) {
+                    requests.push(request.postDataJSON());
+                    return route.continue();
+                }
+            }
+            errors.push(path);
+            return route.abort();
+        });
+        const get = (s) => page.locator(s);
+        await page.goto(origin);
+        await get(".ai-fab").press("Enter");
+        const draft = "普通草稿保留";
+        await get(".ai-footer-textarea").fill(draft);
+        await get(".ai-knowledge-toggle").click();
+        const input = get(".ai-kb-footer textarea"),
+            date = get(".ai-kb-calendar input");
+        const question = "截至2025-07-01，2人同行的上海住宿 ROOM-210";
+        await input.fill(question);
+        await date.fill("2025-06-30");
+        await input.press("Enter");
+        await get(".ai-kb-hint").waitFor();
+        assert.equal(await input.inputValue(), "2人同行的上海住宿 ROOM-210");
+        assert.equal(await date.inputValue(), "");
+        assert.ok(await get(".ai-kb-footer .ai-send").isDisabled());
+        await input.press("Enter");
+        assert.equal(requests.length, 1);
+        await date.fill("2025-07-01");
+        await get(".ai-kb-footer .ai-send").click();
+        await get(".ai-kb-source summary").click();
+        assert.equal(
+            await get(".ai-kb-source p").innerText(),
+            "ROOM-210 上海住宿 680 元",
+        );
+        assert.equal(await get(".ai-kb-source mark").count(), 0);
+        assert.deepEqual(requests, [
+            { collection, question, asOf: "2025-06-30" },
+            {
+                collection,
+                question: "2人同行的上海住宿 ROOM-210",
+                asOf: "2025-07-01",
+            },
+        ]);
+        await page.setViewportSize({ width: 360, height: 760 });
+        await get(".ai-kb-actions button").last().click();
+        assert.equal(await input.inputValue(), "2人同行的上海住宿 ROOM-210\n");
+        assert.equal(await date.inputValue(), "2025-07-01");
+        assert.equal(requests.length, 2);
+        assert.ok(
+            await get(".ai-panel").evaluate(
+                (el) => el.scrollWidth <= el.clientWidth + 1,
+            ),
+        );
+        await get(".ai-knowledge-toggle").click();
+        assert.equal(await get(".ai-footer-textarea").inputValue(), draft);
+        await get(".ai-knowledge-toggle").click();
+        await input.waitFor();
+        assert.equal(await get(".ai-kb-turn").count(), 0);
+        assert.equal(await input.inputValue(), "");
+        assert.ok(
+            !/ROOM-210|680 元/.test(
+                await page.evaluate(() => JSON.stringify(localStorage)),
+            ),
+        );
+        assert.deepEqual(errors, []);
+        console.error("KNOWLEDGE_WIDGET_OK", browser.version());
+    } finally {
+        await browser.close();
+    }
+}

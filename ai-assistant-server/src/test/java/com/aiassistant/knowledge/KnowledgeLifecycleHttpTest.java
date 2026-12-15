@@ -155,10 +155,27 @@ class KnowledgeLifecycleHttpTest {
             assertEquals("date_clarification", range.required("groundingStatus").asText());
             assertFalse(range.required("modelCalled").asBoolean());
             assertTrue(range.required("evidence").isEmpty());
+            assertEquals("住宿标准", range.at("/refinement/query").asText());
+            assertEquals("CLARIFY", range.at("/refinement/basis").asText());
+            assertFalse(range.at("/refinement/asOf").isTextual());
+            var conflict = send(ask("截至2025-07-01，2人同行的住宿标准", "2025-06-30"), 200);
+            assertEquals("date_clarification", conflict.required("groundingStatus").asText());
+            assertEquals("2人同行的住宿标准", conflict.at("/refinement/query").asText());
+            assertFalse(conflict.at("/refinement/asOf").isTextual());
+            var revised = send(ask(conflict.at("/refinement/query").asText(), "2025-07-01"), 200);
+            assertEquals("2025-07-01", revised.at("/refinement/asOf").asText());
+            assertEquals("EXPLICIT", revised.at("/refinement/basis").asText());
+            assertEquals(uploaded.required("id"), revised.at("/evidence/0/documentId"));
             var before = send(ask("2人同行的住宿标准", "2025-06-30"), 200);
             assertEquals("no_evidence", before.required("groundingStatus").asText());
             assertFalse(before.required("modelCalled").asBoolean());
             var answer = send(ask(question, null), 200);
+            assertEquals("TEXT", answer.at("/refinement/basis").asText());
+            assertEquals("2人同行的住宿标准", answer.at("/refinement/query").asText());
+            int suffix = answer.at("/refinement/sourceListStart").intValue();
+            assertTrue(
+                    suffix > 0
+                            && answer.required("answer").asText().startsWith("\n\n[来源]\n", suffix));
             assertTrue(answer.required("modelCalled").asBoolean());
             assertEquals(
                     "evidence_provided_unverified", answer.required("groundingStatus").asText());
@@ -234,18 +251,22 @@ class KnowledgeLifecycleHttpTest {
         assertEquals("knowledge-package.mjs", script.getFileName().toString());
         assertEquals(
                 -1, java.nio.file.Files.mismatch(Path.of("../e2e/knowledge-package.mjs"), script));
+        boolean browser = "true".equals(System.getenv("ASSISTANT_TEST_KNOWLEDGE_WIDGET"));
+        var command = new ProcessBuilder("node", script.toString(), Integer.toString(port));
+        if (browser)
+            command.command().add(Path.of("../e2e/knowledge-widget.mjs").toRealPath().toString());
         var receipt = directory.resolve("consumer-result.txt");
         var process =
-                new ProcessBuilder("node", script.toString(), Integer.toString(port))
-                        .directory(script.getParent().toFile())
+                command.directory(script.getParent().toFile())
                         .redirectError(ProcessBuilder.Redirect.INHERIT)
                         .redirectOutput(receipt.toFile())
                         .start();
         try {
-            assertTrue(process.waitFor(45, java.util.concurrent.TimeUnit.SECONDS));
+            assertTrue(process.waitFor(browser ? 90 : 45, java.util.concurrent.TimeUnit.SECONDS));
             assertEquals(0, process.exitValue());
             var proof = java.nio.file.Files.readString(receipt).trim();
             assertTrue(proof.matches("KNOWLEDGE_PACKAGE_OK [a-f0-9]{64}"));
+            if (browser) System.out.println("KNOWLEDGE_WIDGET_OK");
             System.out.println(proof);
         } finally {
             if (process.isAlive()) process.destroyForcibly();

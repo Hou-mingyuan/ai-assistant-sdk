@@ -18,6 +18,12 @@ export interface AiAssistantOptions {
   panelStateStorageKey?: string;
   locale?: 'en' | 'zh' | 'ja' | 'ko';
   accessToken?: string;
+  /**
+   * Opt in to a separate, memory-only private knowledge view. The host resolves
+   * permissions on each request. Change scopeKey on sign-out or account switch
+   * when keeping a reactive options object mounted. Never put credentials there.
+   */
+  knowledge?: { collection?: string; label?: string; scopeKey?: string };
   /** Optional tenant partition sent as the validated `X-Tenant-Id` header. */
   tenantId?: string;
   /** 与 @error 事件并行，便于接入监控/日志 */
