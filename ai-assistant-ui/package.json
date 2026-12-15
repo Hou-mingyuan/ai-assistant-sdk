@@ -25,6 +25,12 @@
       "import": "./dist/core.mjs",
       "require": "./dist/core.umd.cjs"
     },
+    "./controls": {
+      "types": "./dist/entries/controls.d.ts",
+      "import": "./dist/controls.mjs",
+      "require": "./dist/controls.cjs"
+    },
+    "./controls.css": "./dist/controls.css",
     "./form-fill": {
       "types": "./dist/entries/form-fill.d.ts",
       "import": "./dist/form-fill.mjs",
@@ -51,7 +57,7 @@
   "scripts": {
     "dev": "vite",
     "build": "npm run build:publish",
-    "build:lib": "vite build",
+    "build:lib": "vite build && vite build --mode controls",
     "build:publish": "npm run build:lib && cross-env BUILD_TARGET=wc PRESERVE_DIST=true vite build && npm run build:types && npm run check:exports",
     "build:wc": "cross-env BUILD_TARGET=wc vite build",
     "build:types": "vue-tsc --declaration --emitDeclarationOnly --outDir dist && node -e \"require('node:fs').copyFileSync('src/types/api-generated.d.ts', 'dist/types/api-generated.d.ts')\"",

@@ -12,7 +12,10 @@ export interface UseCommandPaletteOptions {
   commands?: CommandItem[];
 }
 
-const DEFAULT_SHORTCUT = navigator.platform.toLowerCase().includes('mac') ? 'Meta+K' : 'Ctrl+K';
+const DEFAULT_SHORTCUT =
+  typeof navigator !== 'undefined' && navigator.platform?.toLowerCase().includes('mac')
+    ? 'Meta+K'
+    : 'Ctrl+K';
 
 function parseShortcut(s: string): {
   key: string;

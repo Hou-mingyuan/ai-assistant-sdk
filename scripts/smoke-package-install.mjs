@@ -4,6 +4,7 @@
  * and check runtime resolution and strict TypeScript from that consumer.
  */
 import fs from "node:fs";
+import { createHash } from "node:crypto";
 import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
@@ -17,6 +18,8 @@ const packageDir = path.join(root, "ai-assistant-ui");
 const EXPORTS = [
     "@ai-assistant/vue",
     "@ai-assistant/vue/core",
+    "@ai-assistant/vue/controls",
+    "@ai-assistant/vue/controls.css",
     "@ai-assistant/vue/form-fill",
     "@ai-assistant/vue/plugin",
     "@ai-assistant/vue/wc",
@@ -27,6 +30,8 @@ export function buildConsumerProbe(packageName) {
     const imports = [
         packageName,
         `${packageName}/core`,
+        `${packageName}/controls`,
+        `${packageName}/controls.css`,
         `${packageName}/form-fill`,
         `${packageName}/plugin`,
         `${packageName}/wc`,
@@ -35,6 +40,9 @@ export function buildConsumerProbe(packageName) {
     return [
         "import { createRequire } from 'node:module';",
         "const require = createRequire(import.meta.url);",
+        `for (const controls of [await import('${packageName}/controls'), require('${packageName}/controls')]) {`,
+        "  if (!controls.ColorThemeSwitcher || !controls.CommandPalette || typeof controls.useCommandPalette !== 'function') throw new Error('Missing host controls');",
+        "}",
         "",
         ...imports.map(
             (specifier) => `console.log(import.meta.resolve('${specifier}'));`,
@@ -51,6 +59,8 @@ export function buildTypeProbe(packageName) {
 /// <reference types="vite/client" />
 import { postChat, type ChatPayload } from '${packageName}';
 import { streamChat, type ChatResult } from '${packageName}/core';
+import { ColorThemeSwitcher, CommandPalette, useCommandPalette } from '${packageName}/controls';
+import '${packageName}/controls.css';
 import { searchKnowledge, type KnowledgeSearchPayload } from '${packageName}';
 import { answerKnowledge, type KnowledgeAnswerPayload } from '${packageName}';
 import { answerKnowledge as answerCore, type KnowledgeAnswerResult } from '${packageName}/core';
@@ -61,6 +71,9 @@ import { registerAiAssistant } from '${packageName}/wc';
 import '${packageName}/dist/style.css';
 
 const chat: ChatPayload = { text: '你好', action: 'chat' };
+useCommandPalette({ shouldHandleShortcut: event => !event.defaultPrevented });
+// @ts-expect-error Shortcut handlers receive a keyboard event.
+useCommandPalette({ shouldHandleShortcut: (event: number) => !!event });
 const reply: Promise<ChatResult> = postChat('/ai-assistant', chat);
 streamChat('/ai-assistant', chat);
 parseFormData('地区：上海');
@@ -103,6 +116,33 @@ function npm(args, cwd) {
     } else {
         run("npm", args, cwd);
     }
+}
+
+// Test a real copy outside the monorepo. Never copy local env files or reuse
+// a workspace link, even when the local and published versions have the same name.
+function checkPlayground(directory, tarballName) {
+    const source = path.join(root, "ai-assistant-vue-playground");
+    const target = path.join(directory, "playground");
+    fs.mkdirSync(target);
+    for (const name of ["src", "index.html", "tsconfig.json", "tsconfig.node.json",
+        "vite.config.ts", "vitest.config.ts", "package-lock.json"]) {
+        fs.cpSync(path.join(source, name), path.join(target, name), { recursive: true });
+    }
+    const pkg = JSON.parse(fs.readFileSync(path.join(source, "package.json"), "utf8"));
+    pkg.dependencies["@ai-assistant/vue"] = "file:../" + tarballName;
+    fs.writeFileSync(path.join(target, "package.json"), JSON.stringify(pkg));
+    npm(["install", "--no-audit", "--no-fund", "--ignore-scripts"], target);
+    const lock = JSON.parse(fs.readFileSync(path.join(target, "package-lock.json"), "utf8"));
+    const dependency = lock.packages["node_modules/@ai-assistant/vue"];
+    const expected = "sha512-" + createHash("sha512")
+        .update(fs.readFileSync(path.join(directory, tarballName))).digest("base64");
+    const installed = path.join(target, "node_modules/@ai-assistant/vue");
+    if (dependency?.integrity !== expected || fs.realpathSync(installed) !== installed) {
+        throw new Error("Playground did not install the current SDK tarball");
+    }
+    npm(["run", "typecheck"], target);
+    npm(["test", "--", "--maxWorkers=2"], target);
+    npm(["run", "build", "--", "--manifest"], target);
 }
 
 if (isCli) {
@@ -172,6 +212,9 @@ if (isCli) {
             tempDir,
         );
 
+        if (process.argv.includes("--check-playground")) {
+            checkPlayground(tempDir, tarballName);
+        }
         if (process.argv.includes("--prepare-knowledge")) {
             const script = path.join(tempDir, "knowledge-package.mjs");
             fs.copyFileSync(path.join(root, "e2e/knowledge-package.mjs"), script);

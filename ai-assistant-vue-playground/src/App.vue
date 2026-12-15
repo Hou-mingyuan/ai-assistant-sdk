@@ -542,7 +542,6 @@
 <script setup lang="ts">
 import {
   computed,
-  defineAsyncComponent,
   ref,
   onMounted,
   onBeforeUnmount,
@@ -558,12 +557,8 @@ import {
   LoaderCircle,
   TriangleAlert,
 } from "@lucide/vue";
-import ColorThemeSwitcher from "../../ai-assistant-ui/src/components/ColorThemeSwitcher.vue";
-import { useCommandPalette } from "../../ai-assistant-ui/src/composables/useCommandPalette";
-
-const CommandPalette = defineAsyncComponent(
-  () => import("../../ai-assistant-ui/src/components/CommandPalette.vue"),
-);
+import { ColorThemeSwitcher, CommandPalette, useCommandPalette } from "@ai-assistant/vue/controls";
+import "@ai-assistant/vue/controls.css";
 
 const assistantMounted = ref(false);
 const assistantLoading = ref(false);
@@ -2145,27 +2140,17 @@ code {
 .assistant-loader-fab {
   width: 58px;
   height: 58px;
-  border: 1px solid rgba(255, 255, 255, 0.36);
+  border: 2px solid transparent;
   border-radius: 999px;
   color: #ffffff;
   background:
-    radial-gradient(
-      circle at 32% 22%,
-      rgba(255, 255, 255, 0.48) 0%,
-      transparent 46%
-    ),
-    linear-gradient(
-      145deg,
-      var(--demo-primary-via, #2457d6) 0%,
-      var(--demo-primary-from, #163b8c) 56%,
-      var(--demo-primary-to, #5b8def) 100%
-    );
-  background-size: 150% 150%;
+    linear-gradient(145deg, #30384f, #101220 75%) padding-box,
+    linear-gradient(111deg, #79cafa, #9686fc 33%, #e3a4dc 63%, #ffbc83 90%) border-box;
+  background-size: 100% 100%, 160% 160%;
   box-shadow:
-    0 16px 32px -10px
-      color-mix(in srgb, var(--demo-primary-via, #2457d6) 48%, transparent),
-    inset 0 2px 3px rgba(255, 255, 255, 0.52),
-    inset 0 -6px 12px rgba(0, 0, 0, 0.28);
+    0 8px 20px #18285530,
+    -3px 1px 14px #6e8cf855,
+    4px -1px 12px #ffa38655;
   animation:
     assistantLoaderFloat 3.8s ease-in-out infinite,
     assistantLoaderAurora 5.2s ease-in-out infinite;
