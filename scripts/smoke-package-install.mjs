@@ -52,6 +52,8 @@ export function buildTypeProbe(packageName) {
 import { postChat, type ChatPayload } from '${packageName}';
 import { streamChat, type ChatResult } from '${packageName}/core';
 import { searchKnowledge, type KnowledgeSearchPayload } from '${packageName}';
+import { answerKnowledge, type KnowledgeAnswerPayload } from '${packageName}';
+import { answerKnowledge as answerCore, type KnowledgeAnswerResult } from '${packageName}/core';
 import { getKnowledgeIngestion, type KnowledgeIngestionJob } from '${packageName}/core';
 import { parseFormData } from '${packageName}/form-fill';
 import { aiAssistantPlugin } from '${packageName}/plugin';
@@ -66,6 +68,11 @@ aiAssistantPlugin({ baseUrl: '/ai-assistant' });
 registerAiAssistant();
 const payload: KnowledgeSearchPayload = { query: '上海住宿', asOf: '2025-07-01' };
 searchKnowledge('/ai-assistant', payload);
+const question: KnowledgeAnswerPayload = { question: '上海住宿标准', asOf:'2025-07-01' };
+const result:Promise<KnowledgeAnswerResult> = answerKnowledge('/ai-assistant',question);
+answerCore('/ai-assistant',question).then(value=>value.claims?.[0]?.citations[0]?.quote);
+// @ts-expect-error The host resolves identity.
+answerCore('/ai-assistant', {question:'上海住宿标准', tenantId:'other'});
 const job: Promise<KnowledgeIngestionJob> = getKnowledgeIngestion('/ai-assistant', 'example-id');
 // @ts-expect-error The browser cannot select a trusted user in the request body.
 const untrusted: KnowledgeSearchPayload = { query: '政策', userId: 'other' };

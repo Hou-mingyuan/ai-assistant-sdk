@@ -70,6 +70,20 @@ public final class KnowledgeEmployeeAudience {
                     ? UNDECLARED_QUALIFICATION
                     : "";
         }
+
+        public KnowledgeGrounding.Generation checkClaims(
+                KnowledgeGrounding.Generation generated, List<KnowledgeModels.Evidence> evidence) {
+            if (!generated.supported() || claimsCovered(evidence, generated.claims()))
+                return generated;
+            var limitations = new java.util.ArrayList<>(generated.limitations());
+            limitations.add(
+                    "The comparison's published citations did not cover both declared employee audiences");
+            return new KnowledgeGrounding.Generation(
+                    "当前主张未覆盖两类员工的制度依据，无法提供完整比较，请补充对应来源。",
+                    "insufficient_support",
+                    List.of(),
+                    limitations);
+        }
     }
 
     public static Selection resolve(String currentQuestion) {

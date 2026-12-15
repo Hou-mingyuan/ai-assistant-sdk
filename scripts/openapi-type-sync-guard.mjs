@@ -33,6 +33,7 @@ const CONTRACT_FILES = new Set([
   'ai-assistant-server/src/main/java/com/aiassistant/model/SessionData.java',
   'ai-assistant-server/src/main/java/com/aiassistant/model/UrlPreviewResponse.java',
   'ai-assistant-server/src/main/java/com/aiassistant/knowledge/KnowledgeController.java',
+  'ai-assistant-server/src/main/java/com/aiassistant/knowledge/KnowledgeAnswerController.java',
   'ai-assistant-server/src/main/java/com/aiassistant/knowledge/KnowledgeIngestionController.java',
   'ai-assistant-server/src/main/java/com/aiassistant/knowledge/KnowledgeModels.java',
   'ai-assistant-server/src/main/java/com/aiassistant/knowledge/KnowledgePolicy.java',

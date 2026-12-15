@@ -2,10 +2,13 @@ package com.aiassistant.knowledge;
 
 import com.aiassistant.knowledge.embedding.EmbeddingProvider;
 import com.aiassistant.knowledge.rerank.KnowledgeReranker;
+import com.aiassistant.service.LlmService;
+import com.aiassistant.service.llm.UpstreamConfigResolver;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Clock;
 import java.time.ZoneId;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -67,5 +70,25 @@ public class KnowledgeConfiguration {
     public KnowledgeIngestionController knowledgeIngestionController(
             KnowledgeIngestionService service, KnowledgeIdentityResolver identities) {
         return new KnowledgeIngestionController(service, identities);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    @ConditionalOnBean({LlmService.class, UpstreamConfigResolver.class})
+    public KnowledgeAnswerService knowledgeAnswerService(
+            KnowledgeService knowledge,
+            LlmService llm,
+            UpstreamConfigResolver upstreamResolver,
+            KnowledgeProperties properties,
+            KnowledgeDateResolver dates) {
+        return new KnowledgeAnswerService(knowledge, llm, upstreamResolver, properties, dates);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    @ConditionalOnBean(KnowledgeAnswerService.class)
+    public KnowledgeAnswerController knowledgeAnswerController(
+            KnowledgeAnswerService answers, KnowledgeIdentityResolver identities) {
+        return new KnowledgeAnswerController(answers, identities);
     }
 }

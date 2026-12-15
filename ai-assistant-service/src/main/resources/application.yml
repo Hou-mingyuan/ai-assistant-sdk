@@ -88,6 +88,11 @@ ai-assistant:
   # Requires a host-authenticated servlet Principal; a shared assistant token is not a user.
   knowledge:
     enabled: ${AI_ASSISTANT_KNOWLEDGE_ENABLED:false}
+    # Independent consent to send authorized snippets to a client-selected model endpoint.
+    allow-client-upstream: ${AI_ASSISTANT_KNOWLEDGE_ALLOW_CLIENT_UPSTREAM:false}
+    grounding:
+      enabled: ${AI_ASSISTANT_KNOWLEDGE_GROUNDING_ENABLED:false}
+      review-model: ${AI_ASSISTANT_KNOWLEDGE_GROUNDING_REVIEW_MODEL:}
     # Default calendar for searches without an explicit asOf date.
     business-timezone: ${AI_ASSISTANT_KNOWLEDGE_BUSINESS_TIMEZONE:UTC}
     directory: ${AI_ASSISTANT_KNOWLEDGE_DIRECTORY:${user.home}/.ai-assistant/knowledge}

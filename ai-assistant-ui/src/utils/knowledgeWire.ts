@@ -1,5 +1,6 @@
 import type {
   KnowledgeCapabilities,
+  KnowledgeAnswerResult,
   KnowledgeDocument,
   KnowledgeIngestionJob,
   KnowledgeEvidence,
@@ -125,6 +126,88 @@ function isKnowledgeRetrievalResult(value: unknown): value is Record<string, unk
     Array.isArray(value.limitations) &&
     value.limitations.every((limitation) => typeof limitation === 'string')
   );
+}
+
+/** Exact quote validation checks provenance, not whether a claim is true. */
+function isCitation(value: unknown, evidence: KnowledgeEvidence[]): boolean {
+  if (
+    !isRecord(value) ||
+    Object.keys(value).length !== 4 ||
+    typeof value.source !== 'string' ||
+    !/^来源[1-6]$/.test(value.source) ||
+    typeof value.quote !== 'string' ||
+    !value.quote.trim() ||
+    value.quote.length > 8000 ||
+    !isNonnegativeInteger(value.quoteCharStart) ||
+    !isNonnegativeInteger(value.quoteCharEnd)
+  )
+    return false;
+  const item = evidence[Number(value.source.slice(2)) - 1];
+  if (!item) return false;
+  const start = value.quoteCharStart - item.charStart;
+  const end = value.quoteCharEnd - item.charStart;
+  return (
+    start >= 0 &&
+    end > start &&
+    end <= item.text.length &&
+    isUtf16Boundary(item.text, start) &&
+    isUtf16Boundary(item.text, end) &&
+    item.text.slice(start, end) === value.quote
+  );
+}
+
+function isReviewedClaims(value: unknown, evidence: KnowledgeEvidence[]): boolean {
+  if (!Array.isArray(value) || value.length === 0 || value.length > 32) return false;
+  const ids = new Set<string>();
+  return value.every((claim) => {
+    if (
+      !isRecord(claim) ||
+      Object.keys(claim).length !== 3 ||
+      typeof claim.id !== 'string' ||
+      claim.id.length > 64 ||
+      !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}-c[1-9][0-9]*$/i.test(claim.id) ||
+      ids.has(claim.id) ||
+      typeof claim.text !== 'string' ||
+      !claim.text.trim() ||
+      claim.text.length > 8000 ||
+      !Array.isArray(claim.citations) ||
+      claim.citations.length === 0 ||
+      claim.citations.length > 8 ||
+      !claim.citations.every((citation) => isCitation(citation, evidence))
+    )
+      return false;
+    ids.add(claim.id);
+    return true;
+  });
+}
+
+export function isKnowledgeAnswerResult(value: unknown): value is KnowledgeAnswerResult {
+  if (
+    !isKnowledgeRetrievalResult(value) ||
+    typeof value.answer !== 'string' ||
+    !value.answer.trim() ||
+    typeof value.modelCalled !== 'boolean' ||
+    !Array.isArray(value.evidence) ||
+    value.evidence.length > 6
+  )
+    return false;
+  const emptyClaims = value.claims == null || (Array.isArray(value.claims) && !value.claims.length);
+  const hasSources = value.evidence.length > 0;
+  switch (value.groundingStatus) {
+    case 'no_evidence':
+    case 'policy_conflict':
+    case 'date_clarification':
+    case 'audience_clarification':
+      return !value.modelCalled && !hasSources && emptyClaims;
+    case 'evidence_provided_unverified':
+      return value.modelCalled && hasSources && emptyClaims;
+    case 'insufficient_support':
+      return value.modelCalled && hasSources && Array.isArray(value.claims) && emptyClaims;
+    case 'claims_model_checked':
+      return value.modelCalled && hasSources && isReviewedClaims(value.claims, value.evidence);
+    default:
+      return false;
+  }
 }
 
 export function isKnowledgeSearchResult(value: unknown): value is KnowledgeSearchResult {

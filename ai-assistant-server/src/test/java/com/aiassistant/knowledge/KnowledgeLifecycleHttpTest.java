@@ -130,6 +130,62 @@ class KnowledgeLifecycleHttpTest {
                 .POST(HttpRequest.BodyPublishers.ofString(query));
     }
 
+    private HttpRequest.Builder ask(String question, String asOf) {
+        var payload =
+                mapper.createObjectNode().put("collection", "policy").put("question", question);
+        if (asOf != null) payload.put("asOf", asOf);
+        return request("answer")
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(payload.toString()));
+    }
+
+    @Test
+    void answerNeedsIdentityAndUsesOnlyApplicablePrivateSources() throws Exception {
+        String question = "截至2025-07-01，2人同行的住宿标准";
+        send(ask(question, null), 401);
+        host.user.set(ALICE);
+        var uploaded =
+                send(
+                        upload(
+                                "documents?collection=policy&policyKey=room&effectiveFrom=2025-07-01",
+                                "2人同行的住宿标准为每晚680元。"),
+                        201);
+        try {
+            var range = send(ask("昨天到今天的住宿标准", "2025-07-01"), 200);
+            assertEquals("date_clarification", range.required("groundingStatus").asText());
+            assertFalse(range.required("modelCalled").asBoolean());
+            assertTrue(range.required("evidence").isEmpty());
+            var before = send(ask("2人同行的住宿标准", "2025-06-30"), 200);
+            assertEquals("no_evidence", before.required("groundingStatus").asText());
+            assertFalse(before.required("modelCalled").asBoolean());
+            var answer = send(ask(question, null), 200);
+            assertTrue(answer.required("modelCalled").asBoolean());
+            assertEquals(
+                    "evidence_provided_unverified", answer.required("groundingStatus").asText());
+            assertEquals(
+                    uploaded.required("id"),
+                    answer.required("evidence").required(0).required("documentId"));
+            for (var other :
+                    new User[] {new User("company-a", "bob"), new User("company-b", "alice")}) {
+                host.user.set(other);
+                var result = send(ask(question, null), 200);
+                assertFalse(result.required("modelCalled").asBoolean());
+                assertEquals("no_evidence", result.required("groundingStatus").asText());
+                assertTrue(result.required("evidence").isEmpty());
+                assertFalse(result.toString().contains("680"));
+            }
+        } finally {
+            host.user.set(ALICE);
+            send(
+                    request("documents/" + uploaded.required("id").asText() + "?collection=policy")
+                            .DELETE(),
+                    204);
+        }
+        var deleted = send(ask(question, null), 200);
+        assertFalse(deleted.required("modelCalled").asBoolean());
+        assertTrue(deleted.required("evidence").isEmpty());
+    }
+
     @Test
     void aSharedTokenCannotReplaceIdentityAndOtherOwnersCannotReadReplaceOrDelete()
             throws Exception {

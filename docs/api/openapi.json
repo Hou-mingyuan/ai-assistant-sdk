@@ -1964,6 +1964,246 @@
           }
         }
       }
+    },
+    "/knowledge/answer": {
+      "post": {
+        "operationId": "answerKnowledge",
+        "summary": "Answer from authorized knowledge evidence",
+        "description": "Private knowledge answers require ai-assistant.knowledge.enabled=true and a verified tenant and user. A shared service token is not sufficient. No URL fetching, database queries or tool calls. Client-selected upstreams also require ai-assistant.knowledge.allow-client-upstream=true. Ambiguous dates and unsupported audiences request clarification before retrieval. Up to six evidence snippets are returned. The default answer is unverified. With grounding enabled, each published claim must have an exact quote and a separate model review; this does not establish business accuracy.",
+        "tags": [
+          "Knowledge"
+        ],
+        "x-host-authenticated-principal-required": true,
+        "parameters": [
+          {
+            "name": "X-AI-Token",
+            "in": "header",
+            "required": false,
+            "description": "Assistant service access token when configured. Does not create an authenticated user Principal.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-AI-Upstream-Protocol",
+            "in": "header",
+            "required": false,
+            "description": "Optional dynamic model protocol; must be consistent with the other upstream headers.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "openai",
+                "openai-responses",
+                "anthropic",
+                "gemini"
+              ]
+            }
+          },
+          {
+            "name": "X-AI-Upstream-Base-Url",
+            "in": "header",
+            "required": false,
+            "description": "Required when any dynamic upstream configuration is supplied; validated with the existing SSRF policy.",
+            "schema": {
+              "type": "string",
+              "format": "uri"
+            }
+          },
+          {
+            "name": "X-AI-Upstream-Key",
+            "in": "header",
+            "required": false,
+            "description": "Optional model-provider API key, forwarded per request; never user identity.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-AI-Upstream-Model",
+            "in": "header",
+            "required": false,
+            "description": "Dynamic model name, or use request.model as fallback.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-AI-Upstream-Reasoning-Effort",
+            "in": "header",
+            "required": false,
+            "description": "Optional for openai/openai-responses only.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "low",
+                "medium",
+                "high",
+                "xhigh",
+                "max"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "No-evidence response without calling the model, or an unverified model answer with the actual source list.",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Request id when supplied by the host request-id filter.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeAnswerResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request or collection/document id.",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Request id when supplied by the host request-id filter.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing authenticated host principal or failed configured assistant token check.",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Request id when supplied by the host request-id filter.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Unverified tenant, client upstream not explicitly enabled for knowledge, or disallowed endpoint.",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Request id when supplied by the host request-id filter.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A new overlapping declared policy was inserted during generation/review. No answer or old evidence is published. Initial selection conflicts instead return200 policy_conflict with modelCalled=false."
+          },
+          "413": {
+            "description": "No complete evidence chunk fits the configured answer context budget.",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Request id when supplied by the host request-id filter.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Host request or quota limit exceeded.",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Request id when supplied by the host request-id filter.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeApiError"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Model call failed or returned an empty/oversized answer; no successful answer is synthesized.",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Request id when supplied by the host request-id filter.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Storage or document parser unavailable.",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Request id when supplied by the host request-id filter.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeApiError"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KnowledgeAnswerRequest"
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -2996,6 +3236,171 @@
             "description": "Optional host-declared employee applicability. probation and permanent restrict the source to that employee group; all explicitly covers both groups. Omitted/null is unspecified, not proof of universal eligibility, and is omitted from server JSON. A replacement that omits the audience preserves any existing declaration; null does not clear it."
           }
         }
+      },
+      "KnowledgeAnswerRequest": {
+        "type": "object",
+        "properties": {
+          "collection": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+            "default": "default",
+            "description": "Private collection within the verified tenant/user scope; omitted or blank selects default."
+          },
+          "question": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512,
+            "description": "Nonblank question for the selected private knowledge collection. Bounded date syntax is limited to the current turn: leading/delimited instructions or short date replies, 今天/昨天/前天/明天, complete ISO dates or complete Chinese year/month/day. A bare year, vague period or multiple/conflicting directives requests clarification; this is not general temporal reasoning. “今年的新制度” uses businessToday plus an internal effectiveYear cohort, retaining only declared policies newly effective that year and active on that day; “今年现行制度” uses businessToday with no cohort. Legacy undated documents do not satisfy the new-policy cohort."
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Default 5. Clamped to 1..6, then limited by max-search-results and the answer context character budget."
+          },
+          "model": {
+            "type": "string",
+            "maxLength": 160,
+            "description": "Optional server model override or fallback model for dynamic upstream headers."
+          },
+          "asOf": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "pattern": "^(?!0000)[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+            "description": "One Gregorian YYYY-MM-DD applicability date. Null or omitted uses the current question or business day. Invalid structured values return HTTP 400; conflicting or ambiguous text returns date_clarification before retrieval.",
+            "maxLength": 10
+          }
+        },
+        "required": [
+          "question"
+        ],
+        "description": "No client system prompt, user id, tenant id, or tool arguments are accepted as identity/instructions by this API."
+      },
+      "KnowledgeAnswerResult": {
+        "type": "object",
+        "properties": {
+          "answer": {
+            "type": "string",
+            "description": "Answer plus server-appended source metadata, or a no-evidence/conflict/date/audience clarification message without a model call. Resolved applicability and clarification messages use existing plain answer text; they do not add UI controls or certify claim support."
+          },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/KnowledgeEvidence"
+            },
+            "maxItems": 6
+          },
+          "retrievalMode": {
+            "type": "string",
+            "enum": [
+              "lexical",
+              "hybrid"
+            ]
+          },
+          "groundingStatus": {
+            "type": "string",
+            "enum": [
+              "no_evidence",
+              "evidence_provided_unverified",
+              "claims_model_checked",
+              "insufficient_support",
+              "policy_conflict",
+              "date_clarification",
+              "audience_clarification"
+            ],
+            "description": "Actual grounding outcome: no retrieval evidence, legacy unreviewed answer, exact-quote checks plus a separate fallible model review, or an unpublished no-answer/rejected proposal. Model checking is not human verification or proof of correctness. policy_conflict, date_clarification and audience_clarification require modelCalled=false, evidence=[], and claims omitted/null/[]; none publishes model claims. date_clarification asks for an unambiguous applicability date before retrieval/model work when bounded current-turn date instructions are ambiguous, unsupported or contradictory. audience_clarification asks which supported employee group applies when the current question is ambiguous or unsupported, before model work. Opposite-group and legacy unspecified sources do not establish a requested employee group's eligibility; missing comparison evidence uses no_evidence and unsupported comparison claims use insufficient_support. Structured invalid dates remain HTTP400."
+          },
+          "modelCalled": {
+            "type": "boolean",
+            "description": "False for no_evidence, policy_conflict, date_clarification and audience_clarification. A clarification is not evidence that a model or business operation completed."
+          },
+          "limitations": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "claims": {
+            "type": "array",
+            "nullable": true,
+            "maxItems": 32,
+            "items": {
+              "$ref": "#/components/schemas/KnowledgeClaim"
+            },
+            "description": "Optional for legacy deployments. Required and nonempty for claims_model_checked / CLAIMS_MODEL_CHECKED. Empty for insufficient_support / INSUFFICIENT_SUPPORT. A retrieved source alone does not establish claim support. policy_conflict, date_clarification and audience_clarification permit only omitted/null/[] claims and require empty evidence plus modelCalled=false."
+          }
+        },
+        "required": [
+          "answer",
+          "evidence",
+          "retrievalMode",
+          "groundingStatus",
+          "modelCalled",
+          "limitations"
+        ]
+      },
+      "KnowledgeClaim": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}-c[1-9][0-9]*$",
+            "maxLength": 64
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8000
+          },
+          "citations": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 8,
+            "items": {
+              "$ref": "#/components/schemas/KnowledgeClaimCitation"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "text",
+          "citations"
+        ],
+        "description": "One displayed plain-text claim, generated server ID and exact quotes. All displayed claims passed the configured fallible model review; no draft or hidden free-text answer is published."
+      },
+      "KnowledgeClaimCitation": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "source": {
+            "type": "string",
+            "pattern": "^来源[1-6]$",
+            "maxLength": 16,
+            "description": "One-based reference to returned knowledge evidence."
+          },
+          "quote": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8000
+          },
+          "quoteCharStart": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "quoteCharEnd": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "source",
+          "quote",
+          "quoteCharStart",
+          "quoteCharEnd"
+        ],
+        "description": "Exact continuous quote with absolute UTF-16 offsets into the normalized source. The end is exclusive. Neither boundary may split a surrogate pair."
       }
     }
   }

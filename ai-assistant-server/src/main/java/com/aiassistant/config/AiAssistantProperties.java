@@ -1,8 +1,10 @@
 package com.aiassistant.config;
 
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 import java.util.List;
 import java.util.Objects;
 import lombok.Getter;
@@ -36,6 +38,10 @@ public class AiAssistantProperties {
     @Min(value = 1, message = "ai-assistant.max-tokens must be >= 1")
     @Max(value = 128000, message = "ai-assistant.max-tokens must be <= 128000")
     private int maxTokens = 2048;
+
+    /** Server-owned knowledge answer/review model rules and per-generation output caps. */
+    @Valid @NotNull
+    private KnowledgeModelsProperties knowledgeModels = new KnowledgeModelsProperties();
 
     @Min(value = 0, message = "ai-assistant.temperature must be >= 0")
     @Max(value = 2, message = "ai-assistant.temperature must be <= 2")
@@ -134,6 +140,57 @@ public class AiAssistantProperties {
     }
 
     // ── Nested config classes ───────────────────────────────────────
+
+    @Getter
+    @Setter
+    public static class KnowledgeModelsProperties {
+        @Valid @NotNull private KnowledgeModelProperties answer = new KnowledgeModelProperties();
+
+        @Valid @NotNull private KnowledgeModelProperties review = new KnowledgeModelProperties();
+    }
+
+    @Getter
+    public static class KnowledgeModelProperties {
+        private String model = "";
+
+        @Min(1)
+        @Max(128000)
+        private Integer maxOutputTokens;
+
+        public void setModel(String value) {
+            if (value == null
+                    || value.length() > 160
+                    || value.chars().anyMatch(Character::isISOControl)
+                    || value.indexOf('\u2028') >= 0
+                    || value.indexOf('\u2029') >= 0
+                    || !wellFormedModel(value)) {
+                throw new IllegalArgumentException("Invalid knowledge purpose model");
+            }
+            model = value.trim();
+        }
+
+        public void setMaxOutputTokens(Integer value) {
+            if (value != null && (value < 1 || value > 128000)) {
+                throw new IllegalArgumentException("Knowledge output token cap must be 1..128000");
+            }
+            maxOutputTokens = value;
+        }
+
+        private static boolean wellFormedModel(String value) {
+            for (int index = 0; index < value.length(); index++) {
+                char unit = value.charAt(index);
+                if (Character.isHighSurrogate(unit)) {
+                    if (++index >= value.length()
+                            || !Character.isLowSurrogate(value.charAt(index))) {
+                        return false;
+                    }
+                } else if (Character.isLowSurrogate(unit)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+    }
 
     @Getter
     @Setter

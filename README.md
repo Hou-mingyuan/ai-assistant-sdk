@@ -231,7 +231,31 @@ const { evidence } = await response.json()
 | 排队入库 | `POST /ingestions` 支持同样的上传字段及 `Idempotency-Key`。202 仅表示受理 |
 | 查看或取消任务 | `GET /ingestions`、`GET /ingestions/{id}`、`DELETE /ingestions/{id}`。以返回的任务状态为准，取消不会删除已入库的文档 |
 
-本地实际 HTTP 验证覆盖上传、替换、检索、删除、跨用户隔离、异步重试与撤销登录。独立服务的四个探测入口默认返回 404，开启但无登录身份时返回 401，两种情况下普通 Demo 聊天均可恢复。Starter 与支持模块共 1,664 项通过，4 项 Redis 跨副本测试因无 Docker 跳过。当前源码提供文档检索，基于证据生成答案和已发布版本另行验收。
+本地实际 HTTP 验证覆盖上传、替换、检索、删除、跨用户隔离、异步重试与撤销登录。独立服务的四个探测入口默认返回 404，开启但无登录身份时返回 401，两种情况下普通 Demo 聊天均可恢复。Starter 与支持模块共 1,664 项通过，4 项 Redis 跨副本测试因无 Docker 跳过。此处记录文档检索阶段的结果。
+
+### 用证据回答制度问题
+
+在已登录的宿主中上传一份制度，设置适用日期后，用 `POST /knowledge/answer` 或以下代码提问。接口路径相对 `/ai-assistant`。普通聊天不会自动切换成知识问答。
+
+```ts
+import { answerKnowledge } from '@ai-assistant/vue/core'
+
+const result = await answerKnowledge('/ai-assistant', {
+  collection: 'travel',
+  question: '截至2025-07-01，2人同行的住宿标准',
+})
+console.log(result.groundingStatus, result.answer)
+for (const item of result.evidence) {
+  console.log(item.sourceName, item.version, item.charStart, item.charEnd)
+}
+```
+
+- “昨天到今天的住宿标准”会先要求确定单日。即使同时传入旧的 `asOf`，也不会静默沿用。收到 `date_clarification` 后，请把已确认的日期和原问题一起重新提交。每次调用独立处理。
+- 没有可用资料、适用版本冲突或员工类别不明确时，返回 `modelCalled=false` 和空证据。默认回答状态 `evidence_provided_unverified` 表示模型看到了资料，引用和结论仍需核对。
+- 设置 `ai-assistant.knowledge.grounding.enabled=true` 可开启逐条引文核对和第二次模型复核，可能增加耗时和模型用量。`claims_model_checked` 的 `claims[].citations[]` 提供来源编号和原文绝对 UTF-16 区间，结束位置不包含在内。模型复核仍可能出错。`insufficient_support` 不展示未通过复核的草稿。
+- 私有资料默认使用宿主配置的模型。客户端传入上游地址等模型连接头会被拒绝。仅当宿主允许资料发送到客户端选择的地址时才开启 `ai-assistant.knowledge.allow-client-upstream`。独立服务对应 `AI_ASSISTANT_KNOWLEDGE_ALLOW_CLIENT_UPSTREAM`。内网访问仍受单独限制。
+
+本阶段用同一源码构建 Java 与 Vue 包，本地 Maven 通过 2,256 项，4 项 Redis 跨副本测试因无 Docker 跳过。Vue 通过 717 项测试，真实安装包通过严格类型检查和带登录身份的本地 HTTP 测试。使用合成资料及模拟模型，未验证真实模型准确率，未发布依赖。
 
 ### 在 Java 宿主内存储和检索私有资料
 
@@ -272,7 +296,7 @@ public class SearchPolicies {
 
 传 `replaceId` 可替换同一集合中的资料；内容改变后旧版证据不可复用。展示或送交模型前，用相同的业务日复验来源，校验不通过时丢弃旧结果并重新检索。超出有效期或没有证据时，不应给出确定的制度结论。需要按人群或生效年份筛选时，在 `searchApplicable` 和 `validateApplicableEvidence` 中传递同一 `KnowledgeApplicability`。
 
-`search` 返回匹配片段，单独命中编号不保证包含所需条文。可使用 `expandContext` 获取授权范围内的相邻片段。上传文件时调用 `upload` 保留结构化位置，核对返回的 `limitations`。本阶段提供 Java 宿主 API，未自动注册知识库 HTTP 接口，未启用外部向量或重排服务。
+`search` 返回匹配片段，单独命中编号不保证包含所需条文。可使用 `expandContext` 获取授权范围内的相邻片段。上传文件时调用 `upload` 保留结构化位置，核对返回的 `limitations`。本阶段提供 Java 宿主 API，HTTP 入口须按上文显式启用。
 
 如果问的是短手册编号，可将示例中的检索和复核改为下面的写法。只有在编号唯一、结构受支持、来源额度与字符预算都允许时，才会补充整份短手册。补充段落的分数是 0，不能当成新的排序命中。任一原始来源过期、被替换或被删除，都应重新查询。
 
@@ -293,7 +317,7 @@ for (var item : selection.evidence()) {
 
 用当前源码构建 Starter 后，普通聊天仍可使用宿主注册的工具。工具描述和参数按请求生成独立快照，宿主可按当前权限生成元数据。请勿依赖两次 `toOpenAiToolsArray()` 返回同一对象。工具抛出异常时，内置阻塞和流式调用只把通用失败提示交给模型，避免把异常中的业务记录或凭据带入下一轮。工具成功返回的内容仍会进入对话，宿主应限制返回字段，并在写入前单独核验授权和用户确认。
 
-使用 Java 执行器构造 `knowledge_answer` 请求时，SDK 跳过工具元数据，复查证据有效性和执行时限。使用 `KnowledgeModelAttemptScope.open(selection.validation())` 包住带有已授权证据的同步请求，在退出时关闭该作用域。撤销或超时后停止后续尝试。已经发出的请求无法撤回，取消也不能证明远端计算已停止。这个阶段提供 Java 调用能力，尚未新增 HTTP 问答入口。
+使用 Java 执行器构造 `knowledge_answer` 请求时，SDK 跳过工具元数据，复查证据有效性和执行时限。使用 `KnowledgeModelAttemptScope.open(selection.validation())` 包住带有已授权证据的同步请求，在退出时关闭该作用域。撤销或超时后停止后续尝试。已经发出的请求无法撤回，取消也不能证明远端计算已停止。HTTP 问答通过上述专用接口进入。
 
 本地 Maven 验证通过 1,961 项，另有 4 项 Redis 跨副本测试因缺少 Docker 跳过。验证使用合成数据、本地模拟模型和实际打包的 Vue 客户端，覆盖请求隔离、工具异常、取消、重试和知识库 HTTP 生命周期。未验证真实模型准确率，未发布新版依赖。
 
@@ -401,7 +425,7 @@ PDF 需要 PDFBox，Office 格式需要相应的 Apache POI 依赖。文本使�
 
 ### 在 Java 中判断制度适用日期
 
-需要按单日选择制度时，可以直接调用当前源码构建的 Starter 包里的 `KnowledgeDateResolver`。这是宿主可用的 Java 工具，尚未接入聊天、HTTP 问答或自动检索。示例中的固定时钟对应香港时间 2026 年 1 月 1 日凌晨。
+需要按单日选择制度时，可以直接调用当前源码构建的 Starter 包里的 `KnowledgeDateResolver`。知识问答接口使用同一解析器，检索接口只读取显式日期。示例中的固定时钟对应香港时间 2026 年 1 月 1 日凌晨。
 
 将下面的代码保存为 `PolicyDates.java`，在引入该版本 Starter 的 JDK 21 项目中运行。两次提问都传入上轮已确认的日期 `2024-05-01`。
 
@@ -525,6 +549,7 @@ export function enqueueConfirmedFile(file: File, idempotencyKey: string) {
 
 | 操作 | 方法 |
 | --- | --- |
+| 制度问答 | `answerKnowledge` |
 | 能力、列表、检索 | `fetchKnowledgeCapabilities`、`listKnowledgeDocuments`、`searchKnowledge` |
 | 同步上传、替换或删除 | `uploadKnowledgeDocument`（替换时传 `replaceId`）、`deleteKnowledgeDocument` |
 | 异步入库 | `submitKnowledgeIngestion`、`listKnowledgeIngestions`、`getKnowledgeIngestion`、`cancelKnowledgeIngestion` |
