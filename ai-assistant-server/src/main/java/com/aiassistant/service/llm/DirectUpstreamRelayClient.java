@@ -1,5 +1,7 @@
 package com.aiassistant.service.llm;
 
+import com.aiassistant.audit.AttemptReceipt;
+import com.aiassistant.audit.ProviderAttemptObservation;
 import com.aiassistant.config.AiAssistantProperties;
 import com.aiassistant.model.ChatRequest;
 import com.aiassistant.security.DefaultSsrfPolicy;
@@ -14,6 +16,7 @@ import java.net.URI;
 import java.net.URLEncoder;
 import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -21,15 +24,18 @@ import java.util.List;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.codec.ServerSentEvent;
+import org.springframework.util.ClassUtils;
 import org.springframework.web.reactive.function.client.WebClient;
 import org.springframework.web.reactive.function.client.WebClientResponseException;
 import reactor.core.publisher.Flux;
+import reactor.core.publisher.Mono;
 
 /**
  * 动态上游 LLM 中继客户端（支持 OpenAI 兼容、Anthropic Messages、Google Gemini 协议）。
@@ -58,6 +64,10 @@ public class DirectUpstreamRelayClient {
     private final DnsResolver dnsResolver;
     private final ObjectMapper objectMapper;
     private final LlmRequestBuilder requestBuilder;
+    private final boolean useLegacyCompleteObservation =
+            inheritedObservationMustUseLegacy("complete", "completeObserved");
+    private final boolean useLegacyStreamObservation =
+            inheritedObservationMustUseLegacy("stream", "streamObserved");
 
     public DirectUpstreamRelayClient(
             WebClient webClient,
@@ -91,25 +101,167 @@ public class DirectUpstreamRelayClient {
             String userMessage,
             List<ChatRequest.MessageItem> history,
             List<String> imageDataList) {
-        assertTargetAllowed(target);
-        String url = buildChatUrl(target, false);
-        ObjectNode body =
-                buildChatBody(target, systemPrompt, userMessage, history, imageDataList, false);
-        Duration timeout = Duration.ofSeconds(Math.max(1, properties.getTimeoutSeconds()));
-        try {
-            String raw =
-                    webClient
-                            .post()
-                            .uri(url)
-                            .headers(headers -> applyHeaders(headers, target, true))
-                            .bodyValue(body)
-                            .retrieve()
-                            .bodyToMono(String.class)
-                            .block(timeout);
-            return extractBlockingResponse(target.protocol(), raw);
-        } catch (WebClientResponseException e) {
-            throw new IllegalStateException(formatHttpError(e, target));
+        return completeNative(target, systemPrompt, userMessage, history, imageDataList, null);
+    }
+
+    /**
+     * Optional HTTP-attempt observations; inherited support never bypasses a legacy host override.
+     */
+    public String completeObserved(
+            UpstreamTarget target,
+            String systemPrompt,
+            String userMessage,
+            List<ChatRequest.MessageItem> history,
+            List<String> imageDataList,
+            Consumer<ProviderAttemptObservation> observer) {
+        if (observer == null || useLegacyCompleteObservation) {
+            return complete(target, systemPrompt, userMessage, history, imageDataList);
         }
+        return completeNative(target, systemPrompt, userMessage, history, imageDataList, observer);
+    }
+
+    private String completeNative(
+            UpstreamTarget target,
+            String systemPrompt,
+            String userMessage,
+            List<ChatRequest.MessageItem> history,
+            List<String> imageDataList,
+            Consumer<ProviderAttemptObservation> observer) {
+        var task = TaskDeadlineScope.capture();
+        task.check();
+        Integer requestedOutputTokens = KnowledgeModelPolicy.currentMaxOutputTokens();
+        Integer effectiveOutputTokens = KnowledgeModelPolicy.currentEffectiveMaxOutputTokens();
+        try (var budget = KnowledgeModelPolicy.suspendOutputBudget();
+                var boundary = KnowledgeModelAttemptScope.capture();
+                var ignored = boundary == null ? null : boundary.attach()) {
+            try {
+                task.check();
+                if (boundary != null) {
+                    boundary.throwIfTerminal();
+                }
+                // Service caps already include their global snapshot; requested caps do not.
+                int globalOutputTokens =
+                        effectiveOutputTokens == null ? properties.getMaxTokens() : 0;
+                if (boundary != null) {
+                    boundary.check();
+                }
+                int maxOutputTokens =
+                        effectiveOutputTokens != null
+                                ? effectiveOutputTokens
+                                : KnowledgeModelPolicy.effectiveMaxOutputTokens(
+                                        globalOutputTokens, requestedOutputTokens);
+                assertTargetAllowed(target, boundary, task);
+                String url = attemptCallback(boundary, task, () -> buildChatUrl(target, false));
+                Supplier<ObjectNode> build =
+                        () ->
+                                buildChatBody(
+                                        target,
+                                        systemPrompt,
+                                        userMessage,
+                                        history,
+                                        imageDataList,
+                                        false,
+                                        maxOutputTokens);
+                ObjectNode body =
+                        attemptCallback(
+                                boundary,
+                                task,
+                                () ->
+                                        boundary == null && requestedOutputTokens == null
+                                                ? build.get()
+                                                : requestBuilder.assembleRequest(
+                                                        false,
+                                                        () -> {
+                                                            task.check();
+                                                            if (boundary != null) boundary.check();
+                                                        },
+                                                        StreamRequestContext.captureBindings(),
+                                                        build));
+                Duration timeout = Duration.ofSeconds(Math.max(1, properties.getTimeoutSeconds()));
+                var client = guardedClient(boundary, task);
+                var observed = observer == null ? null : new RelayAttempt(target, body, observer);
+                if (observed != null) client = observed.client(client);
+                if (boundary != null) {
+                    boundary.check();
+                }
+                String raw;
+                try {
+                    var request =
+                            client.post()
+                                    .uri(url)
+                                    .headers(headers -> applyHeaders(headers, target, true))
+                                    .bodyValue(body)
+                                    .retrieve();
+                    if (observed == null) {
+                        raw =
+                                request.bodyToMono(String.class)
+                                        .transform(task::guard)
+                                        .block(task.remaining(timeout));
+                    } else {
+                        var response =
+                                request.toEntity(String.class)
+                                        .doOnNext(
+                                                entity ->
+                                                        observed.response(
+                                                                entity.getStatusCode().value(),
+                                                                entity.getHeaders(),
+                                                                entity.getBody()))
+                                        .transform(task::guard)
+                                        .block(task.remaining(timeout));
+                        raw = response == null ? null : response.getBody();
+                        // Completion describes this exchange, before application JSON/content
+                        // parsing.
+                        observed.finish(ProviderAttemptObservation.Outcome.SUCCESS);
+                    }
+                } catch (WebClientResponseException failure) {
+                    if (observed != null) observed.failure(failure);
+                    task.checkFailure(failure);
+                    if (boundary != null) {
+                        boundary.checkFailure(failure);
+                    }
+                    throw new IllegalStateException(formatHttpError(failure, target));
+                } catch (RuntimeException failure) {
+                    if (observed != null) observed.failure(failure);
+                    throw failure;
+                }
+                if (boundary != null) {
+                    boundary.check();
+                }
+                return task.callback(() -> extractBlockingResponse(target.protocol(), raw));
+            } catch (RuntimeException failure) {
+                task.checkFailure(failure);
+                if (boundary != null) {
+                    boundary.checkFailure(failure);
+                }
+                throw failure;
+            }
+        }
+    }
+
+    private WebClient guardedClient(KnowledgeModelAttemptScope boundary, TaskDeadlineScope task) {
+        if (boundary == null && !task.controlled()) return webClient;
+        return webClient
+                .mutate()
+                .filter(
+                        (request, next) ->
+                                Mono.defer(
+                                        () ->
+                                                task.callback(
+                                                        () ->
+                                                                boundary == null
+                                                                        ? next.exchange(request)
+                                                                        : boundary
+                                                                                .guardSubscription(
+                                                                                        () ->
+                                                                                                next
+                                                                                                        .exchange(
+                                                                                                                request)))))
+                .build();
+    }
+
+    private static <T> T attemptCallback(
+            KnowledgeModelAttemptScope boundary, TaskDeadlineScope task, Supplier<T> callback) {
+        return task.callback(() -> boundary == null ? callback.get() : boundary.callback(callback));
     }
 
     public Flux<String> stream(
@@ -118,72 +270,305 @@ public class DirectUpstreamRelayClient {
             String userMessage,
             List<ChatRequest.MessageItem> history,
             List<String> imageDataList) {
-        return Flux.defer(
-                () -> {
-                    assertTargetAllowed(target);
-                    String url = buildChatUrl(target, true);
-                    ObjectNode body =
-                            buildChatBody(
-                                    target,
-                                    systemPrompt,
-                                    userMessage,
-                                    history,
-                                    imageDataList,
-                                    true);
-                    Duration timeout =
-                            Duration.ofSeconds(Math.max(1, properties.getTimeoutSeconds()));
-                    AtomicBoolean inThinking = new AtomicBoolean(false);
-                    return webClient
-                            .post()
-                            .uri(url)
-                            .headers(headers -> applyHeaders(headers, target, true))
-                            .accept(MediaType.TEXT_EVENT_STREAM)
-                            .bodyValue(body)
-                            .retrieve()
-                            .bodyToFlux(SSE_EVENT_TYPE)
-                            .timeout(timeout)
-                            .concatMap(
-                                    sse ->
-                                            parseStreamEvent(
-                                                    target.protocol(), sse.data(), inThinking))
-                            .switchIfEmpty(
-                                    Flux.error(
-                                            new IllegalStateException(
-                                                    "Upstream returned no assistant text")))
-                            .concatWith(
-                                    Flux.defer(
+        return streamNative(target, systemPrompt, userMessage, history, imageDataList, null);
+    }
+
+    /** Each subscription owns its exchange identity and one terminal transport observation. */
+    public Flux<String> streamObserved(
+            UpstreamTarget target,
+            String systemPrompt,
+            String userMessage,
+            List<ChatRequest.MessageItem> history,
+            List<String> imageDataList,
+            Consumer<ProviderAttemptObservation> observer) {
+        if (observer == null || useLegacyStreamObservation) {
+            return stream(target, systemPrompt, userMessage, history, imageDataList);
+        }
+        return streamNative(target, systemPrompt, userMessage, history, imageDataList, observer);
+    }
+
+    private Flux<String> streamNative(
+            UpstreamTarget target,
+            String systemPrompt,
+            String userMessage,
+            List<ChatRequest.MessageItem> history,
+            List<String> imageDataList,
+            Consumer<ProviderAttemptObservation> observer) {
+        var task = TaskDeadlineScope.capture();
+        // Ordinary streaming has no knowledge-purpose budget, including on a foreign subscriber.
+        int maxOutputTokens = Math.max(1, properties.getMaxTokens());
+        return task.guard(
+                Flux.defer(
+                        () -> {
+                            task.check();
+                            try (var taskContext = task.install();
+                                    var budget = KnowledgeModelPolicy.suspendOutputBudget()) {
+                                assertTargetAllowed(target, null, task);
+                                String url = buildChatUrl(target, true);
+                                ObjectNode body =
+                                        buildChatBody(
+                                                target,
+                                                systemPrompt,
+                                                userMessage,
+                                                history,
+                                                imageDataList,
+                                                true,
+                                                maxOutputTokens);
+                                Duration timeout =
+                                        Duration.ofSeconds(
+                                                Math.max(1, properties.getTimeoutSeconds()));
+                                AtomicBoolean inThinking = new AtomicBoolean(false);
+                                var observed =
+                                        observer == null
+                                                ? null
+                                                : new RelayAttempt(target, body, observer);
+                                var client = guardedClient(null, task);
+                                if (observed != null) client = observed.client(client);
+                                var request =
+                                        client.post()
+                                                .uri(url)
+                                                .headers(
+                                                        headers ->
+                                                                applyHeaders(headers, target, true))
+                                                .accept(MediaType.TEXT_EVENT_STREAM)
+                                                .bodyValue(body);
+                                Flux<ServerSentEvent<String>> events =
+                                        observed == null
+                                                ? request.retrieve().bodyToFlux(SSE_EVENT_TYPE)
+                                                : request.exchangeToFlux(
+                                                        response -> {
+                                                            observed.response(
+                                                                    response.statusCode().value(),
+                                                                    response.headers()
+                                                                            .asHttpHeaders(),
+                                                                    null);
+                                                            if (response.statusCode().value()
+                                                                    >= 400) {
+                                                                return response.createException()
+                                                                        .flatMapMany(
+                                                                                failure ->
+                                                                                        Flux
+                                                                                                .<ServerSentEvent<
+                                                                                                                String>>
+                                                                                                        error(
+                                                                                                                failure));
+                                                            }
+                                                            return response.bodyToFlux(
+                                                                    SSE_EVENT_TYPE);
+                                                        });
+                                events = events.timeout(task.remaining(timeout));
+                                if (observed != null) {
+                                    events =
+                                            events.doOnNext(event -> observed.frame(event.data()))
+                                                    .doOnComplete(
+                                                            () ->
+                                                                    observed.finish(
+                                                                            ProviderAttemptObservation
+                                                                                    .Outcome
+                                                                                    .SUCCESS))
+                                                    .doOnError(observed::failure)
+                                                    .doOnCancel(
+                                                            () ->
+                                                                    observed.finish(
+                                                                            ProviderAttemptObservation
+                                                                                    .Outcome
+                                                                                    .CANCELLED));
+                                }
+                                return events.concatMap(
+                                                sse ->
+                                                        parseStreamEvent(
+                                                                target.protocol(),
+                                                                sse.data(),
+                                                                inThinking))
+                                        .switchIfEmpty(
+                                                Flux.error(
+                                                        new IllegalStateException(
+                                                                "Upstream returned no assistant text")))
+                                        .concatWith(
+                                                Flux.defer(
+                                                        () -> {
+                                                            if (inThinking.compareAndSet(
+                                                                    true, false)) {
+                                                                return Flux.just("\n</think>\n");
+                                                            }
+                                                            return Flux.empty();
+                                                        }))
+                                        .onErrorMap(
+                                                WebClientResponseException.class,
+                                                e ->
+                                                        new IllegalStateException(
+                                                                formatHttpError(e, target)));
+                            }
+                        }));
+    }
+
+    private boolean inheritedObservationMustUseLegacy(String legacyMethod, String observedMethod) {
+        try {
+            Class<?> concrete = ClassUtils.getUserClass(this);
+            return concrete.getMethod(
+                                            legacyMethod,
+                                            UpstreamTarget.class,
+                                            String.class,
+                                            String.class,
+                                            List.class,
+                                            List.class)
+                                    .getDeclaringClass()
+                            != DirectUpstreamRelayClient.class
+                    && concrete.getMethod(
+                                            observedMethod,
+                                            UpstreamTarget.class,
+                                            String.class,
+                                            String.class,
+                                            List.class,
+                                            List.class,
+                                            Consumer.class)
+                                    .getDeclaringClass()
+                            == DirectUpstreamRelayClient.class;
+        } catch (ReflectiveOperationException | SecurityException unavailable) {
+            return true;
+        }
+    }
+
+    private static AttemptReceipt.Protocol observationProtocol(String protocol) {
+        return switch (protocol) {
+            case "openai-responses" -> AttemptReceipt.Protocol.OPENAI_RESPONSES;
+            case "anthropic" -> AttemptReceipt.Protocol.ANTHROPIC_MESSAGES;
+            case "gemini" -> AttemptReceipt.Protocol.GEMINI_GENERATE_CONTENT;
+            default -> AttemptReceipt.Protocol.OPENAI_CHAT;
+        };
+    }
+
+    /** Only bounded transport/model metadata escapes; this state never reaches the observer. */
+    private static final class RelayAttempt {
+        private final ProviderAttemptTracker attribution;
+        private final Consumer<ProviderAttemptObservation> observer;
+        private final AtomicBoolean sent = new AtomicBoolean();
+        private volatile long started;
+        private volatile Integer status;
+        private volatile String requestIdHash;
+
+        RelayAttempt(
+                UpstreamTarget target,
+                ObjectNode body,
+                Consumer<ProviderAttemptObservation> observer) {
+            String requestedModel =
+                    "gemini".equals(target.protocol())
+                            ? target.model()
+                            : body.path("model").asText(null);
+            attribution =
+                    new ProviderAttemptTracker(
+                            "byok", observationProtocol(target.protocol()), requestedModel);
+            this.observer = observer;
+        }
+
+        WebClient client(WebClient base) {
+            return base.mutate()
+                    .filter(
+                            (request, next) ->
+                                    Mono.defer(
                                             () -> {
-                                                if (inThinking.compareAndSet(true, false)) {
-                                                    return Flux.just("\n</think>\n");
-                                                }
-                                                return Flux.empty();
+                                                started = System.nanoTime();
+                                                attribution.dispatched(request.url());
+                                                return next.exchange(request);
                                             }))
-                            .onErrorMap(
-                                    WebClientResponseException.class,
-                                    e -> new IllegalStateException(formatHttpError(e, target)));
-                });
+                    .build();
+        }
+
+        void response(int code, HttpHeaders headers, String raw) {
+            status = code;
+            requestIdHash = hashRequestId(headers);
+            frame(raw);
+        }
+
+        void frame(String raw) {
+            if (raw != null && !raw.isBlank() && !"[DONE]".equals(raw.strip())) {
+                attribution.response(raw);
+            }
+        }
+
+        void failure(Throwable failure) {
+            Throwable current = failure;
+            for (int depth = 0;
+                    current != null && depth < 32;
+                    depth++, current = current.getCause()) {
+                if (current instanceof WebClientResponseException http) {
+                    response(
+                            http.getStatusCode().value(),
+                            http.getHeaders(),
+                            http.getResponseBodyAsString());
+                }
+                if (current instanceof java.util.concurrent.CancellationException) {
+                    finish(ProviderAttemptObservation.Outcome.CANCELLED);
+                    return;
+                }
+            }
+            finish(ProviderAttemptObservation.Outcome.FAILURE);
+        }
+
+        void finish(ProviderAttemptObservation.Outcome outcome) {
+            var metadata = attribution.snapshot();
+            if (metadata == null || !sent.compareAndSet(false, true)) return;
+            try {
+                observer.accept(
+                        new ProviderAttemptObservation(
+                                1,
+                                outcome,
+                                status,
+                                requestIdHash,
+                                null,
+                                AttemptReceipt.UsageSource.MISSING,
+                                Math.max(0L, (System.nanoTime() - started) / 1_000_000L),
+                                metadata));
+            } catch (RuntimeException | Error ignored) {
+                log.debug("Relay provider attempt observer rejected an observation");
+            }
+        }
+
+        private static String hashRequestId(HttpHeaders headers) {
+            if (headers == null) return null;
+            String id = headers.getFirst("x-request-id");
+            if (id == null || id.isBlank()) id = headers.getFirst("request-id");
+            if (id == null || id.isBlank()) return null;
+            try {
+                byte[] digest =
+                        MessageDigest.getInstance("SHA-256")
+                                .digest(id.getBytes(StandardCharsets.UTF_8));
+                return java.util.HexFormat.of().formatHex(digest);
+            } catch (java.security.NoSuchAlgorithmException unavailable) {
+                return null;
+            }
+        }
     }
 
     public List<String> discoverModels(UpstreamTarget target) {
-        assertTargetAllowed(target);
+        var task = TaskDeadlineScope.capture();
+        assertTargetAllowed(target, null, task);
         String url = buildModelsUrl(target);
         Duration timeout = Duration.ofSeconds(Math.max(1, properties.getTimeoutSeconds()));
         try {
             String raw =
-                    webClient
+                    guardedClient(null, task)
                             .get()
                             .uri(url)
                             .headers(headers -> applyHeaders(headers, target, false))
                             .retrieve()
                             .bodyToMono(String.class)
-                            .block(timeout);
-            return parseModelList(target.protocol(), raw);
+                            .transform(task::guard)
+                            .block(task.remaining(timeout));
+            return task.callback(() -> parseModelList(target.protocol(), raw));
         } catch (WebClientResponseException e) {
+            task.checkFailure(e);
             throw new IllegalStateException(formatHttpError(e, target));
         }
     }
 
     private void assertTargetAllowed(UpstreamTarget target) {
+        assertTargetAllowed(target, null, TaskDeadlineScope.capture());
+    }
+
+    private void assertTargetAllowed(
+            UpstreamTarget target, KnowledgeModelAttemptScope boundary, TaskDeadlineScope task) {
+        task.check();
         if (target == null || target.baseUri() == null) {
             throw new UpstreamConfigResolver.InvalidUpstreamException(
                     400, "INVALID_UPSTREAM_CONFIG", "Upstream target is missing");
@@ -192,20 +577,54 @@ public class DirectUpstreamRelayClient {
             return;
         }
         try {
-            ssrfPolicy.validate(target.baseUri());
+            attemptCallback(
+                    boundary,
+                    task,
+                    () -> {
+                        ssrfPolicy.validate(target.baseUri());
+                        return null;
+                    });
             String host = target.baseUri().getHost();
             if (host != null && !host.isBlank()) {
-                InetAddress[] resolved = dnsResolver.resolve(host);
+                InetAddress[] resolved = resolve(host, boundary, task);
                 for (InetAddress address : resolved) {
-                    ssrfPolicy.validateResolvedAddress(address);
+                    attemptCallback(
+                            boundary,
+                            task,
+                            () -> {
+                                ssrfPolicy.validateResolvedAddress(address);
+                                return null;
+                            });
                 }
             }
         } catch (UnknownHostException e) {
+            task.checkFailure(e);
             throw new IllegalStateException(
                     "Unable to resolve upstream host: " + target.baseUri().getHost(), e);
         } catch (IllegalArgumentException | SecurityException e) {
+            task.checkFailure(e);
             throw new UpstreamConfigResolver.InvalidUpstreamException(
                     403, "SSRF_BLOCKED", e.getMessage());
+        }
+    }
+
+    private InetAddress[] resolve(
+            String host, KnowledgeModelAttemptScope boundary, TaskDeadlineScope task)
+            throws UnknownHostException {
+        task.check();
+        if (boundary != null) boundary.check();
+        try (var taskContext = task.install();
+                var ignored = boundary == null ? null : boundary.attach()) {
+            try {
+                return dnsResolver.resolve(host);
+            } catch (UnknownHostException | RuntimeException failure) {
+                task.checkFailure(failure);
+                if (boundary != null) boundary.checkFailure(failure);
+                throw failure;
+            } finally {
+                task.check();
+                if (boundary != null) boundary.check();
+            }
         }
     }
 
@@ -315,19 +734,58 @@ public class DirectUpstreamRelayClient {
             String userMessage,
             List<ChatRequest.MessageItem> history,
             List<String> imageDataList,
-            boolean stream) {
-        return switch (target.protocol()) {
-            case "openai-responses" ->
-                    buildResponsesBody(
-                            target, systemPrompt, userMessage, history, imageDataList, stream);
-            case "anthropic" ->
-                    buildAnthropicBody(
-                            target, systemPrompt, userMessage, history, imageDataList, stream);
-            case "gemini" -> buildGeminiBody(systemPrompt, userMessage, history, imageDataList);
+            boolean stream,
+            int maxOutputTokens) {
+        ObjectNode body =
+                switch (target.protocol()) {
+                    case "openai-responses" ->
+                            buildResponsesBody(
+                                    target,
+                                    systemPrompt,
+                                    userMessage,
+                                    history,
+                                    imageDataList,
+                                    stream);
+                    case "anthropic" ->
+                            buildAnthropicBody(
+                                    target,
+                                    systemPrompt,
+                                    userMessage,
+                                    history,
+                                    imageDataList,
+                                    stream);
+                    case "gemini" ->
+                            buildGeminiBody(systemPrompt, userMessage, history, imageDataList);
+                    default ->
+                            buildOpenAiBody(
+                                    target,
+                                    systemPrompt,
+                                    userMessage,
+                                    history,
+                                    imageDataList,
+                                    stream);
+                };
+        applyOutputBudget(body, target, maxOutputTokens);
+        return body;
+    }
+
+    private static void applyOutputBudget(
+            ObjectNode body, UpstreamTarget target, int maxOutputTokens) {
+        body.remove("max_tokens");
+        body.remove("max_completion_tokens");
+        body.remove("max_output_tokens");
+        switch (target.protocol()) {
+            case "openai-responses" -> body.put("max_output_tokens", maxOutputTokens);
+            case "anthropic" -> body.put("max_tokens", maxOutputTokens);
+            case "gemini" ->
+                    body.withObject("generationConfig").put("maxOutputTokens", maxOutputTokens);
             default ->
-                    buildOpenAiBody(
-                            target, systemPrompt, userMessage, history, imageDataList, stream);
-        };
+                    body.put(
+                            target.reasoningEffort() == null
+                                    ? "max_tokens"
+                                    : "max_completion_tokens",
+                            maxOutputTokens);
+        }
     }
 
     ObjectNode buildOpenAiBody(
@@ -420,6 +878,7 @@ public class DirectUpstreamRelayClient {
         body.put("model", target.model());
         body.put("stream", stream);
         body.put("store", false);
+        body.put("max_output_tokens", Math.max(1, properties.getMaxTokens()));
         if (target.reasoningEffort() != null) {
             body.putObject("reasoning").put("effort", target.reasoningEffort());
         }

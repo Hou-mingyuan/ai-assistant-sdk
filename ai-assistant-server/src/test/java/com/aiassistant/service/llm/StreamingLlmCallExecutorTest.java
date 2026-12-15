@@ -58,6 +58,35 @@ class StreamingLlmCallExecutorTest {
     }
 
     @Test
+    void nonChatStreamDoesNotReadToolMetadata() {
+        var registry = org.mockito.Mockito.spy(new ToolRegistry(List.of()));
+        var client = mock(ChatCompletionClient.class);
+        when(client.completeStream(any(), anyString())).thenReturn(Flux.just("summary"));
+        var keys = mock(ApiKeyRotator.class);
+        when(keys.nextKey()).thenReturn("test");
+        var builder =
+                new LlmRequestBuilder(
+                        new com.aiassistant.config.AiAssistantProperties(), MAPPER, registry);
+        var executor =
+                new StreamingLlmCallExecutor(
+                        builder,
+                        keys,
+                        client,
+                        postProcessor(),
+                        registry,
+                        noopStreamingLoop(client),
+                        null,
+                        null);
+        assertThat(
+                        executor.stream("sys", "input", null, "summarize", "model", List.of())
+                                .collectList()
+                                .block())
+                .containsExactly("summary");
+        verify(registry, never()).isEmpty();
+        verify(registry, never()).toOpenAiToolsArray();
+    }
+
+    @Test
     void successStreamEmitsChunksAndAuditsSuccess() {
         ChatCompletionClient client = mock(ChatCompletionClient.class);
         when(client.completeStream(any(), anyString())).thenReturn(Flux.just("hello ", "world"));

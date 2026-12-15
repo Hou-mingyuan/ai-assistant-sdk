@@ -73,11 +73,12 @@ class ToolRegistryTest {
     }
 
     @Test
-    void toOpenAiToolsArrayIsCachedAndInvalidated() {
+    void toOpenAiToolsArrayReturnsIndependentCurrentSnapshots() {
         ToolRegistry registry = new ToolRegistry(List.of(dummyTool("tool1")));
         ArrayNode arr1 = registry.toOpenAiToolsArray();
         ArrayNode arr2 = registry.toOpenAiToolsArray();
-        assertSame(arr1, arr2);
+        assertNotSame(arr1, arr2);
+        assertEquals(arr1, arr2);
 
         registry.register(dummyTool("tool2"));
         ArrayNode arr3 = registry.toOpenAiToolsArray();
@@ -86,7 +87,7 @@ class ToolRegistryTest {
     }
 
     @Test
-    void cacheInvalidatedOnUnregister() {
+    void newSnapshotReflectsUnregister() {
         ToolRegistry registry = new ToolRegistry(List.of(dummyTool("x"), dummyTool("y")));
         ArrayNode before = registry.toOpenAiToolsArray();
         assertEquals(2, before.size());

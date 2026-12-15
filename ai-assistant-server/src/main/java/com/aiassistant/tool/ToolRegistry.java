@@ -1,5 +1,6 @@
 package com.aiassistant.tool;
 
+import com.aiassistant.service.llm.StreamRequestContext;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
@@ -8,6 +9,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -20,7 +22,11 @@ public class ToolRegistry {
     private static final Logger log = LoggerFactory.getLogger(ToolRegistry.class);
     private final ObjectMapper mapper = new ObjectMapper();
     private final Map<String, ToolDefinition> tools = new ConcurrentHashMap<>();
-    private volatile ArrayNode cachedToolsArray;
+    private final Object membershipLock = new Object();
+    private long generation;
+    private final ThreadLocal<MetadataScope> metadataScopes = new ThreadLocal<>();
+
+    private record MetadataScope(Runnable check, StreamRequestContext context) {}
 
     public ToolRegistry(List<ToolDefinition> definitions) {
         if (definitions != null) {
@@ -32,22 +38,29 @@ public class ToolRegistry {
     }
 
     public void register(ToolDefinition tool) {
-        tools.put(tool.name(), tool);
-        cachedToolsArray = null;
+        String name = tool.name();
+        synchronized (membershipLock) {
+            tools.put(name, tool);
+            generation++;
+        }
     }
 
     public boolean unregister(String toolName) {
-        boolean removed = tools.remove(toolName) != null;
-        if (removed) cachedToolsArray = null;
-        return removed;
+        synchronized (membershipLock) {
+            boolean removed = tools.remove(toolName) != null;
+            if (removed) generation++;
+            return removed;
+        }
     }
 
     public int unregisterByPrefix(String prefix) {
-        List<String> toRemove =
-                tools.keySet().stream().filter(name -> name.startsWith(prefix)).toList();
-        toRemove.forEach(tools::remove);
-        if (!toRemove.isEmpty()) cachedToolsArray = null;
-        return toRemove.size();
+        synchronized (membershipLock) {
+            List<String> toRemove =
+                    tools.keySet().stream().filter(name -> name.startsWith(prefix)).toList();
+            toRemove.forEach(tools::remove);
+            if (!toRemove.isEmpty()) generation++;
+            return toRemove.size();
+        }
     }
 
     public ToolDefinition get(String name) {
@@ -63,28 +76,79 @@ public class ToolRegistry {
     }
 
     /**
-     * Build the OpenAI-compatible "tools" array for the request body. Result is cached and
-     * invalidated on register/unregister.
+     * Scope synchronous request assembly without bypassing host overrides of the existing methods.
+     * Nested scopes restore the previous binding, including after a failed host callback.
+     */
+    public <T> T withMetadataScope(
+            Runnable check, StreamRequestContext context, Supplier<T> assembly) {
+        var previous = metadataScopes.get();
+        metadataScopes.set(
+                new MetadataScope(
+                        java.util.Objects.requireNonNull(check),
+                        java.util.Objects.requireNonNull(context)));
+        try {
+            return metadataCallback(assembly);
+        } finally {
+            if (previous == null) metadataScopes.remove();
+            else metadataScopes.set(previous);
+        }
+    }
+
+    /** Invoke one host callback using the active request assembly scope, if present. */
+    public <T> T metadataCallback(Supplier<T> callback) {
+        MetadataScope scope = metadataScopes.get();
+        if (scope == null) return callback.get();
+        scope.check().run();
+        T result;
+        try (var ignored = scope.context().attach()) {
+            result = callback.get();
+        }
+        scope.check().run();
+        return result;
+    }
+
+    /**
+     * Build an independent metadata snapshot. Host metadata may depend on the current user or
+     * permissions, so it is never globally reused or shared with a caller's mutable JSON.
      */
     public ArrayNode toOpenAiToolsArray() {
-        ArrayNode cached = cachedToolsArray;
-        if (cached != null) return cached;
+        MetadataScope scope = metadataScopes.get();
+        if (scope != null) scope.check().run();
+        List<ToolDefinition> members;
+        long version;
+        synchronized (membershipLock) {
+            members = List.copyOf(tools.values());
+            version = generation;
+        }
 
         ArrayNode arr = mapper.createArrayNode();
-        for (ToolDefinition t : tools.values()) {
+        for (ToolDefinition t : members) {
             ObjectNode tool = arr.addObject();
             tool.put("type", "function");
             ObjectNode fn = tool.putObject("function");
-            fn.put("name", t.name());
-            fn.put("description", t.description());
-            JsonNode params = t.parametersSchema();
+            fn.put("name", metadataCallback(t::name));
+            fn.put("description", metadataCallback(t::description));
+            JsonNode params =
+                    metadataCallback(
+                            () -> {
+                                JsonNode schema = t.parametersSchema();
+                                if (scope != null) scope.check().run();
+                                return schema == null ? null : schema.deepCopy();
+                            });
             if (params != null && !params.isNull()) {
                 fn.set("parameters", params);
             } else {
                 fn.putObject("parameters").put("type", "object");
             }
         }
-        cachedToolsArray = arr;
+        if (scope != null) {
+            scope.check().run();
+            synchronized (membershipLock) {
+                if (generation != version)
+                    throw new IllegalStateException(
+                            "Tool registry changed while preparing metadata; retry the request");
+            }
+        }
         return arr;
     }
 
@@ -111,11 +175,10 @@ public class ToolRegistry {
         } catch (Exception e) {
             long elapsed = System.currentTimeMillis() - start;
             log.warn(
-                    "tool.call name={} argsSize={} latencyMs={} status=error error={}",
+                    "tool.call name={} argsSize={} latencyMs={} status=error",
                     toolName,
                     arguments != null ? arguments.toString().length() : 0,
-                    elapsed,
-                    e.getMessage());
+                    elapsed);
             throw e;
         }
     }

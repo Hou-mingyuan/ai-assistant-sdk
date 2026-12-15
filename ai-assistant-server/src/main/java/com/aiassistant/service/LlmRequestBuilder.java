@@ -3,6 +3,7 @@ package com.aiassistant.service;
 import com.aiassistant.config.AiAssistantProperties;
 import com.aiassistant.model.ChatInputLimits;
 import com.aiassistant.model.ChatRequest;
+import com.aiassistant.service.llm.StreamRequestContext;
 import com.aiassistant.tool.ToolRegistry;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
@@ -10,6 +11,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -46,6 +48,10 @@ public class LlmRequestBuilder {
     private final AiAssistantProperties properties;
     private final ObjectMapper objectMapper;
     private final ToolRegistry toolRegistry;
+    private final ThreadLocal<RequestAssemblyScope> requestAssemblyScopes = new ThreadLocal<>();
+
+    private record RequestAssemblyScope(
+            Runnable check, StreamRequestContext context, boolean includeTools) {}
 
     public LlmRequestBuilder(
             AiAssistantProperties properties,
@@ -109,13 +115,15 @@ public class LlmRequestBuilder {
             List<ChatRequest.MessageItem> history,
             String modelId,
             String imageData) {
-        return buildRequestBody(
-                systemPrompt,
-                userMessage,
-                stream,
-                history,
-                modelId,
-                ChatRequest.resolveImageDataList(imageData, null));
+        return assemblyCallback(
+                () ->
+                        buildRequestBody(
+                                systemPrompt,
+                                userMessage,
+                                stream,
+                                history,
+                                modelId,
+                                ChatRequest.resolveImageDataList(imageData, null)));
     }
 
     public ObjectNode buildRequestBody(
@@ -125,6 +133,27 @@ public class LlmRequestBuilder {
             List<ChatRequest.MessageItem> history,
             String modelId,
             List<String> imageDataList) {
+        return assemblyCallback(
+                () ->
+                        buildRequestBody(
+                                systemPrompt,
+                                userMessage,
+                                stream,
+                                history,
+                                modelId,
+                                imageDataList,
+                                toolsAllowed()));
+    }
+
+    /** Non-chat callers can omit tools without invoking host tool-metadata callbacks. */
+    public ObjectNode buildRequestBody(
+            String systemPrompt,
+            String userMessage,
+            boolean stream,
+            List<ChatRequest.MessageItem> history,
+            String modelId,
+            List<String> imageDataList,
+            boolean includeTools) {
         ObjectNode body = objectMapper.createObjectNode();
         body.put(
                 "model",
@@ -155,8 +184,14 @@ public class LlmRequestBuilder {
             }
         }
 
-        if (toolRegistry != null && !toolRegistry.isEmpty()) {
-            body.set("tools", toolRegistry.toOpenAiToolsArray());
+        if (includeTools
+                && toolsAllowed()
+                && toolRegistry != null
+                && !toolRegistry.metadataCallback(toolRegistry::isEmpty)) {
+            body.set(
+                    "tools",
+                    toolRegistry.metadataCallback(
+                            () -> toolRegistry.toOpenAiToolsArray().deepCopy()));
         }
 
         List<String> images = ChatRequest.resolveImageDataList(null, imageDataList);
@@ -177,6 +212,92 @@ public class LlmRequestBuilder {
             messages.addObject().put("role", "user").put("content", userMessage);
         }
         return body;
+    }
+
+    /** Keep legacy builder/registry overrides inside a cancellable, trusted assembly scope. */
+    public ObjectNode buildRequestBody(
+            String systemPrompt,
+            String userMessage,
+            boolean stream,
+            List<ChatRequest.MessageItem> history,
+            String modelId,
+            List<String> imageDataList,
+            boolean includeTools,
+            Runnable check,
+            StreamRequestContext context) {
+        Supplier<ObjectNode> assembly =
+                () ->
+                        includeTools
+                                ? buildRequestBody(
+                                        systemPrompt,
+                                        userMessage,
+                                        stream,
+                                        history,
+                                        modelId,
+                                        imageDataList)
+                                : buildRequestBody(
+                                        systemPrompt,
+                                        userMessage,
+                                        stream,
+                                        history,
+                                        modelId,
+                                        imageDataList,
+                                        false);
+        return assembleRequest(includeTools, check, context, assembly);
+    }
+
+    private boolean toolsAllowed() {
+        var scope = requestAssemblyScopes.get();
+        return scope == null || scope.includeTools();
+    }
+
+    /**
+     * Enforce the tool policy before invoking the legacy builder, including virtual calls to super.
+     * A host override can add fields after super returns, so filter its final result too.
+     */
+    public final ObjectNode assembleRequest(
+            boolean includeTools,
+            Runnable check,
+            StreamRequestContext context,
+            Supplier<ObjectNode> assembly) {
+        var previous = requestAssemblyScopes.get();
+        boolean allowed = includeTools && toolsAllowed();
+        requestAssemblyScopes.set(new RequestAssemblyScope(check, context, allowed));
+        try {
+            var body =
+                    assemblyCallback(
+                            () ->
+                                    allowed && toolRegistry != null
+                                            ? toolRegistry.withMetadataScope(
+                                                    check, context, assembly)
+                                            : assembly.get());
+            if (!allowed) {
+                body.remove(
+                        List.of(
+                                "tools",
+                                "tool_choice",
+                                "parallel_tool_calls",
+                                "functions",
+                                "function_call"));
+            }
+            return body;
+        } finally {
+            if (previous == null) requestAssemblyScopes.remove();
+            else requestAssemblyScopes.set(previous);
+        }
+    }
+
+    /** Guard virtual dispatch initiated by base overloads, including a host's call to super. */
+    private <T> T assemblyCallback(Supplier<T> callback) {
+        var scope = requestAssemblyScopes.get();
+        if (scope == null) return callback.get();
+        scope.check().run();
+        T result;
+        try (var ignored = scope.context().attach()) {
+            result = callback.get();
+        }
+        scope.check().run();
+        return result;
     }
 
     /**
@@ -216,6 +337,18 @@ public class LlmRequestBuilder {
                 userMessage.length(),
                 room);
         return userMessage.substring(0, room - 24) + "\n\u2026[truncated: chatMaxTotalChars]";
+    }
+
+    /**
+     * Structured task/evidence JSON must arrive intact; a truncated plan can change its meaning.
+     */
+    public String requireCompleteStructuredInput(String userMessage, String systemPrompt) {
+        long size = (long) strLen(userMessage) + strLen(systemPrompt);
+        int maximum = properties.getChatMaxTotalChars();
+        if (maximum > 0 && size > maximum) {
+            throw new IllegalArgumentException("查询条件或证据超出模型输入预算，请缩小查询范围或开启新查询；系统未截断条件执行。");
+        }
+        return userMessage;
     }
 
     /**
