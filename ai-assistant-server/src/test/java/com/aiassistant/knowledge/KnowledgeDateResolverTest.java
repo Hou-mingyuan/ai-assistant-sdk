@@ -194,6 +194,25 @@ class KnowledgeDateResolverTest {
 
     private static Stream<Arguments> embeddedRanges() {
         return Stream.of(
+                Arguments.of("上海7月1日到7月3日的住宿标准", "上海住宿标准"),
+                Arguments.of("7月1日到7月3日的住宿标准", "住宿标准"),
+                Arguments.of("从7月1日到3日，2人同行的住宿标准", "2人同行的住宿标准"),
+                Arguments.of("上海7月1号至3号的住宿标准", "上海住宿标准"),
+                Arguments.of("昨天至今，2人住宿标准", "2人住宿标准"),
+                Arguments.of("上海昨天到现在的住宿标准", "上海住宿标准"),
+                Arguments.of("从2025年7月1日至今的住宿标准", "住宿标准"),
+                Arguments.of("截至2025-07-01至今，3名员工", "3名员工"),
+                Arguments.of("上周一到本周三的住宿标准", "住宿标准"),
+                Arguments.of("上海本周一到周五的住宿标准", "上海住宿标准"),
+                Arguments.of("最近三天的住宿标准", "住宿标准"),
+                Arguments.of("按过去7天的标准", "标准"),
+                Arguments.of("上海最近两周，2名员工的餐补", "上海，2名员工的餐补"),
+                Arguments.of("住宿标准，近30天，3人同行", "住宿标准，3人同行"),
+                Arguments.of("上海过去7天内的住宿标准", "上海住宿标准"),
+                Arguments.of("最近3天2晚住宿标准", "3天2晚住宿标准"),
+                Arguments.of("昨天至今住宿标准", "住宿标准"),
+                Arguments.of("截至上周一至本周三的住宿标准", "住宿标准"),
+                Arguments.of("按近两周以内的标准", "标准"),
                 Arguments.of("上海昨天到今天的住宿标准", "上海住宿标准"),
                 Arguments.of("住宿标准，昨天到今天", "住宿标准"),
                 Arguments.of("住宿标准，昨天到今天，2名员工，3晚", "住宿标准，2名员工，3晚"),
@@ -202,6 +221,28 @@ class KnowledgeDateResolverTest {
                 Arguments.of("上海昨天到2025-07-01的住宿标准", "上海住宿标准"),
                 Arguments.of("上海2025-07-01到今天的住宿标准", "上海住宿标准"),
                 Arguments.of("上海2025年7月1日至2025年7月2日的住宿标准", "上海住宿标准"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "2025-07-01至今.txt",
+                "上海2到3人的住宿标准",
+                "接近3天的报销额度",
+                "附近3天住宿",
+                "出差2天3晚怎么报销",
+                "《最近三天》的报销标准",
+                "7月1日到3日.pdf 的住宿标准",
+                "查询最近三天.md",
+                "每周一至周五的考勤规定",
+                "上海7月1日签署的协议"
+            })
+    void preserveNonRangeBusinessConditionsAndTitles(String question) {
+        var resolver = resolver();
+        var old = resolver.resolve("前一轮", "2024-05-01", null);
+        var selected = resolver.resolve(question, null, old);
+        assertEquals("INHERITED", selected.basis());
+        assertEquals(question, selected.query());
     }
 
     @ParameterizedTest
