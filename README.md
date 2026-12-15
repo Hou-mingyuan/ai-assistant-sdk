@@ -185,6 +185,37 @@ ai-assistant:
 
 真实 Provider 不可达、鉴权失败或返回限流时，SDK 会返回可诊断错误，不会回退为 Demo 成功响应。供应商配置和默认模型见[配置说明](docs/guide/configuration.md)。
 
+### 给文档片段保留可核对的来源位置
+
+使用当前源码构建的 Starter 时，可以在宿主接收 `MultipartFile` 后调用 `extractDocument`。它返回规范化文本、来源块和解析限制。PDF 记录物理页码，Excel 记录原工作表和行列，Word 与普通文本不推测页码。原有 `extractText` 调用无需修改。
+
+```java
+import com.aiassistant.service.ExtractionLimits;
+import com.aiassistant.service.FileParserService;
+import com.aiassistant.service.ParsedDocument;
+import java.io.IOException;
+import java.util.concurrent.CancellationException;
+import org.springframework.web.multipart.MultipartFile;
+
+public class SourceLocations {
+    public static ParsedDocument read(MultipartFile file) throws IOException {
+        return new FileParserService().extractDocument(file, ExtractionLimits.knowledge(100_000), () -> {
+            if (Thread.currentThread().isInterrupted()) throw new CancellationException();
+        });
+    }
+
+    public static String excerpt(ParsedDocument doc, ParsedDocument.Block block) {
+        return doc.normalizedText().substring(block.charStart(), block.charEnd());
+    }
+}
+```
+
+使用 `doc.blocks()` 选择片段，偏移按 Java 字符串的 UTF-16 单元计算，左闭右开。页码、行号、列号从 1 开始，工作表索引从 0 开始。读取前要确认调用方有权访问整份文件，读取后先检查 `doc.limitations()`。**隐藏的表、行和列也可能进入正文**，需要限制可见内容时请先导出已授权的副本。公式只读取保存的结果，不重新计算。
+
+PDF 需要 PDFBox，Office 格式需要相应的 Apache POI 依赖。文本使用 UTF-8，未提供扫描件 OCR。超过限制时拒绝整份文档，调用方应处理 `ExtractionLimitException`。取消检查发生在解析步骤之间，无法中断全部第三方库内部工作。此阶段提供 Java 解析接口，尚不包含知识库上传或检索服务。
+
+本地用 JDK 21 和构建出的 Starter 运行示例，核对了换行和含补充字符的中文片段。结构化解析测试 66/66 通过，覆盖 PDF 空白中间页、表格稀疏行列、隐藏列提示、公式缓存、资源上限和取消。Starter 总计 976 项通过，4 项 Redis 跨副本测试因无 Docker 跳过。结果来自源码构建，已发布包需另行核对。
+
 ### 在 Java 中判断制度适用日期
 
 需要按单日选择制度时，可以直接调用当前源码构建的 Starter 包里的 `KnowledgeDateResolver`。这是宿主可用的 Java 工具，尚未接入聊天、HTTP 问答或自动检索。示例中的固定时钟对应香港时间 2026 年 1 月 1 日凌晨。
