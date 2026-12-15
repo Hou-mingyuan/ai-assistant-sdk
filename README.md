@@ -283,6 +283,40 @@ for (var item : selection.evidence()) {
 
 本阶段 Starter 本地测试 1,556 项通过，4 项 Redis 跨副本测试因无 Docker 跳过。另在独立 Java 消费者中使用同一批 72 道固定合成题对比，来源上限为 5、6、20 时结果一致。普通检索在 58 道正题中返回完整标注事实的有 42 道，补充上下文后为 58 道，14 道负题两种方式均返回空。三档共用同一批题目，不能累加样本数。此结果仅衡量来源覆盖，未验证生产召回率、模型生成质量或多轮任务准确率。
 
+### 让排队时间计入一次任务的时限
+
+Java 21 宿主可以复用一个 `TaskExecutionRunner`，限制并行任务和排队数量。在调用线程上捕获身份，工作线程只使用显式绑定的上下文。执行器默认关闭，下面的示例主动开启。实际接入时按应用生命周期创建和关闭执行器，不要为每次请求创建一个线程池。
+
+```java
+import com.aiassistant.config.TaskExecutionProperties;
+import com.aiassistant.execution.TaskExecutionRunner;
+import com.aiassistant.service.llm.StreamRequestContext;
+import java.time.Duration;
+
+public class BoundedRead {
+    public static void main(String[] args) {
+        var settings = new TaskExecutionProperties();
+        settings.setEnabled(true);
+        settings.setWorkers(2);
+        settings.setQueueCapacity(4);
+        settings.setTimeout(Duration.ofSeconds(5));
+        try (var runner = new TaskExecutionRunner(settings)) {
+            var request = StreamRequestContext.capture();
+            String result = runner.execute(() -> {
+                try (var ignored = request.attach()) {
+                    return "已完成";
+                }
+            });
+            System.out.println(result);
+        }
+    }
+}
+```
+
+队列满时会抛出 `RejectedExecutionException`。希望主动停止时，可在提交前创建 `TaskExecutionControl` 并传给 `execute(control, operation)`。超时或取消会阻止迟到结果返回。已开始的阻塞调用可能继续占用工作线程，宿主仍要配置 I/O 超时和取消动作。显式绑定请求时，请遵守 Servlet 生命周期。知识库入库、任务、计时和清理线程不再继承创建线程的隐式请求状态。此阶段提供宿主侧执行器，现有 HTTP 接口不会自动套用示例的五秒限制。
+
+本地测试先复现了入库线程、任务线程和清理线程意外继承请求状态的三个反例。修复后 Starter 共 1,736 项通过，4 项 Redis 跨副本测试因缺少 Docker 跳过。上面的示例已使用构建出的 JAR 编译运行。结果仅对应当前源码，宿主仍需单独验证自己的拦截器与取消逻辑。
+
 ### 异步操作的身份、进度与取消
 
 在宿主已经认证的请求线程上捕获用户上下文，并在每个工作线程上单独绑定。下面的 Java 21 示例将一个已授权的读取操作放到宿主的线程池。调用方可以在提交前创建 `TaskExecutionControl.start(Duration.ofSeconds(5))`，把同一对象传给 `submit`，在用户停止时调用 `control.cancel()`。

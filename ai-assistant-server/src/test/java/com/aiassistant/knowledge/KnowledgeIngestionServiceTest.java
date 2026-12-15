@@ -94,6 +94,37 @@ class KnowledgeIngestionServiceTest {
     }
 
     @Test
+    void parserNeverInheritsTheFirstUploadersThreadState() throws Exception {
+        var inherited = new InheritableThreadLocal<String>();
+        var seen = new java.util.concurrent.LinkedBlockingQueue<String>();
+        var parser = mock(FileParserService.class);
+        when(parser.extractDocument(any(), any(), any()))
+                .thenAnswer(
+                        invocation -> {
+                            seen.add(java.util.Objects.toString(inherited.get(), "absent"));
+                            return KnowledgeStructuredFixtures.plain("ROOM-100 合成资料");
+                        });
+        knowledge =
+                new KnowledgeService(
+                        properties, new FileKnowledgeStore(properties, new ObjectMapper()), parser);
+        start();
+        try {
+            inherited.set("alice");
+            var first = jobs.submit(ALICE, "travel", file("a"), null, null);
+            assertEquals(KnowledgeModels.IngestionState.succeeded, terminal(first.id()).state());
+            inherited.set("bob");
+            jobs.submit(BOB, "travel", file("b"), null, null);
+            String firstSeen = seen.poll(5, TimeUnit.SECONDS);
+            String secondSeen = seen.poll(5, TimeUnit.SECONDS);
+            assertEquals("absent", secondSeen);
+            assertEquals("absent", firstSeen);
+            assertEquals("bob", inherited.get());
+        } finally {
+            inherited.remove();
+        }
+    }
+
+    @Test
     void asyncUploadPersistsEvidenceOffsetsAndIdempotencyAcrossRestart() throws Exception {
         start();
         String text = "# 尾部政策\r\n" + "普通说明。\n".repeat(80) + "TAIL-772 住宿上限600元。";
