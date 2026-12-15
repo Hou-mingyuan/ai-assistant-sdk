@@ -84,6 +84,34 @@ ai-assistant:
   websocket-enabled: ${AI_ASSISTANT_WEBSOCKET_ENABLED:false}                          # default: false
   rag-enabled: ${AI_ASSISTANT_RAG_ENABLED:false}                                      # default: false
 
+  # Persistent private-document retrieval (separate from the legacy rag-enabled switch).
+  # Requires a host-authenticated servlet Principal; a shared assistant token is not a user.
+  knowledge:
+    enabled: ${AI_ASSISTANT_KNOWLEDGE_ENABLED:false}
+    # Default calendar for searches without an explicit asOf date.
+    business-timezone: ${AI_ASSISTANT_KNOWLEDGE_BUSINESS_TIMEZONE:UTC}
+    directory: ${AI_ASSISTANT_KNOWLEDGE_DIRECTORY:${user.home}/.ai-assistant/knowledge}
+    max-documents-per-scope: ${AI_ASSISTANT_KNOWLEDGE_MAX_DOCUMENTS:32}
+    max-document-chars: ${AI_ASSISTANT_KNOWLEDGE_MAX_DOCUMENT_CHARS:100000}
+    max-chunks-per-document: ${AI_ASSISTANT_KNOWLEDGE_MAX_CHUNKS:256}
+    chunk-chars: ${AI_ASSISTANT_KNOWLEDGE_CHUNK_CHARS:900}
+    chunk-overlap-chars: ${AI_ASSISTANT_KNOWLEDGE_CHUNK_OVERLAP:120}
+    structural-chunking-enabled: ${AI_ASSISTANT_KNOWLEDGE_STRUCTURAL_CHUNKING_ENABLED:true}
+    context-expansion-enabled: ${AI_ASSISTANT_KNOWLEDGE_CONTEXT_EXPANSION_ENABLED:true}
+    incremental-embedding-enabled: ${AI_ASSISTANT_KNOWLEDGE_INCREMENTAL_EMBEDDING_ENABLED:true}
+    max-upload-bytes: ${AI_ASSISTANT_KNOWLEDGE_MAX_UPLOAD_BYTES:5242880}
+    max-store-bytes: ${AI_ASSISTANT_KNOWLEDGE_MAX_STORE_BYTES:268435456}
+    max-stored-documents: ${AI_ASSISTANT_KNOWLEDGE_MAX_STORED_DOCUMENTS:10000}
+    max-search-results: ${AI_ASSISTANT_KNOWLEDGE_MAX_SEARCH_RESULTS:12}
+    answer-max-context-chars: ${AI_ASSISTANT_KNOWLEDGE_ANSWER_MAX_CONTEXT_CHARS:16000}
+    answer-max-chars: ${AI_ASSISTANT_KNOWLEDGE_ANSWER_MAX_CHARS:24000}
+    ingestion-workers: ${AI_ASSISTANT_KNOWLEDGE_INGESTION_WORKERS:2}
+    ingestion-queue-capacity: ${AI_ASSISTANT_KNOWLEDGE_INGESTION_QUEUE_CAPACITY:8}
+    max-retained-jobs: ${AI_ASSISTANT_KNOWLEDGE_MAX_RETAINED_JOBS:1000}
+    max-cached-indexes: ${AI_ASSISTANT_KNOWLEDGE_MAX_CACHED_INDEXES:16}
+    max-cached-index-chars: ${AI_ASSISTANT_KNOWLEDGE_MAX_CACHED_INDEX_CHARS:4000000}
+    retrieval-mode: ${AI_ASSISTANT_KNOWLEDGE_RETRIEVAL_MODE:auto}
+
   # ── 安全默认（默认开启）──────────────────────────────────
   pii-masking-enabled: ${AI_ASSISTANT_PII_MASKING_ENABLED:true}                       # default: true（手机/身份证/银行卡/邮箱/IP 自动脱敏）
 
