@@ -24,13 +24,24 @@ public final class KnowledgeDateResolver {
             Pattern.compile("[0-9０-９]+(?:[.．-][0-9０-９]+)?\\s*[人名位晚天间元万亿%％]");
     private static final Pattern CHINESE_DATE =
             Pattern.compile("([0-9]{4})\\s*年\\s*([0-9]{1,2})\\s*月\\s*([0-9]{1,2})\\s*日");
+    private static final String WEEKDAY = "(?:上|本|这|下)(?:周|星期)[一二三四五六日天]";
     private static final Pattern RANGE_START =
             Pattern.compile(
-                    "(?<![A-Za-z0-9_])(?:[从自]\\s*)?(?:"
+                    "(?<![A-Za-z0-9_])(?:(?:从|自|按照|按|截至|截止)\\s*)?(?:"
                             + String.join("|", RELATIVE_DAYS)
                             + "|[0-9０-９]{4}-[0-9０-９]{1,2}-[0-9０-９]{1,2}|"
                             + CHINESE_DATE.pattern()
+                            + "|[0-9０-９]{1,2}月[0-9０-９]{1,2}[日号]|"
+                            + WEEKDAY
+                            + "|(?<window>(?:最近|过去|未来|(?<![附接靠邻临])近)"
+                            + "(?:(?=[0-9０-９]{1,4}天[0-9０-９]{1,4}晚)"
+                            + "|(?:[0-9０-９]{1,4}|[一二两三四五六七八九十百]{1,5})"
+                            + "(?:天|周|个月)(?:以内|内)?))"
                             + ")");
+    private static final Pattern WEEKDAY_END =
+            Pattern.compile("(?:" + WEEKDAY + "|(?:周|星期)[一二三四五六日天])");
+    private static final Pattern PRESENT_END =
+            Pattern.compile("(?:现在|今)(?=$|[的，,；;。？?！!\\s]|住宿|餐补|报销|出差|差旅|适用|执行)");
     private static final Pattern COHORT = Pattern.compile("今年的?新制度");
     private static final Pattern CURRENT_YEAR = Pattern.compile("今年的?现行制度");
     private static final Pattern YEAR_POLICY =
@@ -43,7 +54,7 @@ public final class KnowledgeDateResolver {
             Pattern.compile("(?i)\\.(?:md|pdf|docx?|xlsx?|txt|csv|html?|json)(?:$|[^A-Za-z])");
     private static final Pattern RANGE =
             Pattern.compile(
-                    "^(?:的)?\\s*(?:(?<span>至|到|—|–|-|~|～|/)|以及|并且|而且|或者|还有|与|及|且|和|或|、|,|，)\\s*(?=[0-9０-９]|今|昨|前|明|去)");
+                    "^(?:的)?\\s*(?:(?<span>至|到|—|–|-|~|～|/)|以及|并且|而且|或者|还有|与|及|且|和|或|、|,|，)\\s*(?=[0-9０-９]|今|昨|前|明|去|现在|周|星期|上|本|这|下)");
     private static final Pattern SHORT_DAY =
             Pattern.compile("[0-9０-９]{1,2}(?=$|的|[\\s，,、；;：:。?？!！])");
     private final Clock clock;
@@ -292,6 +303,12 @@ public final class KnowledgeDateResolver {
 
     private static int temporalEnd(String question, int start, boolean span) {
         String tail = question.substring(start);
+        if (span) {
+            var present = PRESENT_END.matcher(tail);
+            if (present.lookingAt()) return start + present.end();
+            var weekday = WEEKDAY_END.matcher(tail);
+            if (weekday.lookingAt()) return start + weekday.end();
+        }
         var chinese = CHINESE_DATE.matcher(tail);
         if (chinese.lookingAt()) {
             return start + chinese.end();
@@ -359,7 +376,8 @@ public final class KnowledgeDateResolver {
         return directives.stream().anyMatch(value -> value.start() <= start && value.end() >= end);
     }
 
-    // An embedded single date may be a business fact. Only joined dates block inheritance.
+    // A single embedded date may be a business fact. Only joined dates or a
+    // bounded relative window block inheritance here. Preserve quantities and titles.
     private static void collectEmbeddedRanges(String question, List<Directive> directives) {
         var matcher = RANGE_START.matcher(question);
         int from = 0;
@@ -367,7 +385,8 @@ public final class KnowledgeDateResolver {
             int start = matcher.start();
             int end = joinedDateEnd(question, matcher.end());
             from = end;
-            if (end == matcher.end() || filename(question, start, end)) {
+            if ((end == matcher.end() && matcher.group("window") == null)
+                    || filename(question, start, end)) {
                 continue;
             }
             if (end < question.length() && question.charAt(end) == '的') {
