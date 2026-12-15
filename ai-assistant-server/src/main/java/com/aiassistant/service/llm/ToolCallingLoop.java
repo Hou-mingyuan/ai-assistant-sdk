@@ -1,10 +1,12 @@
 package com.aiassistant.service.llm;
 
+import com.aiassistant.audit.ProviderAttemptObservation;
 import com.aiassistant.tool.ToolRegistry;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.util.function.Consumer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -22,13 +24,18 @@ import org.slf4j.LoggerFactory;
  *   <li>the response is malformed (return a friendly error string).
  * </ul>
  *
- * <p>State-free; thread-safe; can be reused across requests. The single public {@link #execute}
- * mutates the supplied {@code body} (appends messages), so callers should not share the same body
- * across threads.
+ * <p>State-free; thread-safe; can be reused across requests. Each {@code execute} call mutates the
+ * supplied {@code body} (appends messages), so callers should not share the same body across
+ * threads.
  */
 public final class ToolCallingLoop {
 
     private static final Logger log = LoggerFactory.getLogger(ToolCallingLoop.class);
+
+    // Tool failures can include private business records or credentials. The outcome of
+    // a failed write may be unknown, so do not suggest retrying the call.
+    static final String TOOL_FAILURE =
+            "Error: Tool execution failed. Do not assume success or repeat the action.";
 
     private final ToolRegistry toolRegistry;
     private final ChatCompletionClient chatClient;
@@ -64,24 +71,39 @@ public final class ToolCallingLoop {
      * @return final assistant content
      */
     public String execute(ObjectNode body, String rawResponse, String apiKey) {
-        if (toolRegistry == null || toolRegistry.isEmpty()) {
-            return responsePostProcessor.parseContentFromRaw(rawResponse);
+        return execute(body, rawResponse, apiKey, null);
+    }
+
+    /**
+     * Run the loop with an optional observer for the follow-up provider HTTP calls. The initial
+     * response belongs to the caller; executing a tool does not create a provider observation. The
+     * callback belongs only to this execution and is never retained on the shared loop.
+     */
+    public String execute(
+            ObjectNode body,
+            String rawResponse,
+            String apiKey,
+            Consumer<ProviderAttemptObservation> attemptObserver) {
+        var task = TaskDeadlineScope.capture();
+        task.check();
+        var context = task.controlled() ? StreamRequestContext.capture() : null;
+        if (toolRegistry == null || task.callback(toolRegistry::isEmpty)) {
+            return parseContent(task, rawResponse);
         }
         String modelId = body.path("model").asText("");
         for (int round = 0; round < maxRounds; round++) {
+            task.check();
             JsonNode root;
             try {
                 root = objectMapper.readTree(rawResponse);
             } catch (Exception e) {
-                log.warn(
-                        "Failed to parse LLM response in tool loop (round {}): {}",
-                        round,
-                        e.getMessage());
+                task.checkFailure(e);
+                log.warn("Failed to parse LLM response in tool loop (round {})", round);
                 return "AI service returned an unparseable response.";
             }
             JsonNode choices = root.path("choices");
             if (!choices.isArray() || choices.isEmpty()) {
-                return responsePostProcessor.parseContentFromRaw(rawResponse);
+                return parseContent(task, rawResponse);
             }
 
             JsonNode firstChoice = choices.get(0);
@@ -90,6 +112,7 @@ public final class ToolCallingLoop {
             JsonNode toolCalls = msg.path("tool_calls");
 
             if (!"tool_calls".equals(finishReason) || !toolCalls.isArray() || toolCalls.isEmpty()) {
+                task.check();
                 return msg.path("content").asText("");
             }
 
@@ -108,26 +131,78 @@ public final class ToolCallingLoop {
             assistantMsg.set("tool_calls", toolCalls);
 
             for (JsonNode tc : toolCalls) {
+                task.check();
                 String callId = tc.path("id").asText();
                 String fnName = tc.path("function").path("name").asText();
                 String argsStr = tc.path("function").path("arguments").asText("{}");
                 String toolResult;
                 try {
                     JsonNode args = objectMapper.readTree(argsStr);
-                    toolResult = toolRegistry.execute(fnName, args);
+                    toolResult = host(task, context, () -> toolRegistry.execute(fnName, args));
                 } catch (Exception e) {
-                    toolResult = "Error: " + e.getMessage();
-                    log.warn("Tool execution failed: {} - {}", fnName, e.getMessage());
+                    task.checkFailure(e);
+                    toolResult = TOOL_FAILURE;
+                    log.warn("Tool execution failed in round {}", round);
                 }
+                task.check();
                 ObjectNode toolMsg = messages.addObject();
                 toolMsg.put("role", "tool");
                 toolMsg.put("tool_call_id", callId);
                 toolMsg.put("content", toolResult);
             }
 
-            rawResponse = chatClient.completeRaw(body, apiKey);
-            responsePostProcessor.extractAndRecord(rawResponse, modelId);
+            rawResponse =
+                    task.callback(
+                            () -> {
+                                try (var ignored = context == null ? null : context.attach()) {
+                                    return completeRaw(body, apiKey, attemptObserver);
+                                }
+                            });
+            String completedResponse = rawResponse;
+            task.callback(() -> responsePostProcessor.extractAndRecord(completedResponse, modelId));
         }
-        return responsePostProcessor.parseContentFromRaw(rawResponse);
+        return parseContent(task, rawResponse);
+    }
+
+    private String completeRaw(
+            ObjectNode body, String apiKey, Consumer<ProviderAttemptObservation> attemptObserver) {
+        if (attemptObserver != null
+                && chatClient instanceof ObservedChatCompletionClient observed) {
+            return observed.completeRawObserved(
+                    body, apiKey, observation -> safelyObserve(attemptObserver, observation));
+        }
+        return chatClient.completeRaw(body, apiKey);
+    }
+
+    private void safelyObserve(
+            Consumer<ProviderAttemptObservation> observer, ProviderAttemptObservation observation) {
+        try {
+            observer.accept(observation);
+        } catch (RuntimeException | Error observerFailure) {
+            log.debug("Provider attempt observer failed");
+        }
+    }
+
+    private String parseContent(TaskDeadlineScope task, String rawResponse) {
+        return task.callback(() -> responsePostProcessor.parseContentFromRaw(rawResponse));
+    }
+
+    private static <T> T host(
+            TaskDeadlineScope task,
+            StreamRequestContext context,
+            java.util.concurrent.Callable<T> callback)
+            throws Exception {
+        task.check();
+        try (var taskBinding = task.install();
+                var requestBinding = context == null ? null : context.attach()) {
+            try {
+                T value = callback.call();
+                task.check();
+                return value;
+            } catch (Exception failure) {
+                task.checkFailure(failure);
+                throw failure;
+            }
+        }
     }
 }

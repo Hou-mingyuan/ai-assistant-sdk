@@ -193,11 +193,8 @@ public final class StreamingToolCallingLoop {
                                 try {
                                     toolResult = toolRegistry.execute(fnName, args);
                                 } catch (Exception e) {
-                                    toolResult = "Error: " + e.getMessage();
-                                    log.warn(
-                                            "Tool execution failed: {} - {}",
-                                            fnName,
-                                            e.getMessage());
+                                    toolResult = ToolCallingLoop.TOOL_FAILURE;
+                                    log.warn("Streaming tool execution failed in round {}", round);
                                 }
 
                                 sink.next(

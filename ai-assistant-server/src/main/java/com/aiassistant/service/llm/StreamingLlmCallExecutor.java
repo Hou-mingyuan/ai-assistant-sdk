@@ -110,18 +110,30 @@ public final class StreamingLlmCallExecutor {
             String operation,
             String modelId,
             List<String> imageDataList) {
-        String clamped = requestBuilder.clampUserMessage(userMessage, history, systemPrompt);
+        var context = StreamRequestContext.captureBindings();
+        var task = TaskDeadlineScope.capture();
+        String clamped =
+                task.callback(
+                        () -> requestBuilder.clampUserMessage(userMessage, history, systemPrompt));
         ObjectNode body =
                 requestBuilder.buildRequestBody(
-                        systemPrompt, clamped, true, history, modelId, imageDataList);
-        if (!"chat".equals(operation)) {
-            body.remove("tools");
-        }
+                        systemPrompt,
+                        clamped,
+                        true,
+                        history,
+                        modelId,
+                        imageDataList,
+                        "chat".equals(operation),
+                        task::check,
+                        context);
         String key = keyRotator.nextKey();
         long startMs = System.currentTimeMillis();
         AtomicInteger streamCharCount = new AtomicInteger(0);
 
-        if (toolRegistry != null && !toolRegistry.isEmpty() && body.has("tools")) {
+        if ("chat".equals(operation)
+                && body.has("tools")
+                && toolRegistry != null
+                && !toolRegistry.isEmpty()) {
             return responsePostProcessor
                     .filterStream(
                             streamingToolCallingLoop.stream(body, key, keyRotator::markFailed),
