@@ -85,7 +85,9 @@
         :value="modelValue"
         class="ai-footer-textarea"
         :placeholder="effectivePlaceholder"
-        rows="2"
+        :aria-label="placeholder"
+        :aria-description="ctrlEnterToSend ? 'Ctrl+Enter' : t.newline"
+        rows="1"
         :data-recall-active="recallActive ? 'true' : null"
         @input="onTextareaInput"
         @keydown="onTextareaKeydown"
@@ -201,18 +203,19 @@
           >
             <svg class="ai-send-icon" width="19" height="19" viewBox="0 0 24 24" aria-hidden="true">
               <path
-                d="M3.4 4.6c-.4-1 .6-2 1.6-1.6l15.4 5.9c1.1.4 1.1 1.9 0 2.3l-7.2 2.5-2.6 7.1c-.4 1.1-1.9 1.1-2.3 0Z"
-                fill="var(--ai-c-ink-950, #151515)"
-                stroke="white"
-                stroke-width="1.7"
+                d="M12 20V4m-7 7 7-7 7 7"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2.2"
+                stroke-linecap="round"
                 stroke-linejoin="round"
               />
             </svg>
           </button>
-          <span class="ai-send-tooltip" aria-hidden="true">{{ t.sendMessage || t.send }}</span>
         </span>
       </div>
     </div>
+    <slot />
   </div>
 </template>
 
@@ -319,9 +322,9 @@ const sendDisabled = computed(
 
 const effectivePlaceholder = computed(() => {
   if (props.pendingFile) {
-    return `${props.pendingFile.name} · 输入问题后发送（留空直接总结）`;
+    return `${props.pendingFile.name} · ${props.t.fileQuestionHint || props.placeholder}`;
   }
-  return `${props.placeholder} (${props.ctrlEnterToSend ? 'Ctrl+Enter' : props.t.newline})`;
+  return props.placeholder;
 });
 
 const composerLabels = computed(() => {
@@ -398,6 +401,8 @@ function syncTextareaHeight(el = textareaRef.value) {
 }
 
 function onTextareaKeydown(e: KeyboardEvent) {
+  // Some IMEs clear isComposing before the keydown that commits a candidate.
+  if (e.isComposing || e.keyCode === 229) return;
   if (props.slashVisible && props.slashCommands.length > 0) {
     if (
       ['ArrowUp', 'ArrowDown', 'Tab', 'Escape'].includes(e.key) ||

@@ -57,6 +57,7 @@ export function useAssistantKeyboard(opts: UseAssistantKeyboardOptions) {
   }
 
   function onEscKeydown(e: KeyboardEvent) {
+    if (e.isComposing || e.keyCode === 229) return;
     if (matchesToggleShortcut(e)) {
       e.preventDefault();
       if (opts.fabHidden.value) return;

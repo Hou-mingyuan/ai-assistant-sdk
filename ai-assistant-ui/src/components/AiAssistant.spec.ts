@@ -79,6 +79,56 @@ describe('AiAssistant streamlined widget', () => {
     vi.unstubAllGlobals();
   });
 
+  it('switches starter instructions without losing or sending the draft, then offers follow-ups only on success', async () => {
+    const wrapper = mount(AiAssistant, {
+      attachTo: document.body,
+      global: { provide: { 'ai-assistant-options': { locale: 'zh', persistHistory: false } } },
+    });
+    await wrapper.get('.ai-fab').trigger('click', { detail: 0 });
+    await flushPromises();
+    const input = wrapper.get('textarea.ai-footer-textarea');
+    await input.setValue('周五交付，2 人同行');
+    const chips = wrapper.findAll('.ai-suggestion');
+    expect(chips.map((c) => c.text())).toEqual(['上传文件', '提炼要点', '润色文字', '翻译']);
+    await chips[1]!.trigger('click');
+    await chips[2]!.trigger('click');
+    await chips[2]!.trigger('click');
+    expect((input.element as HTMLTextAreaElement).value).toBe(
+      '请润色以下文字，保留原意，让表达更自然。\n周五交付，2 人同行',
+    );
+    expect(document.activeElement).toBe(input.element);
+    expect(wrapper.vm.messages).toHaveLength(0);
+    wrapper.vm.messages.push({ role: 'user', content: '你好' });
+    await flushPromises();
+    expect(wrapper.find('.ai-prompts').exists()).toBe(false);
+    wrapper.vm.messages.push({ role: 'assistant', content: '你好，请问有什么需要？' });
+    await flushPromises();
+    expect(wrapper.findAll('.ai-suggestion').map((c) => c.text())).toEqual([
+      '更简洁',
+      '整理成表格',
+      '列出下一步',
+    ]);
+    wrapper.unmount();
+  });
+
+  it('gives the host starter prompts priority', async () => {
+    const wrapper = mount(AiAssistant, {
+      global: {
+        provide: {
+          'ai-assistant-options': { quickPrompts: [{ label: '查政策', text: '报销政策有哪些？' }] },
+        },
+      },
+    });
+    await wrapper.get('.ai-fab').trigger('click');
+    await flushPromises();
+    expect(wrapper.find('.ai-prompts').exists()).toBe(false);
+    await wrapper.get('.ai-empty-starter').trigger('click');
+    expect((wrapper.get('.ai-footer-textarea').element as HTMLTextAreaElement).value).toBe(
+      '报销政策有哪些？',
+    );
+    wrapper.unmount();
+  });
+
   it('opens streamlined panel with 6 edge-dock style settings and collapses on outside mousedown', async () => {
     const wrapper = mount(AiAssistant, {
       attachTo: document.body,

@@ -10,7 +10,13 @@
 
 [English](./README_EN.md) · [快速开始](docs/guide/quick-start.md) · [能力矩阵](docs/CAPABILITY-MATRIX.md) · [API](docs/api/index.md) · [部署](DEPLOYMENT.md) · [安全](SECURITY.md) · [性能](PERFORMANCE.md)
 
-![AI 小助手嵌入 Playground 业务表单，输入框左侧展开附件和填表菜单，右侧可切换模型和推理强度](docs/assets/assistant-in-project.jpg)
+![在项目笔记旁提炼要点，回答下方可继续追问或整理成表格。图中使用本地构建与模拟数据。](docs/assets/assistant-conversation.png)
+
+**从一段笔记开始。** 点击悬浮按钮，或聚焦按钮后按 Enter。粘贴笔记，选择“提炼要点”或“润色文字”，检查草稿再发送。切换指令会保留原文。回答后可选“更简洁”“整理成表格”或“列出下一步”。快捷指令不会自动发送。宿主配置的 `quickPrompts` 优先显示。
+
+面板随内容增高，手机上可展开全屏。上翻时会暂停跟随，回到底部或发送新问题后恢复。Shift+Enter 换行，Esc 逐层收起。附件和填表仍从输入框左下角的加号进入。
+
+这组变化需从当前源码构建，不代表 npm 已发布。此阶段本地通过 703 项前端测试、23 项 Chromium 交互测试和独立安装包严格 TypeScript 检查。交互测试使用模拟接口，尚未验证真实模型效果或手机真机键盘。
 
 ## 小助手能做什么
 

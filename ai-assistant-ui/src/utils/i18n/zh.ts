@@ -1,6 +1,19 @@
 import type { I18nMessages } from './types';
 
 export const zh: I18nMessages = {
+  fileQuestionHint: '输入问题，留空则总结文件',
+  promptStrip: {
+    start: [
+      ['提炼要点', '请提炼以下内容的要点，保留关键数字和日期。'],
+      ['润色文字', '请润色以下文字，保留原意，让表达更自然。'],
+      ['翻译', '请将以下内容翻译成英文，保留原有格式。'],
+    ],
+    follow: [
+      ['更简洁', '请把上一条回答精简为三句话。'],
+      ['整理成表格', '请把上一条回答整理成表格。'],
+      ['列出下一步', '请根据上一条回答列出下一步行动。'],
+    ],
+  },
   greeting: '',
   translate: '翻译',
   summarize: '摘要',
@@ -8,7 +21,7 @@ export const zh: I18nMessages = {
   placeholder: {
     translate: '粘贴要翻译的文字...',
     summarize: '粘贴要摘要的文字...',
-    chat: '随便问我什么...',
+    chat: '想问什么，或粘贴一段内容…',
   },
   newline: 'Shift+Enter 换行',
   uploadFile: '上传文件',
@@ -373,7 +386,7 @@ export const zh: I18nMessages = {
   markdownCodeBlock: '代码块',
   markdownLink: '链接',
   markdownList: '列表',
-  emptySubtitle: "What's up next",
+  emptySubtitle: '今天想做点什么？',
   emptyTaskLauncher: '查看示例任务',
   emptyTaskLauncherClose: '收起示例任务',
   emptyStarterSection: '推荐任务',

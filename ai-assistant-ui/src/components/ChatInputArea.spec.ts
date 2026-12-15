@@ -43,6 +43,16 @@ async function triggerKeydown(
 }
 
 describe('ChatInputArea', () => {
+  it('lets the IME confirm a candidate before sending or selecting a command', async () => {
+    const w = mountInput({ modelValue: '输入' });
+    await triggerKeydown(w, { key: 'Enter', isComposing: true });
+    await triggerKeydown(w, { key: 'Enter', keyCode: 229 });
+    expect(w.emitted('send')).toBeUndefined();
+    await triggerKeydown(w, { key: 'Enter' });
+    expect(w.emitted('send')).toHaveLength(1);
+    w.unmount();
+  });
+
   it('emits send on Enter without Shift when ctrlEnterToSend=false', async () => {
     const w = mountInput({ modelValue: 'hello' });
     await w
