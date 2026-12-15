@@ -17,6 +17,81 @@ function makeField(partial: Partial<FormField> & { el: HTMLElement }): FormField
 }
 
 describe('fillField - text input', () => {
+  it.each(['11', '-3', '3'])('rejects an out-of-range or off-step number %s', (raw) => {
+    const el = document.createElement('input');
+    el.type = 'number';
+    el.max = '10';
+    el.min = '0';
+    el.step = '2';
+    el.value = '4';
+    document.body.appendChild(el);
+    const record = fillField(makeField({ el, type: 'number', currentValue: '4' }), raw);
+    expect(record.success).toBe(false);
+    expect(el.value).toBe('4');
+  });
+  it.each([
+    ['date', '2025-06-01', '2025-02-30'],
+    ['date', '2025-06-01', '2024-04-31'],
+    ['date', '2025-06-01', '2025年2月29日'],
+    ['date', '2025-06-01', '2025-07-01 至 2025-07-04'],
+    ['date', '2025-06-01', '昨天到今天'],
+    ['datetime-local', '2025-06-01T12:00', '2025-07-01T24:10'],
+    ['datetime-local', '2025-06-01T12:00', '2025-07-01T08:00Z'],
+    ['time', '12:30', '25:70'],
+    ['number', '8', '2人3晚'],
+    ['number', '8', '12,34'],
+    ['number', '8', '1.5万'],
+    ['number', '8', '12%'],
+    ['number', '8', '400 到 600 元'],
+    ['number', '8', '1e999'],
+    ['number', '8', '未确定'],
+  ] as const)(
+    'rejects unsafe %s conversion of %s to %s without touching the host',
+    (type, oldValue, raw) => {
+      const el = document.createElement('input');
+      el.type = type;
+      el.value = oldValue;
+      document.body.appendChild(el);
+      const fire = vi.fn();
+      el.addEventListener('input', fire);
+      el.addEventListener('change', fire);
+      const field = makeField({ type, el, currentValue: oldValue });
+      const result = fillField(field, raw);
+      expect([result.success, el.value, field.currentValue, fire.mock.calls.length]).toEqual([
+        false,
+        oldValue,
+        oldValue,
+        0,
+      ]);
+    },
+  );
+  it.each([
+    ['date', '2024年2月29日', '2024-02-29'],
+    ['date', '0099/2/3', '0099-02-03'],
+    ['time', '9:08', '09:08'],
+    ['datetime-local', '2025-07-01 09:52:36', '2025-07-01T09:52:36'],
+    ['datetime-local', '2025年7月1日 9:52', '2025-07-01T09:52'],
+    ['number', '￥1,234.50', '1234.50'],
+    ['number', '-12.50 元', '-12.50'],
+    ['number', '2人', '2'],
+  ] as const)('prepares and undoes exact %s value from %s', (type, raw, expected) => {
+    const el = document.createElement('input');
+    el.type = type;
+    document.body.appendChild(el);
+    const result = fillField(makeField({ type, el }), raw);
+    // jsdom appends .000 to datetime-local seconds. Compare the actual native representation.
+    const browser = document.createElement('input');
+    browser.type = type;
+    browser.value = expected;
+    expect(browser.value).not.toBe('');
+    expect([result.success, result.newValue, el.value]).toEqual([
+      true,
+      browser.value,
+      browser.value,
+    ]);
+    undoFills([result]);
+    expect(el.value).toBe('');
+  });
   beforeEach(() => {
     document.body.innerHTML = '';
   });

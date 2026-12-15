@@ -446,6 +446,16 @@ export interface I18nMessages {
   formFillColField?: string;
   formFillColCurrent?: string;
   formFillColNew?: string;
+  formFillReview?: {
+    date: string;
+    'datetime-local': string;
+    time: string;
+    number: string;
+    bounds: string;
+    reselect: string;
+    preview: string;
+    invalid: string;
+  };
   formFillColConfidence?: string;
   /** Placeholder when a target field has no current value */
   formFillEmpty?: string;

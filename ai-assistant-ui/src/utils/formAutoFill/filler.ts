@@ -17,7 +17,8 @@
  * 所有 fill 都先快照 oldValue，方便整批 undo。
  */
 
-import { canStillFill, type FormField, type FormFieldOption } from './scanner';
+import { canStillFill, captureFieldMeaning, type FormField, type FormFieldOption } from './scanner';
+import { prepareTypedValue } from './typedValue';
 
 /**
  * 内置 option alias 字典：把常见中文 → 拼音 / 英文 / 缩写双向打通，让
@@ -148,6 +149,7 @@ export function captureFieldTarget(field: FormField, allowed = () => true): () =
   const bindings = members.map((el, index) => {
     const input = el as HTMLInputElement;
     const { parentElement, name, id, type, form } = input;
+    const sameMeaning = captureFieldMeaning(el);
     const row = el.closest('[data-ai-fillable-row]');
     const key = row?.getAttribute('data-ai-fillable-row');
     const scope = el.closest('[data-ai-fillable]');
@@ -164,7 +166,8 @@ export function captureFieldTarget(field: FormField, allowed = () => true): () =
       !el.matches(':disabled, [readonly], [data-ai-fill-ignore]') &&
       el.closest('[data-ai-fillable-row]') === row &&
       row?.getAttribute('data-ai-fillable-row') === key &&
-      el.closest('[data-ai-fillable]') === scope;
+      el.closest('[data-ai-fillable]') === scope &&
+      sameMeaning();
   });
   return () =>
     field.el === primary &&
@@ -249,7 +252,10 @@ export function fillGuardedField(
 
 function fillTextLike(field: FormField, newValue: string, oldValue: string): FillRecord {
   const el = field.el as HTMLInputElement | HTMLTextAreaElement;
-  const coerced = coerceForType(field.type, newValue);
+  const prepared = prepareTypedValue(field, newValue);
+  if (prepared?.issue) return { field, oldValue, newValue, success: false };
+  const coerced =
+    prepared?.value ?? (field.type === 'tel' ? newValue.replace(/[^\d+\-()\s]/g, '') : newValue);
   const setter =
     el instanceof HTMLTextAreaElement ? nativeTextareaValueSetter : nativeInputValueSetter;
   try {
@@ -525,68 +531,6 @@ function canonicalsFor(needle: string, extra: Record<string, string[]>): string[
     else if (aliases.some((a) => a.toLowerCase() === lc)) out.push(canonical);
   }
   return out;
-}
-
-function coerceForType(type: FormField['type'], v: string): string {
-  if (v == null) return '';
-  const s = String(v);
-  switch (type) {
-    case 'number':
-      return s.replace(/[^\d.+\-eE]/g, '');
-    case 'date': {
-      const d = parseDate(s);
-      return d ? toISODate(d) : s;
-    }
-    case 'datetime-local': {
-      const d = parseDate(s);
-      return d ? toISODateTime(d) : s;
-    }
-    case 'time':
-      return s.match(/^\d{1,2}:\d{2}(:\d{2})?$/) ? s : s;
-    case 'tel':
-      return s.replace(/[^\d+\-()\s]/g, '');
-    case 'email':
-    case 'url':
-    case 'password':
-    case 'text':
-    case 'textarea':
-    default:
-      return s;
-  }
-}
-
-function parseDate(s: string): Date | null {
-  const trimmed = s.trim();
-  if (!trimmed) return null;
-  // 优先 ISO (YYYY-MM-DD)
-  const iso = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/.exec(trimmed);
-  if (iso) {
-    const [, y, m, d] = iso;
-    const dt = new Date(Number(y), Number(m) - 1, Number(d));
-    if (!Number.isNaN(dt.getTime())) return dt;
-  }
-  const cn = /^(\d{4})年(\d{1,2})月(\d{1,2})日/.exec(trimmed);
-  if (cn) {
-    const [, y, m, d] = cn;
-    const dt = new Date(Number(y), Number(m) - 1, Number(d));
-    if (!Number.isNaN(dt.getTime())) return dt;
-  }
-  const dt = new Date(trimmed);
-  return Number.isNaN(dt.getTime()) ? null : dt;
-}
-
-function toISODate(d: Date): string {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
-}
-
-function toISODateTime(d: Date): string {
-  const base = toISODate(d);
-  const h = String(d.getHours()).padStart(2, '0');
-  const min = String(d.getMinutes()).padStart(2, '0');
-  return `${base}T${h}:${min}`;
 }
 
 function dispatch(el: HTMLElement, type: string): void {

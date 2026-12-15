@@ -19,6 +19,7 @@ createApp({
   .use(AiAssistant, {
     autoMountToBody: true,
     baseUrl: '/ai-assistant',
+    formAutoFill: location.search === '?form-review' ? {target:'#expense'} : false,
     persistHistory: false,
     showModelPicker: true,
     theme: 'light',

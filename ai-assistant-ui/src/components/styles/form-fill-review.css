@@ -1,0 +1,181 @@
+.ai-form-fill-overlay {
+  --review-accent: #2854b6;
+  --review-warn: #a23815;
+  --review-soft: #fff6eb;
+  --review-line: #d8dfeb;
+  --review-caption: #556176;
+  align-items: center;
+  justify-content: center;
+}
+.ai-form-fill-overlay.ai-dark {
+  --review-accent: #a5c1ff;
+  --review-warn: #ffb592;
+  --review-soft: #3c2b24;
+  --review-line: #495064;
+  --review-caption: #b8c2d6;
+}
+.ai-form-fill-overlay .ai-form-fill-dialog {
+  width: min(850px, calc(100vw - 24px));
+  max-width: 850px;
+  background: #fff !important;
+  color: #182031;
+  border-radius: 20px !important;
+  box-sizing: border-box;
+}
+.ai-dark.ai-form-fill-overlay .ai-form-fill-dialog.ai-personalize-dialog {
+  background: #1b202c !important;
+  color: #f1f3fa;
+}
+.ai-form-fill-dialog .ai-form-fill-summary {
+  margin-top: 12px;
+  color: var(--review-caption);
+}
+.ai-form-fill-dialog .ai-form-fill-toolbar {
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.ai-form-fill-dialog .ai-form-fill-counter {
+  margin-left: auto;
+  color: var(--review-caption);
+}
+.ai-form-fill-dialog .ai-form-fill-check input,
+.ai-form-fill-dialog td input[type='checkbox'] {
+  accent-color: var(--review-accent);
+  width: 17px;
+  height: 17px;
+  cursor: pointer;
+}
+.ai-form-fill-dialog .ai-form-fill-row-invalid {
+  background: var(--review-soft);
+}
+.ai-form-fill-problems {
+  font-size: 12px;
+  color: var(--review-warn);
+  background: var(--review-soft);
+  padding: 4px 10px;
+  border-radius: 30px;
+}
+.ai-form-fill-dialog .ai-form-fill-editor,
+.ai-form-fill-dialog .ai-form-fill-field-picker {
+  font: inherit;
+  font-size: 13px;
+  color: inherit;
+  padding: 7px 8px;
+  background: transparent;
+  border: 1px solid var(--review-line);
+  border-radius: 8px;
+  width: 100%;
+  min-width: 115px;
+  box-sizing: border-box;
+}
+.ai-form-fill-dialog .ai-form-fill-editor[aria-invalid='true'] {
+  border-color: var(--review-warn);
+}
+.ai-form-fill-dialog .ai-form-fill-note {
+  color: var(--review-accent);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.ai-form-fill-note > span {
+  display: block;
+  margin-top: 4px;
+}
+.ai-form-fill-issue {
+  color: var(--review-warn);
+  font-size: 12px;
+}
+.ai-dark .ai-form-fill-dialog .ai-form-fill-conf-badge[data-level='high'] {
+  color: #65ddb5;
+}
+.ai-form-fill-dialog .ai-form-fill-conf-badge[data-level='high'] {
+  color: #0f7155;
+}
+.ai-form-fill-dialog .ai-form-fill-table th {
+  color: var(--review-caption) !important;
+}
+.ai-form-fill-dialog .ai-form-fill-empty {
+  color: var(--review-caption);
+}
+.ai-form-fill-dialog .ai-form-fill-btn-primary:disabled {
+  opacity: 0.52;
+  cursor: not-allowed;
+}
+.ai-form-fill-dialog .ai-form-fill-btn-primary,
+.ai-form-fill-dialog .ai-form-fill-btn-secondary {
+  min-height: 36px;
+}
+.ai-form-fill-dialog .ai-form-fill-cell-conf {
+  font-size: 12px;
+}
+.ai-form-fill-dialog :focus-visible {
+  outline: 2px solid var(--review-accent);
+  outline-offset: 2px;
+}
+.ai-form-fill-dialog .ai-form-fill-cell-new {
+  min-width: 160px;
+}
+.ai-form-fill-dialog .ai-form-fill-cell-current {
+  color: var(--review-caption);
+}
+@media (max-width: 700px) {
+  .ai-form-fill-table-wrapper .ai-form-fill-table {
+    min-width: 0;
+    display: block;
+  }
+  .ai-form-fill-dialog thead {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  .ai-form-fill-dialog tbody {
+    display: block;
+  }
+  .ai-form-fill-dialog tbody tr {
+    display: grid;
+    grid-template-columns: 26px minmax(0, 1fr) auto;
+    gap: 6px;
+    padding: 12px 10px;
+    border-bottom: 1px solid var(--review-line);
+  }
+  .ai-form-fill-dialog .ai-form-fill-table td {
+    padding: 0;
+    min-width: 0;
+    max-width: none;
+    border: 0 !important;
+    overflow-wrap: anywhere;
+  }
+  .ai-form-fill-dialog .ai-form-fill-table td:first-child {
+    grid-row: 1;
+    grid-column: 1;
+  }
+  .ai-form-fill-dialog .ai-form-fill-cell-field {
+    grid-row: 1;
+    grid-column: 2;
+  }
+  .ai-form-fill-dialog .ai-form-fill-cell-conf {
+    grid-row: 1;
+    grid-column: 3;
+    align-self: start;
+  }
+  .ai-form-fill-dialog td[data-label] {
+    grid-column: 2 / -1;
+  }
+  .ai-form-fill-dialog td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    font-size: 12px;
+    margin: 3px 0;
+    color: var(--review-caption);
+  }
+  .ai-form-fill-dialog .ai-form-fill-editor,
+  .ai-form-fill-dialog .ai-form-fill-field-picker {
+    min-width: 0;
+    font-size: 16px;
+  }
+  .ai-form-fill-dialog .ai-form-fill-conf-dots {
+    display: none;
+  }
+}
