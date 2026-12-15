@@ -185,6 +185,62 @@ ai-assistant:
 
 真实 Provider 不可达、鉴权失败或返回限流时，SDK 会返回可诊断错误，不会回退为 Demo 成功响应。供应商配置和默认模型见[配置说明](docs/guide/configuration.md)。
 
+### 在 Java 宿主内存储和检索私有资料
+
+本地构建的 Starter 提供同步 `KnowledgeService`。下面的 Java 21 示例在新建的临时目录里写入一份合成制度，按指定日期查询原文，验证另一个用户看不到该资料，最后删除这份示例文档。使用默认词法检索，无需模型密钥。
+
+```java
+import com.aiassistant.knowledge.*;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.nio.file.Files;
+
+public class SearchPolicies {
+    public static void main(String[] args) throws Exception {
+        var config = new KnowledgeProperties();
+        config.setDirectory(Files.createTempDirectory("policy-example-").toString());
+        var store = new FileKnowledgeStore(config, new ObjectMapper());
+        var knowledge = new KnowledgeService(config, store);
+        var owner = new KnowledgeModels.Scope("example", "reader-a");
+        var other = new KnowledgeModels.Scope("example", "reader-b");
+        var policy = new KnowledgePolicy("travel", "2025-07-01", "2026-01-01");
+        var doc = knowledge.ingest(owner, "travel", "上海差旅.md",
+                "上海住宿标准：每人每晚 500 元。", null, policy);
+        var day = "2025-08-01";
+        try {
+            var hits = knowledge.search(owner, "travel", "上海住宿标准", 5, "lexical", day);
+            if (!knowledge.search(other, "travel", "上海住宿标准", 5, "lexical", day)
+                    .evidence().isEmpty()) throw new IllegalStateException("用户范围错误");
+            knowledge.validateEvidence(owner, "travel", hits.evidence(), day);
+            var source = hits.evidence().getFirst();
+            System.out.println(source.sourceName() + " v" + source.version() + " " + source.text());
+        } finally {
+            knowledge.delete(owner, "travel", doc.id());
+        }
+    }
+}
+```
+
+集成时使用受控存储目录，按已验证的租户和用户身份构造 `Scope`。示例中的固定身份仅用于演示，不要信任前端传来的用户或租户字段。集合是同一身份下的分组，未提供集合时使用 `default`。每次查询、展开上下文、验证引用和删除都要使用正确的身份与集合。文件存储只适用于单节点，目录需由服务专用，不能在多实例之间共享。
+
+传 `replaceId` 可替换同一集合中的资料；内容改变后旧版证据不可复用。展示或送交模型前，用相同的业务日复验来源，校验不通过时丢弃旧结果并重新检索。超出有效期或没有证据时，不应给出确定的制度结论。需要按人群或生效年份筛选时，在 `searchApplicable` 和 `validateApplicableEvidence` 中传递同一 `KnowledgeApplicability`。
+
+`search` 返回匹配片段，单独命中编号不保证包含所需条文。可使用 `expandContext` 获取授权范围内的相邻片段。上传文件时调用 `upload` 保留结构化位置，核对返回的 `limitations`。本阶段提供 Java 宿主 API，未自动注册知识库 HTTP 接口，未启用外部向量或重排服务。
+
+如果问的是短手册编号，可将示例中的检索和复核改为下面的写法。只有在编号唯一、结构受支持、来源额度与字符预算都允许时，才会补充整份短手册。补充段落的分数是 0，不能当成新的排序命中。任一原始来源过期、被替换或被删除，都应重新查询。
+
+```java
+var rule = new KnowledgeApplicability(day, null);
+var selection = knowledge.searchWithContext(owner, "travel", "TRIP-204？", 5, rule);
+selection.validation().run();
+for (var item : selection.evidence()) {
+    System.out.println(item.sourceName() + " v" + item.version() + " " + item.text());
+}
+```
+
+要复现编号示例，可将上面的入库文本替换为 `"# 差旅短手册\n\n文档编号：TRIP-204\n\n## 适用范围\n上海市内出差\n\n## 报销标准\n住宿每晚500元。"`。读取证据只需使用可信身份，写入、替换和删除均须由宿主授权，示例中的操作仅限新建的临时目录。
+
+本阶段 Starter 本地测试 1,556 项通过，4 项 Redis 跨副本测试因无 Docker 跳过。另在独立 Java 消费者中使用同一批 72 道固定合成题对比，来源上限为 5、6、20 时结果一致。普通检索在 58 道正题中返回完整标注事实的有 42 道，补充上下文后为 58 道，14 道负题两种方式均返回空。三档共用同一批题目，不能累加样本数。此结果仅衡量来源覆盖，未验证生产召回率、模型生成质量或多轮任务准确率。
+
 ### 异步操作的身份、进度与取消
 
 在宿主已经认证的请求线程上捕获用户上下文，并在每个工作线程上单独绑定。下面的 Java 21 示例将一个已授权的读取操作放到宿主的线程池。调用方可以在提交前创建 `TaskExecutionControl.start(Duration.ofSeconds(5))`，把同一对象传给 `submit`，在用户停止时调用 `control.cancel()`。
