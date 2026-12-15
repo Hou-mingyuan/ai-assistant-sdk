@@ -436,6 +436,20 @@ npx playwright install chromium
 npm test
 ```
 
+### 离线检查业务评测集
+
+在采集业务答案前，先用 [JSONL 样例和评测规范](evaluation/business-v2/v1/README.md) 检查数据结构、跨集合重复、复核人和授权范围。请使用 Python 3.11 或更高版本，并确保系统或 Python 环境提供 IANA 时区数据。工具不访问数据库或模型。
+
+```bash
+python -B evaluation/business-v2/v1/validator.py evaluation/business-v2/v1/examples.jsonl
+python -B -m unittest discover -s evaluation/business-v2/v1 -p "test_*.py"
+python -B evaluation/business-v2/v1/readiness.py evaluation/business-v2/v1/examples.jsonl
+```
+
+本地 66 项测试通过，5 条合成样例的结构校验通过。最后一条命令预期返回退出码 1，因为样例中可计入独立业务验收的记录为 0。正式保留集需至少 1,000 条，其中纯数据库和纯知识库各至少 300 条。重复的复核人 ID 无法靠附加换行通过校验。
+
+检查真实样本时请将示例路径替换为受控存储中的脱敏数据路径，不要将其提交到仓库。工具只能检查本地声明，人员独立性、实际审批和答案准确性仍需另外核实。
+
 ### 离线验证模拟上游
 
 本机缓存好 Maven 依赖和插件后，可在仓库根目录用 PowerShell 运行以下回归。
