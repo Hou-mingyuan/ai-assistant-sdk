@@ -185,6 +185,43 @@ ai-assistant:
 
 真实 Provider 不可达、鉴权失败或返回限流时，SDK 会返回可诊断错误，不会回退为 Demo 成功响应。供应商配置和默认模型见[配置说明](docs/guide/configuration.md)。
 
+### 异步操作的身份、进度与取消
+
+在宿主已经认证的请求线程上捕获用户上下文，并在每个工作线程上单独绑定。下面的 Java 21 示例将一个已授权的读取操作放到宿主的线程池。调用方可以在提交前创建 `TaskExecutionControl.start(Duration.ofSeconds(5))`，把同一对象传给 `submit`，在用户停止时调用 `control.cancel()`。
+
+```java
+import com.aiassistant.execution.TaskExecutionControl;
+import com.aiassistant.observability.ExecutionProgress;
+import com.aiassistant.service.llm.StreamRequestContext;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Future;
+import java.util.function.Supplier;
+
+public class ScopedRead {
+    public static Future<String> submit(ExecutorService pool, TaskExecutionControl control,
+                                        Supplier<String> read, Runnable cancelRead) {
+        var request = StreamRequestContext.capture();
+        return pool.submit(() -> {
+            try (var context = request.attach(); var task = control.install()) {
+                String result;
+                try (var cancellation = control.register(cancelRead);
+                     var phase = ExecutionProgress.phase(ExecutionProgress.Stage.RETRIEVAL)) {
+                    control.check();
+                    result = read.get();
+                }
+                return control.finish(() -> result);
+            }
+        });
+    }
+}
+```
+
+在捕获之前用 `ExecutionProgress.attach(observer)` 注册观察者，并用 try-with-resources 在原线程逆序关闭。阶段结束包含取消和失败，不能视为业务成功。绑定期间保留请求的 Principal、租户及日志上下文，任务 ID 只用于关联，不能当成权限凭据。宿主须在读取时复核实际授权，并在 Servlet 请求生命周期内完成需要访问该请求的操作。
+
+每个任务使用单独的控制对象。超时在检查或提交结果时生效，阻塞中的外部调用需自行设置超时并提供可安全取消的 `cancelRead`。本阶段只提供宿主可调用的 Java API，不会自动为已有端点增加任务调度或取消。
+
+本地在独立 Java 21 消费者中复用了同一个工作线程。第一次读取被取消，迟到结果被拒绝，下一次读取成功，原观察者没有收到下一次任务的事件。Starter 本地验证 1,049 项通过，4 项 Redis 跨副本测试因无 Docker 跳过。这些结果来自源码构建，已发布包需另行核对。
+
 ### 给文档片段保留可核对的来源位置
 
 使用当前源码构建的 Starter 时，可以在宿主接收 `MultipartFile` 后调用 `extractDocument`。它返回规范化文本、来源块和解析限制。PDF 记录物理页码，Excel 记录原工作表和行列，Word 与普通文本不推测页码。原有 `extractText` 调用无需修改。
