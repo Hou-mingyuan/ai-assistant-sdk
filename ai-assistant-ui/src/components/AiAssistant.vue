@@ -1,7 +1,7 @@
 <template>
   <div
     ref="wrapperRef"
-    class="ai-assistant-wrapper"
+    class="ai-assistant-wrapper ai-fluid"
     :class="[
       effectivePositionClass,
       panelOpenFabAlignClass,
@@ -12,10 +12,13 @@
         'dock-revealed': edgeDock !== 'none' && dockRevealed && !isOpen && !fabDragging,
         'panel-mounted': panelMountedForLayout,
         'panel-expanded': panelExpanded && isOpen,
+        'ai-fit': !panelExpanded && !panelGeo.panelUserSize.value && !edgeDockSettingsOpen,
+        'ai-fit-motion': isOpen && !showFabDuringPanelAnim && !panelDragging,
         'fab-session-hidden': fabHidden && !panelMountedForLayout,
       },
     ]"
     :style="wrapperStyle"
+    @click.self="onBackdropClick"
   >
     <FabButton
       ref="fabButtonRef"
@@ -32,6 +35,7 @@
       v-bind="{ ariaLabel: t.fabOpen }"
       drop-hint-text=""
       @pointerdown="onFabPointerDown"
+      @click="onFabClick"
     />
 
     <Transition
@@ -39,18 +43,22 @@
       @before-enter="onPanelBeforeEnter"
       @after-enter="onPanelAfterEnter"
       @before-leave="onPanelBeforeLeave"
-      @after-leave="onPanelAfterLeave"
+      @after-leave="finishClosing"
     >
       <div
         v-if="isOpen"
         :id="uid + '-panel'"
         ref="panelRef"
         class="ai-panel"
-        :style="panelStyle"
+        :style="[panelStyle, { '--ai-fit-height': fitHeight + 'px' }]"
         role="dialog"
         aria-modal="true"
         :aria-labelledby="uid + '-title'"
         @keydown="trapFocus"
+        @dragover.prevent="onBodyDragOver"
+        @dragenter.prevent="onBodyDragEnter"
+        @dragleave.prevent="onBodyDragLeave"
+        @drop.prevent="onBodyDrop"
       >
         <div class="ai-panel-resize-overlay" aria-hidden="true">
           <div
@@ -114,64 +122,53 @@
         <div
           ref="bodyRef"
           class="ai-body"
+          :class="{ 'ai-body-idle': !messages.length && !quickPrompts.length }"
           :aria-busy="loading"
           @click="handleBodyClick"
           @scroll.passive="onBodyScrollForVirtual"
-          @dragover.prevent="onBodyDragOver"
-          @dragenter.prevent="onBodyDragEnter"
-          @dragleave.prevent="onBodyDragLeave"
-          @drop.prevent="onBodyDrop"
         >
-          <Transition name="ai-fade">
-            <div v-if="dragActive" class="ai-drop-overlay">
-              <div class="ai-drop-overlay-inner">
-                <AssistantIcon name="upload" :size="36" />
-                <span>{{ t.dropFileHere }}</span>
-              </div>
-            </div>
-          </Transition>
+          <div class="ai-thread">
+            <ChatEmptyState
+              v-if="!messages.length && quickPrompts.length"
+              :greeting="t.greeting"
+              :quick-prompts="quickPrompts"
+              @apply-prompt="applyStarterPrompt"
+            />
 
-          <ChatEmptyState
-            v-if="messages.length === 0"
-            :greeting="t.greeting"
-            :subtitle="t.emptySubtitle || ''"
-            :quick-prompts="quickPrompts"
-            @apply-prompt="applyStarterPrompt"
-          />
-
-          <MessageList
-            :messages="displayedMessages"
-            :display-offset="displayOffset"
-            :hidden-older-count="hiddenOlderCount"
-            :render-all-messages="renderAllMessages"
-            :loading="loading"
-            :editing-idx="editingMsgIdx"
-            :editing-text="editingText"
-            :copied-index="copiedIndex"
-            :show-earlier-label="showEarlierLabel"
-            :t="t"
-            :stream-started-at="streamStartedAt"
-            :streaming-now-ms="streamingNowMs"
-            :is-transient-abort="isTransientAbortAssistantMessage"
-            :is-active-streaming="isActiveStreamingAssistant"
-            :has-visible-content="hasVisibleAssistantContent"
-            :format-relative-time="formatRelativeTime"
-            :render-bubble="renderBubble"
-            :is-error-message="isErrorMessage"
-            :virtual-slice="virtualSliceForList"
-            :on-measure-height="virtualScrollOption ? onVirtualMeasureHeight : undefined"
-            :form-auto-fill-enabled="formAutoFillEnabled"
-            @show-all-older-messages="showAllOlderMessages"
-            @confirm-edit="confirmEditAndResend"
-            @cancel-edit="cancelEdit"
-            @update:editing-text="editingText = $event"
-            @stop-generate="stopGenerate"
-            @start-edit="startEdit"
-            @copy-message="copyMessage"
-            @form-fill="fillFormFromMessage"
-            @regenerate-at="regenerateAt"
-            @retry-last-error="retryLastError"
-          />
+            <MessageList
+              :messages="displayedMessages"
+              :display-offset="displayOffset"
+              :hidden-older-count="hiddenOlderCount"
+              :render-all-messages="renderAllMessages"
+              :loading="loading"
+              :editing-idx="editingMsgIdx"
+              :editing-text="editingText"
+              :copied-index="copiedIndex"
+              :show-earlier-label="showEarlierLabel"
+              :t="t"
+              :stream-started-at="streamStartedAt"
+              :streaming-now-ms="streamingNowMs"
+              :is-transient-abort="isTransientAbortAssistantMessage"
+              :is-active-streaming="isActiveStreamingAssistant"
+              :has-visible-content="hasVisibleAssistantContent"
+              :format-relative-time="formatRelativeTime"
+              :render-bubble="renderBubble"
+              :is-error-message="isErrorMessage"
+              :virtual-slice="virtualSliceForList"
+              :on-measure-height="virtualScrollOption ? onVirtualMeasureHeight : undefined"
+              :form-auto-fill-enabled="formAutoFillEnabled"
+              @show-all-older-messages="showAllOlderMessages"
+              @confirm-edit="confirmEditAndResend"
+              @cancel-edit="cancelEdit"
+              @update:editing-text="editingText = $event"
+              @stop-generate="stopGenerate"
+              @start-edit="startEdit"
+              @copy-message="copyMessage"
+              @form-fill="fillFormFromMessage"
+              @regenerate-at="regenerateAt"
+              @retry-last-error="retryLastError"
+            />
+          </div>
         </div>
 
         <Transition name="ai-fade">
@@ -228,8 +225,25 @@
           @history-reset="onHistoryReset"
           @update:reasoning-effort="effortByModel[selectedChatModel] = $event"
           @update:selected-model="selectedChatModel = $event"
-        />
+        >
+          <div v-if="loading" class="ai-prompts ai-prompts-waiting" aria-hidden="true" />
+          <PromptStrip
+            v-else-if="(!messages.length && !quickPrompts.length) || canFollowUp"
+            :t="t"
+            :follow-up="canFollowUp"
+            @apply="applyStarterPrompt"
+            @upload="openFilePicker"
+          />
+        </ChatInputArea>
 
+        <Transition name="ai-fade">
+          <div v-if="dragActive" class="ai-drop-overlay">
+            <div class="ai-drop-overlay-inner">
+              <AssistantIcon name="upload" :size="36" />
+              <span>{{ t.dropFileHere }}</span>
+            </div>
+          </div>
+        </Transition>
         <Transition name="ai-fade">
           <AssistantSettings
             v-if="edgeDockSettingsOpen"
@@ -365,6 +379,8 @@ import { useFormAutoFillUi } from '../composables/useFormAutoFillUi';
 import { useFabDrag } from '../composables/useFabDrag';
 import { useEdgeDockStyle } from '../composables/useEdgeDockStyle';
 import { usePanelGeometry } from '../composables/usePanelGeometry';
+import { usePanelFit } from '../composables/usePanelFit';
+import PromptStrip from './PromptStrip.vue';
 import { usePanelMemory } from '../composables/usePanelMemory';
 import { usePanelTransitions } from '../composables/usePanelTransitions';
 import { useWrapperStyles } from '../composables/useWrapperStyles';
@@ -599,37 +615,23 @@ const {
   virtualSliceForList,
   onVirtualMeasureHeight,
   onBodyScrollForVirtual,
+  shouldFollowToBottom,
+  scrollToBottomIfFollowing,
 } = useScrollAndVirtual({
   bodyRef,
   displayedMessageCount: computed(() => displayedMessages.value.length),
   virtualScrollOption,
 });
 
-const SCROLL_STICKY_PX = 80;
 let scrollCoalesceRaf = 0;
-let scrollPendingForce = false;
-let scrollPendingSoft = false;
 
 function flushScrollToBottom() {
   scrollCoalesceRaf = 0;
-  const el = bodyRef.value;
-  const doForce = scrollPendingForce;
-  const doSoft = scrollPendingSoft;
-  scrollPendingForce = false;
-  scrollPendingSoft = false;
-  if (!el) return;
-  if (doForce) {
-    el.scrollTop = el.scrollHeight;
-    return;
-  }
-  if (doSoft && el.scrollHeight - el.scrollTop - el.clientHeight < SCROLL_STICKY_PX) {
-    el.scrollTop = el.scrollHeight;
-  }
+  scrollToBottomIfFollowing();
 }
 
 function scrollToBottom(force: boolean) {
-  if (force) scrollPendingForce = true;
-  else scrollPendingSoft = true;
+  if (force) shouldFollowToBottom(true);
   if (scrollCoalesceRaf) return;
   nextTick(() => {
     if (scrollCoalesceRaf) return;
@@ -1222,9 +1224,48 @@ function onSlashSelect(idx: number) {
   slashCmd.executeSelected();
 }
 
+const canFollowUp = computed(() => {
+  const last = messages.value[messages.value.length - 1];
+  return (
+    !!last &&
+    last.role === 'assistant' &&
+    !!last.content?.trim() &&
+    !isErrorMessage(last) &&
+    !isTransientAbortAssistantMessage(last)
+  );
+});
+
+let lastStarter = '';
+watch(input, (draft) => {
+  if (lastStarter && !draft.startsWith(lastStarter)) lastStarter = '';
+});
 function applyStarterPrompt(text: string) {
-  input.value = text;
+  const draft = input.value;
+  const rest =
+    lastStarter && (draft === lastStarter || draft.startsWith(lastStarter + '\n'))
+      ? draft.slice(lastStarter.length + 1)
+      : draft;
+  input.value = rest ? text + '\n' + rest : text;
+  lastStarter = text;
   void nextTick(() => chatInputRef.value?.focusInput());
+}
+
+function onFabClick(event: MouseEvent) {
+  // Pointer gestures are handled by useFabDrag. Native keyboard/AT clicks have no click count.
+  if (!event.detail && !isOpen.value) isOpen.value = true;
+}
+
+function onBackdropClick() {
+  if (isMobileViewport.value && !sessionsDrawerOpen.value && !formAutoFill.dialogOpen.value) {
+    isOpen.value = false;
+  }
+}
+
+function finishClosing() {
+  onPanelAfterLeave();
+  if (!isOpen.value && document.activeElement === document.body) {
+    fabButtonRef.value?.fabRef?.focus({ preventScroll: true });
+  }
 }
 
 function onHistoryOlder() {
@@ -1269,7 +1310,9 @@ const panelMemory = usePanelMemory(
   persistPanelRef,
   computed(() => options.panelStateStorageKey),
 );
+const fitHeight = usePanelFit(panelRef);
 const panelGeo = usePanelGeometry({
+  contentHeight: () => (edgeDockSettingsOpen.value ? undefined : fitHeight.value),
   fabLeft,
   fabTop,
   fabSize: FAB_SIZE,
@@ -1300,6 +1343,10 @@ const {
   cleanupGeometry,
   openPanelQuadrant,
 } = panelGeo;
+watch(effectivePanelHeightPx, () => {
+  if (isOpen.value && !panelDragging.value && !panelGeo.panelUserSize.value)
+    ensurePanelInViewport();
+});
 
 const {
   showFabDuringPanelAnim,
@@ -1528,3 +1575,4 @@ defineExpose({ isOpen, messages, clearMessages });
 <style src="./styles/11-refinement-and-performance.css"></style>
 <style src="./styles/13-containment.css"></style>
 <style src="./styles/99-enterprise-overhaul.css"></style>
+<style src="./styles/100-fluid.css"></style>

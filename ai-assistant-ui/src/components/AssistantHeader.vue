@@ -6,10 +6,10 @@
     @dblclick="onHeaderDblclick"
   >
     <span :id="`${uid}-title`" class="ai-title" :title="t.title">
-      <span v-if="hasMessages" class="ai-header-brand-badge" aria-hidden="true">
+      <span class="ai-header-brand-badge" aria-hidden="true">
         <BrandMark
           class="ai-header-brand-icon"
-          :size="15"
+          :size="19"
           :active="loading"
           data-assistant-icon="sparkles"
         />

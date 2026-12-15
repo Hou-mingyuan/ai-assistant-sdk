@@ -1,7 +1,13 @@
 export type Locale = 'en' | 'zh' | 'ja' | 'ko';
 
+type PromptAction = [label: string, draft: string];
 export interface I18nMessages {
   greeting: string;
+  fileQuestionHint?: string;
+  promptStrip?: {
+    start: [PromptAction, PromptAction, PromptAction];
+    follow: [PromptAction, PromptAction, PromptAction];
+  };
   translate: string;
   summarize: string;
   chat: string;

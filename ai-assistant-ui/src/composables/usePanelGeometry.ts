@@ -37,6 +37,7 @@ export const RESIZE_ZONES: { edge: PanelResizeEdge; cls: string }[] = [
 ];
 
 export interface PanelGeometryDeps {
+  contentHeight?: () => number | undefined;
   fabLeft: Ref<number | null>;
   fabTop: Ref<number | null>;
   fabSize: number;
@@ -116,7 +117,7 @@ export function usePanelGeometry(deps: PanelGeometryDeps) {
     const { w: vw, h: vh } = getViewportCssSize();
     return panelExpanded.value
       ? Math.max(280, vh - 2 * PANEL_VIEWPORT_MARGIN)
-      : defaultPanelHeightForViewport(vw, vh);
+      : Math.min(defaultPanelHeightForViewport(vw, vh), deps.contentHeight?.() ?? Infinity);
   }
 
   function togglePanelExpand() {

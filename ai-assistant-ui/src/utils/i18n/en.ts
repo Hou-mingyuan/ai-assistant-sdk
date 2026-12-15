@@ -1,6 +1,19 @@
 import type { I18nMessages } from './types';
 
 export const en: I18nMessages = {
+  fileQuestionHint: 'Ask a question or leave blank for a summary',
+  promptStrip: {
+    start: [
+      ['Summarize', 'Summarize the following, keeping key dates and figures.'],
+      ['Polish', 'Polish the following without changing its meaning.'],
+      ['Translate', 'Translate the following into English, preserving its layout.'],
+    ],
+    follow: [
+      ['Shorten', 'Condense your last answer into three sentences.'],
+      ['Make a table', 'Turn your last answer into a table.'],
+      ['Next steps', 'List next steps based on your last answer.'],
+    ],
+  },
   greeting: 'Hi! I can help you:',
   translate: 'Translate',
   summarize: 'Summarize',
