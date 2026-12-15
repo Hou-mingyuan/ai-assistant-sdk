@@ -21,7 +21,6 @@ import java.util.concurrent.FutureTask;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicInteger;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
@@ -53,7 +52,6 @@ public final class KnowledgeIngestionService implements AutoCloseable {
         this.properties = properties;
         this.knowledge = knowledge;
         this.store = store;
-        AtomicInteger sequence = new AtomicInteger();
         executor =
                 new ThreadPoolExecutor(
                         properties.getIngestionWorkers(),
@@ -61,14 +59,13 @@ public final class KnowledgeIngestionService implements AutoCloseable {
                         0,
                         TimeUnit.SECONDS,
                         new ArrayBlockingQueue<>(properties.getIngestionQueueCapacity()),
-                        runnable -> {
-                            Thread thread =
-                                    new Thread(
-                                            runnable,
-                                            "knowledge-ingest-" + sequence.incrementAndGet());
-                            thread.setDaemon(true);
-                            return thread;
-                        },
+                        // The stored job owns the verified scope, never the first submitting
+                        // thread.
+                        Thread.ofPlatform()
+                                .name("knowledge-ingest-", 1)
+                                .daemon()
+                                .inheritInheritableThreadLocals(false)
+                                .factory(),
                         new ThreadPoolExecutor.AbortPolicy());
         for (var stored : store.load()) {
             Task task = new Task(stored);
