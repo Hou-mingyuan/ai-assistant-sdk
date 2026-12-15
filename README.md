@@ -123,7 +123,23 @@ npm run build
 首问测试在 jsdom 中模拟浏览器通过前进后退缓存恢复页面，验证原输入框仍可用、只发出一次请求且显示模拟 SSE 答复。
 它不验证真实浏览器是否启用缓存，也不衡量模型回答质量。
 
-Playground 通过 `file:../ai-assistant-ui` 使用本地包。演示页的主题切换器和命令面板仍依赖同仓库的 UI 源码，单独复制 Playground 目录无法完整构建。
+### 在独立项目使用打包后的组件
+
+仓库内的 Playground 默认依赖本地包。复制到其他项目时，把 `package.json` 中的 `@ai-assistant/vue` 依赖换成当前源码生成的 `.tgz` 路径，再运行 `npm install`。示例页只使用公开入口，无需复制 SDK 的源文件。主题选择器和命令面板使用独立的样式文件，首次打开助手时才加载聊天组件。
+
+```ts
+import { ColorThemeSwitcher, CommandPalette, useCommandPalette } from '@ai-assistant/vue/controls'
+import '@ai-assistant/vue/controls.css'
+```
+
+在仓库的 `ai-assistant-ui` 目录可以一并验证独立安装、类型、示例测试和生产构建。
+
+```bash
+npm run build:publish
+npm run smoke:package -- --check-playground
+```
+
+这两条命令只构建和验证本地包，不发布到 npm。独立 Playground 严格类型检查从 4 个错误降至 0 个，8 项测试及构建通过。浏览器验收使用本地 Demo，覆盖主题切换、Ctrl+K、首问和可编辑的追问。未测试真实模型响应质量。
 
 ## Starter 集成
 
@@ -563,7 +579,7 @@ export function enqueueConfirmedFile(file: File, idempotencyKey: string) {
 ### 验证 Vue 发布包的类型
 
 在 `ai-assistant-ui` 目录依次运行 `npm ci`、`npm run build:publish` 和 `npm run smoke:package`。
-构建会校验 `dist/types/api-generated.d.ts` 与源码中的 OpenAPI 声明逐字节一致。最后一条命令将实际的 `.tgz` 安装到临时项目，检查 6 个公开入口的 ESM 和 CommonJS 解析，并用 `strict: true`、`skipLibCheck: false` 编译消费端示例。它不启动浏览器或调用模型。
+构建会校验 `dist/types/api-generated.d.ts` 与源码中的 OpenAPI 声明逐字节一致。最后一条命令将实际的 `.tgz` 安装到临时项目，检查 8 个公开入口的 ESM 和 CommonJS 解析，并用 `strict: true`、`skipLibCheck: false` 编译消费端示例。它不启动浏览器或调用模型。
 
 在自己的 Vue 3 项目中试用时，先在 `ai-assistant-ui` 运行 `npm pack`，再到宿主项目运行 `npm install <生成的 .tgz 路径>`。例如，下面的代码可在已配置同源代理的宿主页面中发送首问。
 

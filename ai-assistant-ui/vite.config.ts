@@ -11,7 +11,7 @@ const libEntries = {
   plugin: resolve(__dirname, 'src/vite-plugin.ts'),
 };
 
-export default defineConfig(({ command }) => ({
+export default defineConfig(({ command, mode }) => ({
   plugins: [vue()],
   // The Web Component bundles Vue for direct use from a classic <script> tag.
   // Vue's bundler build intentionally leaves this expression for host bundlers;
@@ -59,59 +59,74 @@ export default defineConfig(({ command }) => ({
       },
     },
   },
-  build: isWC
-    ? {
-        lib: {
-          entry: resolve(__dirname, 'src/web-component.ts'),
-          name: 'AiAssistantWC',
-          fileName: (format) =>
-            format === 'es' ? 'ai-assistant-wc.mjs' : 'ai-assistant-wc.umd.cjs',
-          cssFileName: 'style',
-        },
-        cssCodeSplit: false,
-        emptyOutDir: !preserveDist,
-        minify: 'terser',
-        rollupOptions: {
-          /* `mermaid` is an OPTIONAL peer (see lib build below): keep it out of
+  // Give host navigation its own small stylesheet so rendering the toolbar does not
+  // fetch the assistant panel or its styles before the first question.
+  build:
+    mode === 'controls'
+      ? {
+          emptyOutDir: false,
+          lib: {
+            entry: resolve(__dirname, 'src/entries/controls.ts'),
+            formats: ['es', 'cjs'],
+            fileName: (format) => (format === 'es' ? 'controls.mjs' : 'controls.cjs'),
+            cssFileName: 'controls',
+          },
+          cssCodeSplit: false,
+          rollupOptions: { external: ['vue', '@lucide/vue'], output: { exports: 'named' } },
+        }
+      : isWC
+        ? {
+            lib: {
+              entry: resolve(__dirname, 'src/web-component.ts'),
+              name: 'AiAssistantWC',
+              fileName: (format) =>
+                format === 'es' ? 'ai-assistant-wc.mjs' : 'ai-assistant-wc.umd.cjs',
+              cssFileName: 'style',
+            },
+            cssCodeSplit: false,
+            emptyOutDir: !preserveDist,
+            minify: 'terser',
+            rollupOptions: {
+              /* `mermaid` is an OPTIONAL peer (see lib build below): keep it out of
              the self-contained Web Component bundle as well. `ArtifactCanvas`
              loads it via dynamic `import('mermaid')` only when the host provides
              it; otherwise it falls back to showing the diagram source. Bundling
              it here previously inflated the WC artifact by ~850 KB gzip. */
-          external: ['mermaid'],
-          output: {
-            exports: 'named',
-            globals: { mermaid: 'mermaid' },
-          },
-        },
-      }
-    : {
-        lib: {
-          entry: libEntries,
-          name: 'AiAssistant',
-          formats: ['es', 'cjs'],
-          fileName: (format, entryName) =>
-            format === 'es' ? `${entryName}.mjs` : `${entryName}.umd.cjs`,
-          /* Pin the lib-mode CSS output filename to `style.css`.
+              external: ['mermaid'],
+              output: {
+                exports: 'named',
+                globals: { mermaid: 'mermaid' },
+              },
+            },
+          }
+        : {
+            lib: {
+              entry: libEntries,
+              name: 'AiAssistant',
+              formats: ['es', 'cjs'],
+              fileName: (format, entryName) =>
+                format === 'es' ? `${entryName}.mjs` : `${entryName}.umd.cjs`,
+              /* Pin the lib-mode CSS output filename to `style.css`.
              Vite 6 lib mode defaults to `<package-name-last-segment>.css`
              (so `@ai-assistant/vue` would emit `vue.css`), but every
              downstream consumer in this repo - playground, e2e harness,
              README/docs examples, the ebs-lng-front integration patch
              and the bundle-size baseline - imports `dist/style.css`.
              Lock the name here so build output matches the published API. */
-          cssFileName: 'style',
-        },
-        cssCodeSplit: false,
-        minify: 'terser',
-        rollupOptions: {
-          /* `mermaid` is an OPTIONAL peer: only loaded at runtime by
+              cssFileName: 'style',
+            },
+            cssCodeSplit: false,
+            minify: 'terser',
+            rollupOptions: {
+              /* `mermaid` is an OPTIONAL peer: only loaded at runtime by
              `useMermaidRenderer` when the host project has it installed.
              Externalizing keeps the library bundle small and avoids the
              "cannot resolve mermaid" build error when the host opts out. */
-          external: ['vue', 'mermaid'],
-          output: {
-            exports: 'named',
-            globals: { vue: 'Vue', mermaid: 'mermaid' },
+              external: ['vue', 'mermaid'],
+              output: {
+                exports: 'named',
+                globals: { vue: 'Vue', mermaid: 'mermaid' },
+              },
+            },
           },
-        },
-      },
 }));

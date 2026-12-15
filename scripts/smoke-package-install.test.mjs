@@ -12,6 +12,9 @@ test("buildConsumerProbe resolves every published package entry from a consumer 
         /import\.meta\.resolve\('@ai-assistant\/vue\/plugin'\)/,
     );
     assert.match(probe, /require\.resolve\('@ai-assistant\/vue\/wc'\)/);
+    assert.match(probe, /require\('@ai-assistant\/vue\/controls'\)/);
+    assert.match(probe, /import\('@ai-assistant\/vue\/controls'\)/);
+    assert.match(probe, /require\.resolve\('@ai-assistant\/vue\/controls\.css'\)/);
     assert.match(
         probe,
         /require\.resolve\('@ai-assistant\/vue\/dist\/style.css'\)/,
