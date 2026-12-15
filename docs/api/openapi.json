@@ -3329,6 +3329,9 @@
               "$ref": "#/components/schemas/KnowledgeClaim"
             },
             "description": "Optional for legacy deployments. Required and nonempty for claims_model_checked / CLAIMS_MODEL_CHECKED. Empty for insufficient_support / INSUFFICIENT_SUPPORT. A retrieved source alone does not establish claim support. policy_conflict, date_clarification and audience_clarification permit only omitted/null/[] claims and require empty evidence plus modelCalled=false."
+          },
+          "refinement": {
+            "$ref": "#/components/schemas/KnowledgeAnswerRefinement"
           }
         },
         "required": [
@@ -3401,6 +3404,48 @@
           "quoteCharEnd"
         ],
         "description": "Exact continuous quote with absolute UTF-16 offsets into the normalized source. The end is exclusive. Neither boundary may split a surrogate pair."
+      },
+      "KnowledgeAnswerRefinement": {
+        "type": "object",
+        "description": "Optional editable draft from the date resolver. Never send automatically. No prior conversation is resolved on the server.",
+        "required": [
+          "query",
+          "basis"
+        ],
+        "properties": {
+          "query": {
+            "type": "string",
+            "maxLength": 512,
+            "description": "Question after removing recognized date directives. May be empty when only a date was provided."
+          },
+          "asOf": {
+            "type": "string",
+            "format": "date",
+            "description": "Resolved business day. Omitted for ambiguous dates. A DEFAULT day rolls forward for a new question."
+          },
+          "basis": {
+            "type": "string",
+            "enum": [
+              "DEFAULT",
+              "TEXT",
+              "EXPLICIT",
+              "COHORT",
+              "CLARIFY",
+              "INHERITED"
+            ]
+          },
+          "effectiveYear": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9999,
+            "description": "A cohort must retain the original question wording when edited."
+          },
+          "sourceListStart": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "UTF-16 offset of the server-rendered source list within answer. Omitted when no list was appended."
+          }
+        }
       }
     }
   }

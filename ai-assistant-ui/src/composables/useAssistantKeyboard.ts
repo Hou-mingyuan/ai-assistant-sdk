@@ -18,8 +18,15 @@ export interface UseAssistantKeyboardOptions {
 export function useAssistantKeyboard(opts: UseAssistantKeyboardOptions) {
   function trapFocus(e: KeyboardEvent) {
     if (e.key !== 'Tab' || !opts.panelRef.value) return;
-    const focusable = opts.panelRef.value.querySelectorAll<HTMLElement>(
-      'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])',
+    const focusable = Array.from(
+      opts.panelRef.value.querySelectorAll<HTMLElement>(
+        'button, [href], input, select, textarea, summary, [tabindex]',
+      ),
+    ).filter(
+      (el) =>
+        !el.matches(':disabled,[tabindex="-1"],[type="hidden"]') &&
+        !el.closest('[hidden],[inert]') &&
+        el.getClientRects().length > 0,
     );
     if (!focusable.length) return;
     const first = focusable[0];

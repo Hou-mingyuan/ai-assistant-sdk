@@ -181,6 +181,43 @@ function isReviewedClaims(value: unknown, evidence: KnowledgeEvidence[]): boolea
   });
 }
 
+function isRefinement(value: unknown, answer: string, status: unknown, count: number): boolean {
+  // Previously released services may return only the original answer and evidence.
+  if (value == null) return true;
+  if (!isRecord(value) || typeof value.query !== 'string' || value.query.length > 512) return false;
+  if (value.basis === 'CLARIFY') {
+    return (
+      status === 'date_clarification' &&
+      value.asOf == null &&
+      value.effectiveYear == null &&
+      value.sourceListStart == null
+    );
+  }
+  if (
+    typeof value.basis !== 'string' ||
+    !['TEXT', 'EXPLICIT', 'COHORT', 'DEFAULT', 'INHERITED'].includes(value.basis) ||
+    !isKnowledgeDate(value.asOf)
+  )
+    return false;
+  if (
+    value.effectiveYear != null &&
+    (!isNonnegativeInteger(value.effectiveYear) ||
+      value.effectiveYear < 1 ||
+      value.effectiveYear > 9999)
+  )
+    return false;
+  if (value.basis === 'COHORT' && value.effectiveYear == null) return false;
+  const offset = value.sourceListStart;
+  return (
+    offset == null ||
+    (count > 0 &&
+      isNonnegativeInteger(offset) &&
+      offset > 0 &&
+      answer.startsWith('\n\n[来源]\n', offset) &&
+      !!answer.slice(0, offset).trim())
+  );
+}
+
 export function isKnowledgeAnswerResult(value: unknown): value is KnowledgeAnswerResult {
   if (
     !isKnowledgeRetrievalResult(value) ||
@@ -188,7 +225,8 @@ export function isKnowledgeAnswerResult(value: unknown): value is KnowledgeAnswe
     !value.answer.trim() ||
     typeof value.modelCalled !== 'boolean' ||
     !Array.isArray(value.evidence) ||
-    value.evidence.length > 6
+    value.evidence.length > 6 ||
+    !isRefinement(value.refinement, value.answer, value.groundingStatus, value.evidence.length)
   )
     return false;
   const emptyClaims = value.claims == null || (Array.isArray(value.claims) && !value.claims.length);

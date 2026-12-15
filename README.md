@@ -266,12 +266,35 @@ for (const item of result.evidence) {
 }
 ```
 
-- “昨天到今天的住宿标准”会先要求确定单日。即使同时传入旧的 `asOf`，也不会静默沿用。收到 `date_clarification` 后，请把已确认的日期和原问题一起重新提交。每次调用独立处理。
+- “昨天到今天的住宿标准”会先要求确定单日。即使同时传入旧的 `asOf`，也不会静默沿用。收到 `date_clarification` 后，可将返回的 `refinement.query` 显示为可编辑草稿。请让用户核对主题、人数等条件，再将确认的单日作为 `asOf` 与草稿一起提交。旧服务没有该字段时需手动删掉冲突的日期。每次调用独立处理。
 - 没有可用资料、适用版本冲突或员工类别不明确时，返回 `modelCalled=false` 和空证据。默认回答状态 `evidence_provided_unverified` 表示模型看到了资料，引用和结论仍需核对。
 - 设置 `ai-assistant.knowledge.grounding.enabled=true` 可开启逐条引文核对和第二次模型复核，可能增加耗时和模型用量。`claims_model_checked` 的 `claims[].citations[]` 提供来源编号和原文绝对 UTF-16 区间，结束位置不包含在内。模型复核仍可能出错。`insufficient_support` 不展示未通过复核的草稿。
 - 私有资料默认使用宿主配置的模型。客户端传入上游地址等模型连接头会被拒绝。仅当宿主允许资料发送到客户端选择的地址时才开启 `ai-assistant.knowledge.allow-client-upstream`。独立服务对应 `AI_ASSISTANT_KNOWLEDGE_ALLOW_CLIENT_UPSTREAM`。内网访问仍受单独限制。
 
 本阶段用同一源码构建 Java 与 Vue 包，本地 Maven 通过 2,256 项，4 项 Redis 跨副本测试因无 Docker 跳过。Vue 通过 717 项测试，真实安装包通过严格类型检查和带登录身份的本地 HTTP 测试。使用合成资料及模拟模型，未验证真实模型准确率，未发布依赖。
+
+### 在悬浮助手里核对资料和修改条件
+
+在已经集成宿主登录、开启知识库的项目中，给 Vue 插件增加 `knowledge` 配置。以下示例使用同源的 `/ai-assistant` 和 `travel` 集合。默认隐藏入口。
+
+```ts
+import { reactive } from 'vue'
+import AiAssistant from '@ai-assistant/vue/core'
+import '@ai-assistant/vue/dist/style.css'
+
+const knowledge = reactive({ collection: 'travel', label: '差旅制度', scopeKey: 'session-1' })
+app.use(AiAssistant, { baseUrl: '/ai-assistant', locale: 'zh', autoMountToBody: true, knowledge })
+```
+
+1. 点击标题旁的“知识库”，输入“截至2025-07-01，2人同行的上海住宿标准”。知识问答只用宿主指定的后端和令牌，不读取普通聊天的模型连接设置或历史。
+2. 展开来源查看版本、页码或工作表以及原文片段。只有结构化引文能在该版本原文中精确定位时才会高亮。未复核的模型回答不会凭文字中的编号生成高亮。
+3. “修改条件”会把问题和固定日期放回输入栏。“继续追问”会预填问题并换行。核对文字后再发送，模型不会收到整段对话。日期范围待澄清时需要选定单日。停止后可重试。
+
+![合成差旅制度示例中，用户在知识库面板内展开原文核对引文](docs/assets/knowledge-chat.png)
+
+知识问答仅在当前面板内保留最近 8 轮，返回聊天、关闭、新建或页面离开时清空。它不进入普通聊天的持久化历史。切换账号或退出登录时请同步更换响应式 `knowledge.scopeKey`，或卸载后再挂载组件。该标识仅用于清除本地界面，不发给服务器，不得填入密钥。访问控制仍由后端逐次验证。
+
+本地构建通过 725 项 Vue 测试、8 项独立 Playground 测试、打包后严格 TypeScript 校验。Java 全模块通过 2,256 项，另有 4 项 Redis 跨副本测试因无 Docker 跳过。已用 Chromium 和带测试身份的本地 HTTP 宿主核对日期澄清、来源和退出清空。截图使用模拟资料与回答，未验证真实供应商业务准确率，未发布依赖。
 
 ### 在 Java 宿主内存储和检索私有资料
 

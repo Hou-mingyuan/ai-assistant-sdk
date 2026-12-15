@@ -5,7 +5,7 @@
     @pointerdown="emit('pointerdown-header', $event)"
     @dblclick="onHeaderDblclick"
   >
-    <span :id="`${uid}-title`" class="ai-title" :title="t.title">
+    <span :id="`${uid}-title`" class="ai-title" :title="privateTitle || t.title">
       <span class="ai-header-brand-badge" aria-hidden="true">
         <BrandMark
           class="ai-header-brand-icon"
@@ -15,9 +15,10 @@
         />
       </span>
       <span class="ai-title-meta">
-        <span class="ai-title-text">{{ t.title }}</span>
+        <span class="ai-title-text">{{ privateTitle || t.title }}</span>
       </span>
     </span>
+    <slot name="mode" />
     <span class="ai-header-spacer" aria-hidden="true" />
     <div class="ai-header-actions">
       <button
@@ -30,6 +31,7 @@
         <AssistantIcon name="plus" :size="15" :stroke-width="1.9" />
       </button>
       <button
+        v-if="!privateTitle"
         type="button"
         class="ai-header-sessions"
         :title="t.sessionsDrawerTitle || 'All sessions'"
@@ -39,6 +41,7 @@
         <AssistantIcon name="history" :size="15" :stroke-width="1.9" />
       </button>
       <button
+        v-if="!privateTitle"
         type="button"
         class="ai-header-settings"
         :class="{ 'ai-header-settings-active': settingsOpen }"
@@ -83,6 +86,7 @@ import BrandMark from './BrandMark.vue';
 import type { I18nMessages } from '../utils/i18n/types';
 
 const props = defineProps({
+  privateTitle: { type: String, default: '' },
   uid: {
     type: String,
     required: true,
