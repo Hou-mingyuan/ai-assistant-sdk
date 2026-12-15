@@ -452,6 +452,20 @@ python -B evaluation/business-v2/v1/readiness.py evaluation/business-v2/v1/examp
 
 检查真实样本时请将示例路径替换为受控存储中的脱敏数据路径，不要将其提交到仓库。工具只能检查本地声明，人员独立性、实际审批和答案准确性仍需另外核实。
 
+### 对照实际执行结果
+
+在仓库根目录运行 `python -B -m unittest discover -s evaluation/business-v2/v1 -p "test_*.py"`。本阶段 141 项测试通过。以下工具从标准输入读取脱敏的观测记录，输出汇总计数。先核对场景文件的 SHA-256 和实际权限范围，再查看失败项。缺失、超时、拒绝和取消不能从总数中删掉。
+
+| 要核对的内容 | 输入格式与命令 |
+| --- | --- |
+| 数据库表格、口径版本和金额精度 | [数据库](evaluation/business-v2/v1/DB_COMPARISON.md) |
+| 排序、证据版本与 UTF-16 引文位置 | [知识库](evaluation/business-v2/v1/KB_COMPARISON.md) |
+| 路由混淆和没有有效预测的请求 | [意图](evaluation/business-v2/v1/INTENT_COMPARISON.md) |
+| 每轮条件和任务切换 | [多轮](evaluation/business-v2/v1/MULTITURN_COMPARISON.md) |
+| 同次执行的数据库和知识库结果 | [混合任务](evaluation/business-v2/v1/MIXED_COMPARISON.md) |
+
+用本地集成候选生成的合成回执复验，严格引文检查接受 2 种有效回执，拒绝 15 个错字、错位或越界反例。严格检查仅适用于具备结构化引用的调用方。引用位置准确不能证明答案的主张成立，实际业务支持率仍需人工审核。
+
 ### 离线验证模拟上游
 
 本机缓存好 Maven 依赖和插件后，可在仓库根目录用 PowerShell 运行以下回归。
