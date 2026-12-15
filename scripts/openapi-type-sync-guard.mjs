@@ -32,6 +32,11 @@ const CONTRACT_FILES = new Set([
   'ai-assistant-server/src/main/java/com/aiassistant/model/ModelsListResponse.java',
   'ai-assistant-server/src/main/java/com/aiassistant/model/SessionData.java',
   'ai-assistant-server/src/main/java/com/aiassistant/model/UrlPreviewResponse.java',
+  'ai-assistant-server/src/main/java/com/aiassistant/knowledge/KnowledgeController.java',
+  'ai-assistant-server/src/main/java/com/aiassistant/knowledge/KnowledgeIngestionController.java',
+  'ai-assistant-server/src/main/java/com/aiassistant/knowledge/KnowledgeModels.java',
+  'ai-assistant-server/src/main/java/com/aiassistant/knowledge/KnowledgePolicy.java',
+  'ai-assistant-server/src/main/java/com/aiassistant/knowledge/KnowledgeSourceStructure.java',
 ])
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

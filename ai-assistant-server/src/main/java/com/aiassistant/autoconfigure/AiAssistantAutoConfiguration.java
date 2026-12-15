@@ -45,6 +45,7 @@ import org.springframework.web.reactive.function.client.WebClient;
     AiAssistantLlmAutoConfiguration.class,
     AiAssistantWebAutoConfiguration.class,
     AiAssistantSecurityAutoConfiguration.class,
+    com.aiassistant.knowledge.KnowledgeConfiguration.class,
     AiAssistantStorageAutoConfiguration.class,
     AiAssistantObservabilityAutoConfiguration.class,
 })

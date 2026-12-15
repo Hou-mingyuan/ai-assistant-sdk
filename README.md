@@ -185,6 +185,48 @@ ai-assistant:
 
 真实 Provider 不可达、鉴权失败或返回限流时，SDK 会返回可诊断错误，不会回退为 Demo 成功响应。供应商配置和默认模型见[配置说明](docs/guide/configuration.md)。
 
+### 启用私有知识库 HTTP 接口
+
+在集成了登录身份的 Spring Boot 3 宿主中显式开启。使用只有服务账号可访问的持久化目录。该功能默认关闭，与 `rag-enabled` 分开配置。
+
+```yaml
+ai-assistant:
+  knowledge:
+    enabled: true
+    directory: ${ASSISTANT_PRIVATE_KB_DIR}
+    business-timezone: Asia/Hong_Kong
+```
+
+每次请求都要能取得已认证的 Servlet `Principal`。普通 Principal 仅适用于单租户。多租户宿主可实现 `KnowledgeIdentityResolver.TenantPrincipal` 或提供自己的 `KnowledgeIdentityResolver` Bean，从已验证的会话或令牌提取租户和用户。登录租户与已验证的签名租户不一致时默认返回 403。共享访问令牌、`X-User-Id` 或未签名的 `X-Tenant-Id` 均不能代替身份。
+
+独立服务可设置 `AI_ASSISTANT_KNOWLEDGE_ENABLED`、`AI_ASSISTANT_KNOWLEDGE_DIRECTORY` 和 `AI_ASSISTANT_KNOWLEDGE_BUSINESS_TIMEZONE`。直接启动且没有接入用户认证时，开启后会返回 401。宿主应在上传、替换、删除与取消前明确取得用户确认，按自身认证方式处理授权与 CSRF。
+
+在已登录的同源页面上可用以下代码查询已上传的资料。若宿主要求额外令牌，请通过其认证请求封装发送。
+
+```js
+const response = await fetch('/ai-assistant/knowledge/search', {
+  method: 'POST',
+  credentials: 'same-origin',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({ collection: 'travel', query: '上海住宿标准', asOf: '2025-07-01' }),
+})
+if (!response.ok) throw new Error(`检索失败 HTTP ${response.status}`)
+const { evidence } = await response.json()
+```
+
+以下路径相对 `/ai-assistant/knowledge`。完整字段见 [OpenAPI](docs/api/openapi.json)。
+
+| 目的 | 请求与结果 |
+| --- | --- |
+| 确认能力、查看资料 | `GET /capabilities`、`GET /documents?collection=travel` |
+| 上传或替换 | `POST /documents` 提交 multipart 的 `file`、`collection` 和可选 `replaceId`，可附制度生效日期 |
+| 检索原文 | `POST /search` 支持显式 `asOf`，不从检索词推算日期。没有命中时返回空列表 |
+| 删除 | `DELETE /documents/{id}?collection=travel` 成功返回 204 |
+| 排队入库 | `POST /ingestions` 支持同样的上传字段及 `Idempotency-Key`。202 仅表示受理 |
+| 查看或取消任务 | `GET /ingestions`、`GET /ingestions/{id}`、`DELETE /ingestions/{id}`。以返回的任务状态为准，取消不会删除已入库的文档 |
+
+本地实际 HTTP 验证覆盖上传、替换、检索、删除、跨用户隔离、异步重试与撤销登录。独立服务的四个探测入口默认返回 404，开启但无登录身份时返回 401，两种情况下普通 Demo 聊天均可恢复。Starter 与支持模块共 1,664 项通过，4 项 Redis 跨副本测试因无 Docker 跳过。当前源码提供文档检索，基于证据生成答案和已发布版本另行验收。
+
 ### 在 Java 宿主内存储和检索私有资料
 
 本地构建的 Starter 提供同步 `KnowledgeService`。下面的 Java 21 示例在新建的临时目录里写入一份合成制度，按指定日期查询原文，验证另一个用户看不到该资料，最后删除这份示例文档。使用默认词法检索，无需模型密钥。
