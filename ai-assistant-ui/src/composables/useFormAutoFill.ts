@@ -38,6 +38,11 @@ import {
   clearFillHighlights,
 } from '../utils/formAutoFill/filler';
 import type { FillRecord } from '../utils/formAutoFill/filler';
+import { prepareTypedValue } from '../utils/formAutoFill/typedValue';
+
+function selectable(match: MatchResult | undefined): boolean {
+  return !!match?.field && !prepareTypedValue(match.field, match.pair.value)?.issue;
+}
 
 export interface FormAutoFillOptions {
   /** CSS selector 限定扫描根节点。默认 `body`。若页面里有 `[data-ai-fillable]` 元素，会优先扫那些。 */
@@ -160,6 +165,8 @@ export interface UseFormAutoFillReturn {
   setAllSelections: (checked: boolean) => void;
   /** 手动把某条 pair 重新指认到另一个字段（fieldId 为 null 取消指认） */
   overrideMatch: (pairIdx: number, fieldId: string | null) => void;
+  /** Correct a typed value in the preview. A correction always requires a fresh selection. */
+  editValue: (pairIdx: number, value: string) => void;
   /** 确认填入：返回成功/失败数；自动关闭对话框 + 显示 toast */
   confirmFill: () => { filled: number; failed: number };
   /** 撤销最近一次填入 */
@@ -303,7 +310,7 @@ export function useFormAutoFill(deps: UseFormAutoFillDeps): UseFormAutoFillRetur
       const allowed = () => {
         const current = resolveOptions();
         if (!scope || current.target !== target) return false;
-        if (scope.root && target && !scope.root.matches(target)) return false;
+        if (scope.root && target && document.querySelector(target) !== scope.root) return false;
         if (row && (!current.tableMode || tableModeEnabled()?.rowSelector !== rowSelector))
           return false;
         return field.els.every(
@@ -507,10 +514,11 @@ export function useFormAutoFill(deps: UseFormAutoFillDeps): UseFormAutoFillRetur
           aggregated[idx] = {
             ...old,
             field: field ?? null,
-            pair: next.pair,
+            pair: { ...next.pair, value: old.pair.value },
             candidateFieldIds: next.candidateFieldIds,
           };
-          if (field && selectedIndices.value.has(idx)) selected.add(idx);
+          if (field && selectedIndices.value.has(idx) && selectable(aggregated[idx]))
+            selected.add(idx);
         }
       });
     }
@@ -535,10 +543,10 @@ export function useFormAutoFill(deps: UseFormAutoFillDeps): UseFormAutoFillRetur
     const defaultPick = o.defaultPickConfidence ?? 50;
     const out = new Set<number>();
     ms.forEach((m, idx) => {
-      if (!m.field) return;
+      if (!m.field || !selectable(m)) return;
       if (m.confidence < defaultPick) return;
       // 决策 4-C：仅当字段为空时默认勾选
-      if (m.field.currentValue) return;
+      if (m.field.currentValue || m.field.type === 'password') return;
       out.add(idx);
     });
     return out;
@@ -572,7 +580,7 @@ export function useFormAutoFill(deps: UseFormAutoFillDeps): UseFormAutoFillRetur
   function toggleSelection(idx: number): void {
     const set = new Set(selectedIndices.value);
     if (set.has(idx)) set.delete(idx);
-    else set.add(idx);
+    else if (selectable(matches.value[idx])) set.add(idx);
     selectedIndices.value = set;
   }
 
@@ -583,9 +591,23 @@ export function useFormAutoFill(deps: UseFormAutoFillDeps): UseFormAutoFillRetur
     }
     const set = new Set<number>();
     matches.value.forEach((m, idx) => {
-      if (m.field) set.add(idx);
+      if (m.field?.type === 'password' && !selectedIndices.value.has(idx)) return;
+      if (selectable(m)) set.add(idx);
     });
     selectedIndices.value = set;
+  }
+
+  function editValue(pairIdx: number, value: string) {
+    const match = matches.value[pairIdx];
+    if (
+      !dialogOpen.value ||
+      !match ||
+      llmLoading.value ||
+      !prepareTypedValue(match.field, match.pair.value)
+    )
+      return;
+    match.pair = { ...match.pair, value };
+    selectedIndices.value.delete(pairIdx);
   }
 
   function overrideMatch(pairIdx: number, fieldId: string | null): void {
@@ -614,6 +636,9 @@ export function useFormAutoFill(deps: UseFormAutoFillDeps): UseFormAutoFillRetur
       });
     }
     matches.value = next;
+    selectedIndices.value = new Set(
+      [...selectedIndices.value].filter((idx) => idx !== pairIdx && selectable(next[idx])),
+    );
     llmFallbackHinted.value = computeLlmHint(next);
   }
 
@@ -640,7 +665,13 @@ export function useFormAutoFill(deps: UseFormAutoFillDeps): UseFormAutoFillRetur
       const next = applyLlmMatches(raw, matches.value, request);
       const selected = new Set(selectedIndices.value);
       next.forEach((m, index) => {
-        if (m.strategy === 'llm' && !m.field?.currentValue) selected.add(index);
+        const previous = matches.value[index];
+        if (m.field?.el !== previous?.field?.el) {
+          selected.delete(index);
+          if (!previous?.field && m.strategy === 'llm' && !m.field?.currentValue && selectable(m))
+            selected.add(index);
+        }
+        if (!selectable(m)) selected.delete(index);
       });
       matches.value = next;
       selectedIndices.value = selected;
@@ -756,6 +787,7 @@ export function useFormAutoFill(deps: UseFormAutoFillDeps): UseFormAutoFillRetur
     toggleSelection,
     setAllSelections,
     overrideMatch,
+    editValue,
     confirmFill,
     undoLastFill,
     dismissToast,

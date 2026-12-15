@@ -342,6 +342,7 @@
       @toggle="onFormAutoFillToggle"
       @toggle-all="onFormAutoFillToggleAll"
       @override="onFormAutoFillOverride"
+      @edit-value="formAutoFill.editValue"
       @confirm="onFormAutoFillConfirm"
     />
 
@@ -453,7 +454,9 @@ const SessionsDrawer = defineAsyncComponent(() => import('./SessionsDrawer.vue')
 const KnowledgeChat = defineAsyncComponent(() =>
   import('./KnowledgeChat.vue').then(({ default: component }) => component),
 );
-const FormAutoFillDialog = defineAsyncComponent(() => import('./FormAutoFillDialog.vue'));
+const FormAutoFillDialog = defineAsyncComponent(() =>
+  import('./FormAutoFillDialog.vue').then(({ default: component }) => component),
+);
 
 const MAX_RENDERED_MESSAGES = 60;
 

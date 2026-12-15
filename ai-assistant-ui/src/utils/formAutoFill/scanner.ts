@@ -347,6 +347,22 @@ function resolveFieldType(el: HTMLElement): FormFieldType | null {
   return null;
 }
 
+/** Re-read labels after host callbacks without rescanning every field in the form. */
+export function captureFieldMeaning(el: HTMLElement): () => boolean {
+  const labels = collectLabels(el);
+  const constraints = ['min', 'max', 'step', 'maxlength'].map(
+    (key) => [key, el.getAttribute(key)] as const,
+  );
+  return () => {
+    if (constraints.some(([key, value]) => el.getAttribute(key) !== value)) return false;
+    if (el instanceof HTMLInputElement && el.validity.badInput) return false;
+    const current = collectLabels(el);
+    return (
+      labels.length === current.length && labels.every((label, index) => current[index] === label)
+    );
+  };
+}
+
 function collectLabels(el: HTMLElement): string[] {
   const set = new Set<string>();
   const add = (s: string | null | undefined) => {

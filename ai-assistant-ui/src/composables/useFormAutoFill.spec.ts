@@ -157,6 +157,16 @@ describe('useFormAutoFill - triggerFromText (slash command)', () => {
 });
 
 describe('useFormAutoFill - default selection (decision 4-C)', () => {
+  it('does not preselect password inputs even when the field name is an exact match', async () => {
+    const root = mountForm('<input name="password" type="password"><input name="city">');
+    const fill = useFormAutoFill(makeDeps().deps);
+    await fill.triggerFromText('password: synthetic-new-fixture\ncity: 上海');
+    expect([...fill.selectedIndices.value]).toEqual([1]);
+    fill.setAllSelections(true);
+    expect([...fill.selectedIndices.value]).toEqual([1]);
+    expect(fill.confirmFill()).toEqual({ filled: 1, failed: 0 });
+    expect(root.querySelector<HTMLInputElement>('[name=password]')!.value).toBe('');
+  });
   beforeEach(() => {
     document.body.innerHTML = '';
   });
@@ -183,6 +193,115 @@ describe('useFormAutoFill - default selection (decision 4-C)', () => {
 });
 
 describe('useFormAutoFill - confirmFill + undo', () => {
+  it('checks that the configured selector still resolves to the original form during host events', async () => {
+    const root = mountForm('<form class="active"><input name="first"><input name="second"></form>');
+    const f = useFormAutoFill(makeDeps({ target: '.active' }).deps);
+    const [first, second] = root.querySelectorAll('input');
+    await f.triggerFromText('first: Alice\nsecond: Later');
+    first.addEventListener('input', () =>
+      root.prepend(root.querySelector('form')!.cloneNode(true)),
+    );
+    expect(f.confirmFill()).toEqual({ filled: 1, failed: 1 });
+    expect(second.value).toBe('');
+  });
+  it('edits only the preview, requires reselection, and preserves later manual changes on undo', async () => {
+    const root = mountForm(
+      '<input name="stay" type="date" value="2025-02-18"><input name="count" type="number" value="4">',
+    );
+    const f = useFormAutoFill(makeDeps().deps);
+    const values = () => [...root.querySelectorAll('input')].map((el) => el.value);
+    await f.triggerFromText('stay: 2025-02-30\ncount: 2人3晚');
+    f.editValue(0, '2025年2月28日');
+    f.editValue(1, '2人');
+    expect(f.selectedIndices.value.size).toBe(0);
+    f.setAllSelections(true);
+    f.editValue(1, '3人');
+    expect([...f.selectedIndices.value]).toEqual([0]);
+    expect(values()).toEqual(['2025-02-18', '4']);
+    f.toggleSelection(1);
+    expect(f.confirmFill()).toEqual({ filled: 2, failed: 0 });
+    expect(values()).toEqual(['2025-02-28', '3']);
+    root.querySelector<HTMLInputElement>('[name=count]')!.value = '5';
+    f.undoLastFill();
+    expect(values()).toEqual(['2025-02-18', '5']);
+  });
+  it('rechecks label and bounds before each write even when the proposed value remains valid', async () => {
+    const root = mountForm(
+      '<input name="first"><label>原金额<input name="amount" type="number" max="2000"></label><input name="total" type="number" max="2000">',
+    );
+    const [first, amount, total] = root.querySelectorAll('input');
+    const f = useFormAutoFill(makeDeps().deps);
+    await f.triggerFromText('first: A\namount: 400\ntotal: 450');
+    expect(f.selectedIndices.value.size).toBe(3);
+    first.addEventListener('change', () => {
+      amount.parentElement!.firstChild!.textContent = '罚金';
+      total.max = '1000';
+    });
+    expect(f.confirmFill()).toEqual({ filled: 1, failed: 2 });
+    expect([amount.value, total.value]).toEqual(['', '']);
+  });
+  it('keeps the old form untouched after replacement and clears typed corrections on cancellation', async () => {
+    const root = mountForm(
+      '<form id="row"><input type="date" name="stay" value="2024-01-02"></form>',
+    );
+    const f = useFormAutoFill(makeDeps({ target: '#row' }).deps);
+    const old = root.querySelector('input')!;
+    await f.triggerFromText('stay: 2025-02-30');
+    f.editValue(0, '2025-02-28');
+    f.toggleSelection(0);
+    f.closeDialog();
+    expect(f.confirmFill().filled).toBe(0);
+    await f.triggerFromText('stay: 2025-02-30');
+    expect(f.matches.value[0].pair.value).toBe('2025-02-30');
+    f.editValue(0, '2025-02-28');
+    f.toggleSelection(0);
+    const form = root.querySelector('form')!;
+    form.replaceWith(form.cloneNode(true));
+    expect(f.confirmFill()).toEqual({ filled: 0, failed: 1 });
+    expect(old.value).toBe('2024-01-02');
+    expect(root.querySelector('input')!.value).toBe('2024-01-02');
+  });
+  it('skips invalid dates and combined quantities even on select all', async () => {
+    const root = mountForm(
+      '<input name="stay" type="date" value="2025-07-01"><input name="people" type="number"><input name="city">',
+    );
+    const f = useFormAutoFill(makeDeps().deps);
+    await f.triggerFromText('stay: 2025-02-30\npeople: 2人3晚\ncity: 上海');
+    expect([...f.selectedIndices.value]).toEqual([2]);
+    f.setAllSelections(true);
+    f.toggleSelection(0);
+    expect([...f.selectedIndices.value]).toEqual([2]);
+    expect(f.confirmFill()).toEqual({ filled: 1, failed: 0 });
+    expect([...root.querySelectorAll('input')].map((el) => el.value)).toEqual([
+      '2025-07-01',
+      '',
+      '上海',
+    ]);
+  });
+  it('does not fill a later field whose meaning and bounds changed during an earlier change event', async () => {
+    const root = mountForm(
+      '<input name="city"><input name="amount" aria-label="报销金额" type="number" min="0" max="2000">',
+    );
+    const [city, amount] = root.querySelectorAll('input');
+    const f = useFormAutoFill(makeDeps().deps);
+    await f.triggerFromText('city: 上海\namount: 680');
+    city.addEventListener('input', () => {
+      amount.setAttribute('aria-label', '滞纳金');
+      amount.max = '200';
+    });
+    expect(f.confirmFill()).toEqual({ filled: 1, failed: 1 });
+    expect(amount.value).toBe('');
+  });
+  it('does not carry an existing selection into a populated remapped field', async () => {
+    const root = mountForm('<input name="name"><input name="city" value="原城市">');
+    const f = useFormAutoFill(makeDeps().deps);
+    await f.triggerFromText('name: 上海');
+    expect(f.selectedIndices.value.has(0)).toBe(true);
+    f.overrideMatch(0, f.availableFields.value[1].id);
+    expect(f.selectedIndices.value.has(0)).toBe(false);
+    f.confirmFill();
+    expect(root.querySelector<HTMLInputElement>('[name=city]')!.value).toBe('原城市');
+  });
   beforeEach(() => {
     document.body.innerHTML = '';
   });

@@ -9,10 +9,13 @@
         @click.self="$emit('close')"
       >
         <div
+          ref="dialog"
           class="ai-personalize-dialog ai-form-fill-dialog"
+          tabindex="-1"
           role="dialog"
           aria-modal="true"
           :aria-labelledby="titleId"
+          @keydown.tab="trapTab"
           @click.stop
         >
           <div class="ai-personalize-head">
@@ -59,12 +62,16 @@
             <label class="ai-form-fill-check">
               <input
                 type="checkbox"
+                :disabled="bulkRows.length === 0 || llmLoading"
                 :checked="allChecked"
                 :indeterminate.prop="someChecked && !allChecked"
                 @change="onToggleAll"
               />
               <span>{{ t.formFillSelectAll || 'Select all matched' }}</span>
             </label>
+            <span v-if="invalidCount" class="ai-form-fill-problems" role="status"
+              >{{ t.formFillReview?.invalid || 'Needs correction' }} · {{ invalidCount }}</span
+            >
             <span class="ai-form-fill-counter"> {{ selectedCount }} / {{ matchedCount }} </span>
           </div>
 
@@ -90,13 +97,16 @@
                 <tr
                   v-for="(m, idx) in matches"
                   :key="m.pair.raw + '-' + idx"
-                  :class="{ 'ai-form-fill-row-unmatched': !m.field }"
+                  :class="{
+                    'ai-form-fill-row-unmatched': !m.field,
+                    'ai-form-fill-row-invalid': values[idx]?.issue,
+                  }"
                 >
                   <td>
                     <input
                       type="checkbox"
-                      :checked="selectedIndices.has(idx)"
-                      :disabled="!m.field"
+                      :checked="canSelect(idx) && selectedIndices.has(idx)"
+                      :disabled="!canSelect(idx) || llmLoading"
                       :aria-label="rowCheckboxLabel(idx)"
                       @change="$emit('toggle', idx)"
                     />
@@ -114,6 +124,8 @@
                     </div>
                     <select
                       class="ai-form-fill-field-picker"
+                      data-ai-fill-ignore
+                      :aria-label="(t.formFillColField || 'Field') + ' · ' + m.pair.key"
                       :value="m.field?.id ?? ''"
                       @change="onPickField(idx, ($event.target as HTMLSelectElement).value)"
                     >
@@ -131,19 +143,62 @@
                       </option>
                     </select>
                   </td>
-                  <td class="ai-form-fill-cell-current">
+                  <td
+                    class="ai-form-fill-cell-current"
+                    :data-label="t.formFillColCurrent || 'Current'"
+                  >
                     <span v-if="m.field?.currentValue" class="ai-form-fill-value-text">
-                      {{ truncate(m.field.currentValue) }}
+                      {{ m.field.type === 'password' ? '••••••' : truncate(m.field.currentValue) }}
                     </span>
                     <span v-else class="ai-form-fill-empty">
                       {{ t.formFillEmpty || '(empty)' }}
                     </span>
                   </td>
-                  <td class="ai-form-fill-cell-new">
-                    <span class="ai-form-fill-value-text">{{ truncate(m.pair.value) }}</span>
+                  <td class="ai-form-fill-cell-new" :data-label="t.formFillColNew || 'New value'">
+                    <template v-if="values[idx]">
+                      <input
+                        type="text"
+                        data-ai-fill-ignore
+                        class="ai-form-fill-editor"
+                        :aria-label="(t.formFillColNew || 'New value') + ' · ' + m.pair.key"
+                        :aria-invalid="!!values[idx]?.issue"
+                        :aria-describedby="titleId + '-note-' + idx"
+                        :value="m.pair.value"
+                        :disabled="llmLoading"
+                        autocomplete="off"
+                        @input.stop="edit(idx, $event)"
+                        @change.stop
+                        @paste.stop
+                      />
+                      <span
+                        :id="titleId + '-note-' + idx"
+                        class="ai-form-fill-note"
+                        aria-live="polite"
+                      >
+                        <span v-if="values[idx]?.issue" class="ai-form-fill-issue">{{
+                          issueText(idx)
+                        }}</span>
+                        <span v-else-if="values[idx]?.value !== m.pair.value"
+                          >{{ t.formFillReview?.preview || 'Will fill' }} ·
+                          <strong>{{ values[idx]?.value }}</strong></span
+                        >
+                        <span
+                          v-if="!values[idx]?.issue && !selectedIndices.has(idx) && edited.has(idx)"
+                          >{{ t.formFillReview?.reselect || 'Select again after editing' }}</span
+                        >
+                      </span>
+                    </template>
+                    <span v-else-if="m.field?.type === 'password'" class="ai-form-fill-value-text"
+                      >••••••</span
+                    >
+                    <span v-else class="ai-form-fill-value-text">{{ truncate(m.pair.value) }}</span>
                   </td>
                   <td class="ai-form-fill-cell-conf">
+                    <span v-if="values[idx]?.issue" class="ai-form-fill-issue">{{
+                      t.formFillReview?.invalid || 'Needs correction'
+                    }}</span>
                     <span
+                      v-else
                       class="ai-form-fill-conf-badge"
                       :data-level="confidenceLevel(m.confidence)"
                     >
@@ -187,7 +242,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, ref, watch, onBeforeUnmount } from 'vue';
+import { prepareTypedValue } from '../utils/formAutoFill/typedValue';
 import type { I18nMessages } from '../utils/i18n';
 import type { FormField } from '../utils/formAutoFill/scanner';
 import type { MatchResult } from '../utils/formAutoFill/matcher';
@@ -215,6 +271,7 @@ const emit = defineEmits<{
   (e: 'toggle', idx: number): void;
   (e: 'toggle-all', checked: boolean): void;
   (e: 'override', payload: { pairIdx: number; fieldId: string | null }): void;
+  (e: 'edit-value', idx: number, value: string): void;
   (e: 'confirm'): void;
   (e: 'llm-match'): void;
 }>();
@@ -222,12 +279,77 @@ const emit = defineEmits<{
 const titleId = `ai-form-fill-title-${Math.random().toString(36).slice(2, 8)}`;
 
 const matchedCount = computed(() => props.matches.filter((m) => m.field).length);
-const selectedCount = computed(() => props.selectedIndices.size);
+const values = computed(() => props.matches.map((m) => prepareTypedValue(m.field, m.pair.value)));
+const invalidCount = computed(() => values.value.filter((v) => v?.issue).length);
+const bulkRows = computed(() =>
+  props.matches.flatMap((m, i) => (canSelect(i) && m.field?.type !== 'password' ? [i] : [])),
+);
+function canSelect(idx: number) {
+  return !!props.matches[idx]?.field && !values.value[idx]?.issue;
+}
+const selectedCount = computed(() => [...props.selectedIndices].filter(canSelect).length);
+const edited = ref(new Set<number>());
+const dialog = ref<HTMLElement>();
+let returnFocus: HTMLElement | null = null;
+function releaseFocus(previous = dialog.value) {
+  const origin = returnFocus;
+  returnFocus = null;
+  if (
+    origin?.isConnected &&
+    (document.activeElement === document.body || previous?.contains(document.activeElement))
+  ) {
+    origin.focus({ preventScroll: true });
+  }
+}
+onBeforeUnmount(() => releaseFocus());
+watch(
+  dialog,
+  (el, previous) => {
+    if (el) {
+      returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      el.focus({ preventScroll: true });
+    } else if (previous) {
+      releaseFocus(previous);
+    }
+  },
+  { flush: 'post' },
+);
+function trapTab(event: KeyboardEvent) {
+  const el = dialog.value;
+  if (!el) return;
+  const focusable = el.querySelectorAll<HTMLElement>(
+    'button:enabled,input:enabled,select:enabled,[tabindex="0"]',
+  );
+  const first = focusable[0],
+    last = focusable[focusable.length - 1];
+  if (!first || !last) return;
+  if (event.shiftKey && (document.activeElement === first || document.activeElement === el)) {
+    event.preventDefault();
+    last.focus();
+  } else if (!event.shiftKey && document.activeElement === last) {
+    event.preventDefault();
+    first.focus();
+  }
+}
+watch(
+  () => props.open,
+  () => edited.value.clear(),
+);
+function issueText(index: number) {
+  const issue = values.value[index]?.issue;
+  return issue ? props.t.formFillReview?.[issue] || 'Check this value' : '';
+}
+function edit(index: number, event: Event) {
+  edited.value.add(index);
+  emit('edit-value', index, (event.target as HTMLInputElement).value);
+}
 
 const allChecked = computed(
-  () => matchedCount.value > 0 && selectedCount.value === matchedCount.value,
+  () => bulkRows.value.length > 0 && bulkRows.value.every((i) => props.selectedIndices.has(i)),
 );
-const someChecked = computed(() => selectedCount.value > 0 && !allChecked.value);
+const someChecked = computed(
+  () => bulkRows.value.some((i) => props.selectedIndices.has(i)) && !allChecked.value,
+);
 
 const summaryText = computed(() => {
   const tpl = props.t.formFillSummaryTemplate || '{matched} of {total} pairs matched';
@@ -265,6 +387,7 @@ function onToggleAll(e: Event) {
 }
 
 function onPickField(pairIdx: number, fieldId: string) {
+  edited.value.add(pairIdx);
   emit('override', { pairIdx, fieldId: fieldId === '' ? null : fieldId });
 }
 
@@ -308,10 +431,6 @@ function confidenceDots(score: number): number {
 </script>
 
 <style>
-.ai-form-fill-overlay {
-  align-items: center;
-  justify-content: center;
-}
 .ai-form-fill-dialog {
   max-width: 720px;
   width: 92vw;
@@ -522,7 +641,7 @@ function confidenceDots(score: number): number {
   color: #6b7280;
   cursor: not-allowed;
 }
-@media (max-width: 600px) {
+@media (max-width: 700px) {
   .ai-form-fill-dialog {
     width: calc(100vw - 24px);
     max-height: calc(100dvh - 24px);
@@ -613,3 +732,4 @@ function confidenceDots(score: number): number {
   opacity: 1;
 }
 </style>
+<style src="./styles/form-fill-review.css"></style>
