@@ -1,0 +1,51 @@
+// Run only against the loopback test host in KnowledgeLifecycleHttpTest.
+import assert from 'node:assert/strict';
+import { createHash, randomUUID } from 'node:crypto';
+import { readFileSync, realpathSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import * as sdk from '@ai-assistant/vue/core';
+
+const port = process.argv[2];
+assert.match(port, /^[1-9]\d{0,4}$/);
+const base = 'http://127.0.0.1:' + port + '/helper';
+const lock = JSON.parse(readFileSync(new URL('package-lock.json', import.meta.url)));
+const pkg = lock.packages['node_modules/@ai-assistant/vue'];
+const tgz = readFileSync(new URL(`ai-assistant-vue-${pkg.version}.tgz`, import.meta.url));
+assert.equal(pkg.integrity, 'sha512-' + createHash('sha512').update(tgz).digest('base64'));
+const installed = fileURLToPath(new URL('node_modules/@ai-assistant/vue/dist/core.mjs', import.meta.url));
+assert.equal(realpathSync(installed), installed);
+assert.equal(fileURLToPath(import.meta.resolve('@ai-assistant/vue/core')), installed);
+const collection = 'kb-' + randomUUID();
+const options = { token: 'local-fixture', signal: AbortSignal.timeout(20000), collection };
+const file = value => new File(['ROOM-210 上海住宿 ' + value + ' 元'], 'policy.txt', {type: 'text/plain'});
+const query = asOf => sdk.searchKnowledge(base, { query: 'ROOM-210', limit: 3, collection, asOf }, options);
+await assert.rejects(sdk.fetchKnowledgeCapabilities(base), e => e instanceof sdk.AiAssistantApiError && e.status === 401);
+assert.equal((await sdk.fetchKnowledgeCapabilities(base, options)).privatePerUser, true);
+const policy = {key: 'stay', effectiveFrom: '2025-07-01', effectiveUntil: '2025-08-01'};
+const first = await sdk.uploadKnowledgeDocument(base, file(500), {...options, policy});
+assert.deepEqual((await query('2025-08-01')).evidence, []);
+const second = await sdk.uploadKnowledgeDocument(base, file(680), {...options, policy, replaceId:first.id});
+assert.equal(second.version, first.version + 1);
+assert.deepEqual(await sdk.listKnowledgeDocuments(base, collection, options), [second]);
+const [hit] = (await query('2025-07-01')).evidence;
+assert.equal(hit.documentId, first.id);
+assert.equal(hit.version, second.version);
+assert.equal(hit.text, 'ROOM-210 上海住宿 680 元');
+await sdk.deleteKnowledgeDocument(base, first.id, collection, options);
+assert.deepEqual((await query('2025-07-01')).evidence, []);
+const enqueue = value => sdk.submitKnowledgeIngestion(base, file(value), {...options, idempotencyKey:collection});
+let job = await enqueue(800);
+assert.equal((await enqueue(800)).id, job.id);
+await assert.rejects(enqueue(810), e => e instanceof sdk.AiAssistantApiError && e.status === 409);
+for (let i=0; i<120 && ['queued','parsing','indexing'].includes(job.state); i++) {
+  await new Promise(resolve => setTimeout(resolve, 40));
+  job = await sdk.getKnowledgeIngestion(base, job.id, options);
+}
+assert.equal(job.state, 'succeeded');
+assert.equal(job.document.collection, collection);
+assert.deepEqual(await sdk.listKnowledgeIngestions(base, collection, options), [job]);
+assert.equal((await sdk.cancelKnowledgeIngestion(base,job.id,options)).state,'succeeded');
+assert.equal((await query('2025-07-01')).evidence[0].text, 'ROOM-210 上海住宿 800 元');
+await sdk.deleteKnowledgeDocument(base, job.document.id, collection, options);
+assert.deepEqual(await sdk.listKnowledgeDocuments(base, collection, options), []);
+console.log('KNOWLEDGE_PACKAGE_OK',createHash('sha256').update(tgz).digest('hex'));

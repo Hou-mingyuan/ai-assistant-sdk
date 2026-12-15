@@ -1,3 +1,10 @@
+import {
+  isCapabilities,
+  isDocument,
+  isJob,
+  isKnowledgePolicy,
+  isKnowledgeSearchResult,
+} from './knowledgeWire';
 import type { components, paths } from '../types/api-generated';
 
 import type { ReasoningEffort } from './reasoningEffort';
@@ -567,4 +574,299 @@ function throwForStreamErrorFrame(data: string, requestId?: string): void {
   ) {
     throw new AiAssistantApiError(message || code, 200, code, requestId);
   }
+}
+
+export type KnowledgeCapabilities = JsonResponse<'/knowledge/capabilities', 'get'>;
+export type KnowledgeDocument = ApiSchemas['KnowledgeDocumentSummary'];
+export type KnowledgeEvidence = ApiSchemas['KnowledgeEvidence'];
+export type KnowledgePolicy = ApiSchemas['KnowledgePolicy'];
+export type KnowledgeSearchPayload = Omit<ApiSchemas['KnowledgeSearchRequest'], 'collection'> & {
+  collection?: string;
+};
+export type KnowledgeSearchResult = JsonResponse<'/knowledge/search', 'post'>;
+export type KnowledgeIngestionJob = ApiSchemas['KnowledgeIngestionJob'];
+export interface KnowledgeIngestionOptions extends KnowledgeUploadOptions {
+  idempotencyKey?: string;
+}
+
+/** Host authentication comes from same-origin session credentials; no client user/tenant ids. */
+export interface KnowledgeRequestOptions {
+  token?: string;
+  signal?: AbortSignal;
+}
+
+export interface KnowledgeUploadOptions extends KnowledgeRequestOptions {
+  collection?: string;
+  replaceId?: string;
+  policy?: KnowledgePolicy;
+}
+
+function appendKnowledgePolicy(form: FormData, policy?: KnowledgePolicy): void {
+  if (policy == null) return;
+  if (!isKnowledgePolicy(policy))
+    throw new AiAssistantApiError('Invalid knowledge policy metadata', 400);
+  form.append('policyKey', policy.key);
+  form.append('effectiveFrom', policy.effectiveFrom);
+  if (policy.effectiveUntil != null) form.append('effectiveUntil', policy.effectiveUntil);
+  if (policy.audience != null) form.append('policyAudience', policy.audience);
+}
+
+/** Private knowledge APIs preserve HTTP failures instead of returning fabricated success data. */
+async function knowledgeResponse<T>(
+  response: Response,
+  validate: (value: unknown) => value is T,
+  expectedStatus = 200,
+): Promise<T> {
+  if (!response.ok) {
+    const body = await readJsonError(response);
+    const message = [body?.detail, body?.reason, body?.message, body?.error].find(
+      (value): value is string => typeof value === 'string' && value.trim().length > 0,
+    );
+    throw new AiAssistantApiError(
+      message || `HTTP ${response.status}: ${response.statusText}`,
+      response.status,
+      typeof body?.errorCode === 'string' ? body.errorCode : undefined,
+      response.headers?.get?.('X-Request-Id') || undefined,
+    );
+  }
+  const invalid = () =>
+    new AiAssistantApiError(
+      'Knowledge service returned an invalid response',
+      response.status,
+      'INVALID_KNOWLEDGE_RESPONSE',
+      response.headers?.get?.('X-Request-Id') || undefined,
+    );
+  if (response.status !== expectedStatus) throw invalid();
+  let body: unknown;
+  if (expectedStatus !== 204) {
+    try {
+      body = await response.json();
+    } catch (error) {
+      if (error instanceof SyntaxError || (error instanceof Error && error.name === 'SyntaxError'))
+        throw invalid();
+      throw error;
+    }
+  }
+  if (!validate(body)) throw invalid();
+  return body;
+}
+
+function knowledgeId(id: string): string {
+  if (!id.trim() || id === '.' || id === '..') throw new Error('Invalid knowledge id');
+  return encodeURIComponent(id);
+}
+
+function knowledgeCollection(value?: string): string {
+  const collection = value?.trim() || 'default';
+  if (!/^[a-zA-Z0-9_-]{1,64}$/.test(collection)) {
+    throw new Error('Knowledge collection must contain 1-64 letters, digits, _ or -');
+  }
+  return collection;
+}
+
+/** Returns configured retrieval/storage capabilities; a service token alone is insufficient identity. */
+export async function fetchKnowledgeCapabilities(
+  baseUrl: string,
+  options: KnowledgeRequestOptions = {},
+): Promise<KnowledgeCapabilities> {
+  return knowledgeResponse(
+    await fetch(apiUrl(baseUrl, '/knowledge/capabilities'), {
+      method: 'GET',
+      headers: buildHeaders(options.token),
+      credentials: 'same-origin',
+      redirect: 'error',
+      signal: options.signal ?? AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
+    }),
+    isCapabilities,
+  );
+}
+
+export async function listKnowledgeDocuments(
+  baseUrl: string,
+  collection = 'default',
+  options: KnowledgeRequestOptions = {},
+): Promise<KnowledgeDocument[]> {
+  const query = encodeURIComponent(knowledgeCollection(collection));
+  return knowledgeResponse(
+    await fetch(apiUrl(baseUrl, `/knowledge/documents?collection=${query}`), {
+      method: 'GET',
+      headers: buildHeaders(options.token),
+      credentials: 'same-origin',
+      redirect: 'error',
+      signal: options.signal ?? AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
+    }),
+    (value): value is KnowledgeDocument[] =>
+      Array.isArray(value) && value.every((item) => isDocument(item, query)),
+  );
+}
+
+export async function uploadKnowledgeDocument(
+  baseUrl: string,
+  file: File,
+  options: KnowledgeUploadOptions = {},
+): Promise<KnowledgeDocument> {
+  const form = new FormData();
+  form.append('file', file);
+  const collection = knowledgeCollection(options.collection);
+  const replacement = options.replaceId?.trim();
+  form.append('collection', collection);
+  if (replacement) form.append('replaceId', replacement);
+  appendKnowledgePolicy(form, options.policy);
+  const headers = buildHeaders(options.token);
+  // The browser sets the multipart boundary; a JSON Content-Type would break the upload.
+  delete headers['Content-Type'];
+  return knowledgeResponse(
+    await fetch(apiUrl(baseUrl, '/knowledge/documents'), {
+      method: 'POST',
+      headers,
+      credentials: 'same-origin',
+      redirect: 'error',
+      body: form,
+      signal: options.signal ?? AbortSignal.timeout(FILE_UPLOAD_TIMEOUT_MS),
+    }),
+    (value): value is KnowledgeDocument => isDocument(value, collection, replacement),
+    replacement ? 200 : 201,
+  );
+}
+
+export async function deleteKnowledgeDocument(
+  baseUrl: string,
+  documentId: string,
+  collection = 'default',
+  options: KnowledgeRequestOptions = {},
+): Promise<void> {
+  const query = encodeURIComponent(knowledgeCollection(collection));
+  return knowledgeResponse(
+    await fetch(
+      apiUrl(baseUrl, `/knowledge/documents/${knowledgeId(documentId)}?collection=${query}`),
+      {
+        method: 'DELETE',
+        headers: buildHeaders(options.token),
+        credentials: 'same-origin',
+        redirect: 'error',
+        signal: options.signal ?? AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
+      },
+    ),
+    (value): value is undefined => value === undefined,
+    204,
+  );
+}
+
+export async function searchKnowledge(
+  baseUrl: string,
+  payload: KnowledgeSearchPayload,
+  options: KnowledgeRequestOptions = {},
+): Promise<KnowledgeSearchResult> {
+  // A reactive form can change while the request is in flight.
+  const query = payload.query;
+  return knowledgeResponse(
+    await fetch(apiUrl(baseUrl, '/knowledge/search'), {
+      method: 'POST',
+      headers: buildHeaders(options.token),
+      credentials: 'same-origin',
+      redirect: 'error',
+      body: JSON.stringify({
+        collection: knowledgeCollection(payload.collection),
+        query,
+        limit: payload.limit,
+        retrievalMode: payload.retrievalMode,
+        asOf: payload.asOf,
+      }),
+      signal: options.signal ?? AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
+    }),
+    (value): value is KnowledgeSearchResult =>
+      isKnowledgeSearchResult(value) && value.query === query,
+  );
+}
+
+/** A 202 response describes a job, not a ready-to-query document. */
+export async function submitKnowledgeIngestion(
+  baseUrl: string,
+  file: File,
+  options: KnowledgeIngestionOptions = {},
+): Promise<KnowledgeIngestionJob> {
+  const form = new FormData();
+  form.append('file', file);
+  const collection = knowledgeCollection(options.collection);
+  const replacement = options.replaceId?.trim() || null;
+  form.append('collection', collection);
+  if (replacement) form.append('replaceId', replacement);
+  appendKnowledgePolicy(form, options.policy);
+  const headers = buildHeaders(options.token);
+  delete headers['Content-Type'];
+  if (options.idempotencyKey !== undefined) {
+    if (!/^[A-Za-z0-9._:-]{1,128}$/.test(options.idempotencyKey)) {
+      throw new Error('Invalid ingestion idempotency key');
+    }
+    headers['Idempotency-Key'] = options.idempotencyKey;
+  }
+  return knowledgeResponse(
+    await fetch(apiUrl(baseUrl, '/knowledge/ingestions'), {
+      method: 'POST',
+      headers,
+      credentials: 'same-origin',
+      redirect: 'error',
+      body: form,
+      signal: options.signal ?? AbortSignal.timeout(FILE_UPLOAD_TIMEOUT_MS),
+    }),
+    (value): value is KnowledgeIngestionJob =>
+      isJob(value, undefined, collection) && value.replaceId === replacement,
+    202,
+  );
+}
+
+export async function listKnowledgeIngestions(
+  baseUrl: string,
+  collection = 'default',
+  options: KnowledgeRequestOptions = {},
+): Promise<KnowledgeIngestionJob[]> {
+  const selected = knowledgeCollection(collection);
+  return knowledgeResponse(
+    await fetch(
+      apiUrl(baseUrl, `/knowledge/ingestions?collection=${encodeURIComponent(selected)}`),
+      {
+        method: 'GET',
+        headers: buildHeaders(options.token),
+        credentials: 'same-origin',
+        redirect: 'error',
+        signal: options.signal ?? AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
+      },
+    ),
+    (value): value is KnowledgeIngestionJob[] =>
+      Array.isArray(value) && value.every((item) => isJob(item, undefined, selected)),
+  );
+}
+
+export async function getKnowledgeIngestion(
+  baseUrl: string,
+  id: string,
+  options: KnowledgeRequestOptions = {},
+): Promise<KnowledgeIngestionJob> {
+  return knowledgeResponse(
+    await fetch(apiUrl(baseUrl, `/knowledge/ingestions/${knowledgeId(id)}`), {
+      method: 'GET',
+      headers: buildHeaders(options.token),
+      credentials: 'same-origin',
+      redirect: 'error',
+      signal: options.signal ?? AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
+    }),
+    (value): value is KnowledgeIngestionJob => isJob(value, id),
+  );
+}
+
+export async function cancelKnowledgeIngestion(
+  baseUrl: string,
+  id: string,
+  options: KnowledgeRequestOptions = {},
+): Promise<KnowledgeIngestionJob> {
+  return knowledgeResponse(
+    await fetch(apiUrl(baseUrl, `/knowledge/ingestions/${knowledgeId(id)}`), {
+      method: 'DELETE',
+      headers: buildHeaders(options.token),
+      credentials: 'same-origin',
+      redirect: 'error',
+      signal: options.signal ?? AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
+    }),
+    (value): value is KnowledgeIngestionJob => isJob(value, id),
+  );
 }

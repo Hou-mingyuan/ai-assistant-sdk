@@ -35,6 +35,7 @@ export default defineConfig(({ command }) => ({
         'src/composables/useSessionSearch.ts',
         'src/composables/useStreamWithFallback.ts',
         'src/utils/api.ts',
+        'src/utils/knowledgeWire.ts',
         'src/utils/hljsRegistered.ts',
         'src/utils/urlEmbed.ts',
       ],

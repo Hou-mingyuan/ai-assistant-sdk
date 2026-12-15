@@ -115,3 +115,26 @@ export type {
   ProviderProtocol,
 } from './composables/useConnectionConfig';
 export type { FillRecord } from './utils/formAutoFill/filler';
+export {
+  fetchKnowledgeCapabilities,
+  listKnowledgeDocuments,
+  uploadKnowledgeDocument,
+  deleteKnowledgeDocument,
+  searchKnowledge,
+  submitKnowledgeIngestion,
+  listKnowledgeIngestions,
+  getKnowledgeIngestion,
+  cancelKnowledgeIngestion,
+} from './utils/api';
+export type {
+  KnowledgeCapabilities,
+  KnowledgeDocument,
+  KnowledgeSearchPayload,
+  KnowledgeSearchResult,
+  KnowledgeRequestOptions,
+  KnowledgeUploadOptions,
+  KnowledgeIngestionJob,
+  KnowledgeIngestionOptions,
+  KnowledgeEvidence,
+  KnowledgePolicy,
+} from './utils/api';
