@@ -19,6 +19,9 @@ import org.springframework.web.multipart.MultipartFile;
  */
 public class FileParserService {
 
+    /** Bump whenever strict extraction changes canonical text or source-structure semantics. */
+    public static final String STRUCTURED_EXTRACTION_PROFILE = "structured-source-v1";
+
     private static final Logger log = LoggerFactory.getLogger(FileParserService.class);
 
     private static final long MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB
@@ -82,6 +85,28 @@ public class FileParserService {
             log.error("Failed to extract text from uploaded {} file", fileType, e);
             throw new RuntimeException("Failed to read file: " + e.getMessage(), e);
         }
+    }
+
+    /**
+     * Strict knowledge extraction: reject limits instead of indexing a truncated prefix, and retain
+     * physical PDF pages or original spreadsheet coordinates without changing legacy file actions.
+     */
+    public ParsedDocument extractDocument(
+            MultipartFile file, ExtractionLimits limits, Runnable check) throws IOException {
+        java.util.Objects.requireNonNull(limits, "limits");
+        java.util.Objects.requireNonNull(check, "check");
+        check.run();
+        if (file == null || file.isEmpty()) throw new IllegalArgumentException("File is empty");
+        if (file.getSize() > MAX_FILE_SIZE)
+            throw new ExtractionLimitException("File size exceeds 10MB limit");
+        UploadedFileType type = UploadedFileType.fromFilename(file.getOriginalFilename());
+        if (type == null)
+            throw new IllegalArgumentException(
+                    "Unsupported file extension. Allowed: "
+                            + UploadedFileType.supportedExtensions());
+        assertMagicMatchesExtension(file, type.extension());
+        check.run();
+        return StructuredFileExtractor.extract(file, type, limits, check);
     }
 
     private String limitExtractedText(String text, String fileType) {
