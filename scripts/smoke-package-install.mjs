@@ -51,6 +51,8 @@ export function buildTypeProbe(packageName) {
 /// <reference types="vite/client" />
 import { postChat, type ChatPayload } from '${packageName}';
 import { streamChat, type ChatResult } from '${packageName}/core';
+import { searchKnowledge, type KnowledgeSearchPayload } from '${packageName}';
+import { getKnowledgeIngestion, type KnowledgeIngestionJob } from '${packageName}/core';
 import { parseFormData } from '${packageName}/form-fill';
 import { aiAssistantPlugin } from '${packageName}/plugin';
 import { registerAiAssistant } from '${packageName}/wc';
@@ -62,6 +64,11 @@ streamChat('/ai-assistant', chat);
 parseFormData('地区：上海');
 aiAssistantPlugin({ baseUrl: '/ai-assistant' });
 registerAiAssistant();
+const payload: KnowledgeSearchPayload = { query: '上海住宿', asOf: '2025-07-01' };
+searchKnowledge('/ai-assistant', payload);
+const job: Promise<KnowledgeIngestionJob> = getKnowledgeIngestion('/ai-assistant', 'example-id');
+// @ts-expect-error The browser cannot select a trusted user in the request body.
+const untrusted: KnowledgeSearchPayload = { query: '政策', userId: 'other' };
 // @ts-expect-error Generated API types must not silently degrade to any.
 const invalid: ChatPayload = { text: 42 };
 `;
@@ -106,6 +113,7 @@ if (isCli) {
     const tempDir = fs.mkdtempSync(
         path.join(os.tmpdir(), "ai-assistant-package-smoke-"),
     );
+    let keep = false;
     try {
         npm(["pack", "--pack-destination", tempDir], packageDir);
         fs.writeFileSync(
@@ -157,10 +165,16 @@ if (isCli) {
             tempDir,
         );
 
+        if (process.argv.includes("--prepare-knowledge")) {
+            const script = path.join(tempDir, "knowledge-package.mjs");
+            fs.copyFileSync(path.join(root, "e2e/knowledge-package.mjs"), script);
+            console.log(`ASSISTANT_TEST_KNOWLEDGE_SDK_SCRIPT=${script}`);
+            keep = true;
+        }
         console.log(
             `Package install smoke OK (${EXPORTS.length} exports resolved, strict types checked).`,
         );
     } finally {
-        fs.rmSync(tempDir, { recursive: true, force: true });
+        if (!keep) fs.rmSync(tempDir, { recursive: true, force: true });
     }
 }

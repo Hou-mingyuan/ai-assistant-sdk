@@ -169,6 +169,34 @@ class KnowledgeLifecycleHttpTest {
     }
 
     @Test
+    @org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable(
+            named = "ASSISTANT_TEST_KNOWLEDGE_SDK_SCRIPT",
+            matches = ".+")
+    void publicPackageCompletesTheRealHttpLifecycle() throws Exception {
+        host.user.set(ALICE);
+        var script = Path.of(System.getenv("ASSISTANT_TEST_KNOWLEDGE_SDK_SCRIPT")).toRealPath();
+        assertEquals("knowledge-package.mjs", script.getFileName().toString());
+        assertEquals(
+                -1, java.nio.file.Files.mismatch(Path.of("../e2e/knowledge-package.mjs"), script));
+        var receipt = directory.resolve("consumer-result.txt");
+        var process =
+                new ProcessBuilder("node", script.toString(), Integer.toString(port))
+                        .directory(script.getParent().toFile())
+                        .redirectError(ProcessBuilder.Redirect.INHERIT)
+                        .redirectOutput(receipt.toFile())
+                        .start();
+        try {
+            assertTrue(process.waitFor(45, java.util.concurrent.TimeUnit.SECONDS));
+            assertEquals(0, process.exitValue());
+            var proof = java.nio.file.Files.readString(receipt).trim();
+            assertTrue(proof.matches("KNOWLEDGE_PACKAGE_OK [a-f0-9]{64}"));
+            System.out.println(proof);
+        } finally {
+            if (process.isAlive()) process.destroyForcibly();
+        }
+    }
+
+    @Test
     void queuedJobIsBoundToOwnerAndAnIdempotentRetryReturnsTheSameJob() throws Exception {
         String path = "ingestions?collection=async";
         String body = "ROOM-210 合成异步资料";

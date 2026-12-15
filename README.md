@@ -451,6 +451,42 @@ import '@ai-assistant/vue/dist/style.css'
 
 Web Component 复用同一后端、认证头、租户头和 SSE 契约。完整配方见[前端集成文档](docs/guide/frontend-recipes.md)。
 
+### 用 Vue SDK 检索已授权的资料
+
+使用当前源码打出的 Vue 包和已启用知识库的服务。以下例子假设页面通过同源登录会话访问后端。组件卸载或用户停止时可调用 `controller.abort()` 取消这次请求。
+
+```ts
+import { searchKnowledge, submitKnowledgeIngestion } from '@ai-assistant/vue/core'
+
+const baseUrl = '/ai-assistant'
+const controller = new AbortController()
+const result = await searchKnowledge(
+  baseUrl,
+  { query: '上海住宿标准', collection: 'travel', asOf: '2025-07-01' },
+  { signal: controller.signal },
+)
+const sources = result.evidence.map(({ sourceName, version, text }) => ({ sourceName, version, text }))
+
+// 仅在用户明确确认上传后调用。每次新操作使用新键，同一操作的重试复用原键。
+export function enqueueConfirmedFile(file: File, idempotencyKey: string) {
+  return submitKnowledgeIngestion(baseUrl, file, { collection: 'travel', idempotencyKey })
+}
+```
+
+从包根或 `/core` 可导入下列方法。不要把浏览器传入的租户、用户 ID 或模型凭据当成知识库身份。客户端只携带同源会话，可另传 `token`，并拒绝自动跟随重定向。
+
+| 操作 | 方法 |
+| --- | --- |
+| 能力、列表、检索 | `fetchKnowledgeCapabilities`、`listKnowledgeDocuments`、`searchKnowledge` |
+| 同步上传、替换或删除 | `uploadKnowledgeDocument`（替换时传 `replaceId`）、`deleteKnowledgeDocument` |
+| 异步入库 | `submitKnowledgeIngestion`、`listKnowledgeIngestions`、`getKnowledgeIngestion`、`cancelKnowledgeIngestion` |
+
+收到 202 后请按任务 ID 查询进度，只有 `succeeded` 表示已完成。中止浏览器请求不会撤销已受理的任务。用户确认停止后，再显式调用 `cancelKnowledgeIngestion`。若返回 `failed` 且 `failureCode` 为 `commit_uncertain`，先核对列表、版本及可能返回的文档回执。客户端不会自动重传。响应状态、集合或引文位置与请求或契约冲突时会抛出 `AiAssistantApiError`，错误码为 `INVALID_KNOWLEDGE_RESPONSE`。
+
+本地执行 678 项 Vue 测试全部通过，独立安装包在 `strict: true`、`skipLibCheck: false` 下通过检查。实际安装包连接本地 Tomcat，使用测试宿主身份验证了上传、版本替换、日期过滤、删除、异步重试与冲突。未验证生产身份系统。已发布的历史包需另行核对。
+
+复验时先在 `ai-assistant-ui` 运行 `npm run build:publish` 和 `npm run smoke:package -- --prepare-knowledge`。将输出的 `ASSISTANT_TEST_KNOWLEDGE_SDK_SCRIPT` 设为当前测试进程的同名环境变量，在仓库根运行 `mvn -f ai-assistant-server/pom.xml -Dtest=KnowledgeLifecycleHttpTest test`。这项可选检查需要 Node.js 22 或更新版本，并保留独立消费者临时目录供核验。
+
 ### 验证 Vue 发布包的类型
 
 在 `ai-assistant-ui` 目录依次运行 `npm ci`、`npm run build:publish` 和 `npm run smoke:package`。
