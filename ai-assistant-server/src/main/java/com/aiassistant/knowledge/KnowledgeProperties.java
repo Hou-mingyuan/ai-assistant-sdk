@@ -15,6 +15,10 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 @ConfigurationProperties("ai-assistant.knowledge")
 public class KnowledgeProperties {
     private boolean enabled;
+
+    /** Private evidence stays on the host's configured route unless explicitly opted in. */
+    private boolean allowClientUpstream;
+
     private String directory =
             Path.of(System.getProperty("user.home"), ".ai-assistant", "knowledge").toString();
     private int maxDocumentsPerScope = 32;

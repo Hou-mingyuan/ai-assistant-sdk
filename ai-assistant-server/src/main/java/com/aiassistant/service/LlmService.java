@@ -7,10 +7,13 @@ import com.aiassistant.config.TenantContext;
 import com.aiassistant.database.DatabaseQuestions;
 import com.aiassistant.memory.ConversationMemory;
 import com.aiassistant.model.ChatRequest;
+import com.aiassistant.observability.ExecutionProgress;
 import com.aiassistant.routing.ModelRouter;
 import com.aiassistant.security.ContentFilter;
 import com.aiassistant.service.llm.BlockingLlmCallExecutor;
 import com.aiassistant.service.llm.ChatCompletionClient;
+import com.aiassistant.service.llm.KnowledgeModelAttemptScope;
+import com.aiassistant.service.llm.KnowledgeModelPolicy;
 import com.aiassistant.service.llm.PromptComposer;
 import com.aiassistant.service.llm.RequestEnricher;
 import com.aiassistant.service.llm.ResponsePostProcessor;
@@ -40,6 +43,8 @@ import reactor.core.publisher.Flux;
 public class LlmService {
 
     private static final Logger log = LoggerFactory.getLogger(LlmService.class);
+    private static final ThreadLocal<KnowledgeGenerationValidation>
+            KNOWLEDGE_GENERATION_VALIDATION = new ThreadLocal<>();
 
     private final AiAssistantProperties properties;
     private final UrlFetchService urlFetchService;
@@ -739,6 +744,232 @@ public class LlmService {
         return upstreamRelayClient.discoverModels(upstream);
     }
 
+    /** Evidence-only knowledge answering: no database dispatch, URL fetching or business tools. */
+    public String answerKnowledge(
+            String trustedSystemPrompt,
+            String userContext,
+            String requestModel,
+            com.aiassistant.service.llm.UpstreamTarget upstream) {
+        var purpose = KnowledgeModelPolicy.currentPurpose();
+        var models = properties.getKnowledgeModels();
+        var policy =
+                purpose.purpose() == KnowledgeModelPolicy.Purpose.REVIEW
+                        ? models.getReview()
+                        : models.getAnswer();
+        int maxOutputTokens =
+                KnowledgeModelPolicy.effectiveMaxOutputTokens(
+                        properties.getMaxTokens(), policy.getMaxOutputTokens());
+        String routingPurpose =
+                purpose.purpose() == KnowledgeModelPolicy.Purpose.REVIEW
+                                && !policy.getModel().isBlank()
+                        ? "knowledge_review"
+                        : "knowledge_answer";
+        String declaredModel =
+                purpose.purpose() == KnowledgeModelPolicy.Purpose.REVIEW
+                                && policy.getModel().isBlank()
+                        ? models.getAnswer().getModel()
+                        : policy.getModel();
+        try (var ignored = KnowledgeModelPolicy.suspendPurpose();
+                var ignoredBudget = KnowledgeModelPolicy.suspendOutputBudget()) {
+            return answerKnowledgeWithPolicy(
+                    trustedSystemPrompt,
+                    userContext,
+                    requestModel,
+                    upstream,
+                    purpose.trustedModelOverride(),
+                    routingPurpose,
+                    declaredModel,
+                    maxOutputTokens);
+        }
+    }
+
+    private String answerKnowledgeWithPolicy(
+            String trustedSystemPrompt,
+            String userContext,
+            String requestModel,
+            UpstreamTarget upstream,
+            String trustedModelOverride,
+            String routingPurpose,
+            String declaredModel,
+            int maxOutputTokens) {
+        requestBuilder.requireCompleteStructuredInput(userContext, trustedSystemPrompt);
+        if (upstream != null) {
+            UpstreamTarget target =
+                    trustedModelOverride == null
+                            ? upstream
+                            : upstream.withModel(trustedModelOverride);
+            return executeBlockingWithUpstream(
+                    trustedSystemPrompt,
+                    userContext,
+                    null,
+                    "knowledge_answer",
+                    target,
+                    null,
+                    null,
+                    false,
+                    maxOutputTokens);
+        }
+        int reserved = checkQuotaAndReserve();
+        String tenant = TenantContext.tenantId();
+        try {
+            String filtered = filterInputOnly(userContext);
+            String model =
+                    trustedModelOverride != null
+                            ? trustedModelOverride
+                            : resolveKnowledgeModel(
+                                    requestModel,
+                                    routingPurpose,
+                                    declaredModel,
+                                    LlmRequestBuilder.estimateTokens(
+                                            trustedSystemPrompt, filtered, null));
+            var context =
+                    runBeforeInterceptors(
+                            new ChatInterceptor.ChatContext(
+                                    "knowledge_answer",
+                                    filtered,
+                                    trustedSystemPrompt,
+                                    model,
+                                    tenant,
+                                    null,
+                                    java.util.Map.of()));
+            String effectiveModel = context.modelId() == null ? model : context.modelId();
+            requestBuilder.requireCompleteStructuredInput(
+                    context.userMessage(), context.systemPrompt());
+            String result =
+                    executeKnowledgeGeneration(
+                            () ->
+                                    KnowledgeModelPolicy.withEffectiveMaxOutputTokens(
+                                            maxOutputTokens,
+                                            () ->
+                                                    callLlm(
+                                                            context.systemPrompt(),
+                                                            context.userMessage(),
+                                                            null,
+                                                            "knowledge_answer",
+                                                            effectiveModel,
+                                                            (String) null)));
+            return runAfterInterceptors(context, result);
+        } finally {
+            releaseQuota(tenant, reserved);
+        }
+    }
+
+    private String resolveKnowledgeModel(
+            String requestModel, String routingPurpose, String declaredModel, int estimatedTokens) {
+        if (modelRouter != null) {
+            return resolveModelWithRouter(requestModel, routingPurpose, estimatedTokens);
+        }
+        String baseModel = properties.resolveEffectiveModel(requestModel);
+        if (requestModel != null
+                && !requestModel.isBlank()
+                && requestModel.trim().equals(baseModel)) {
+            return baseModel;
+        }
+        return declaredModel == null || declaredModel.isBlank() ? baseModel : declaredModel;
+    }
+
+    /**
+     * Bind source revalidation to synchronous knowledge model calls without changing their virtual
+     * four-argument entry point. The binding is lexical and does not propagate to other threads. A
+     * source-check failure survives action error sanitization or an action swallowing the error.
+     */
+    public static String withKnowledgeGenerationValidation(
+            Runnable validator, java.util.function.Supplier<String> action) {
+        java.util.Objects.requireNonNull(validator, "Knowledge source validator is required");
+        java.util.Objects.requireNonNull(action, "Knowledge model action is required");
+        var previous = KNOWLEDGE_GENERATION_VALIDATION.get();
+        var tracked = new KnowledgeGenerationValidation(validator);
+        KNOWLEDGE_GENERATION_VALIDATION.set(tracked);
+        try {
+            String result;
+            try {
+                result = action.get();
+            } catch (RuntimeException failure) {
+                throw tracked.failure.get() == null ? failure : tracked.failure.get();
+            }
+            if (tracked.failure.get() != null) {
+                throw tracked.failure.get();
+            }
+            return result;
+        } finally {
+            if (previous == null) {
+                KNOWLEDGE_GENERATION_VALIDATION.remove();
+            } else {
+                KNOWLEDGE_GENERATION_VALIDATION.set(previous);
+            }
+        }
+    }
+
+    private static final class KnowledgeGenerationValidation implements Runnable {
+        private final Runnable validator;
+        private final java.util.concurrent.atomic.AtomicReference<RuntimeException> failure =
+                new java.util.concurrent.atomic.AtomicReference<>();
+
+        private KnowledgeGenerationValidation(Runnable validator) {
+            this.validator = validator;
+        }
+
+        @Override
+        public void run() {
+            var terminal = failure.get();
+            if (terminal != null) {
+                throw terminal;
+            }
+            try {
+                validator.run();
+            } catch (RuntimeException rejected) {
+                failure.compareAndSet(null, rejected);
+                throw failure.get();
+            }
+        }
+    }
+
+    private static String executeKnowledgeGeneration(java.util.function.Supplier<String> call) {
+        // Capture before notifying observers so nested host calls cannot replace this guard.
+        var validator = KNOWLEDGE_GENERATION_VALIDATION.get();
+        try {
+            checkKnowledgeGenerationCancellation();
+        } catch (java.util.concurrent.CancellationException cancelled) {
+            if (validator != null) {
+                validator.failure.compareAndSet(null, cancelled);
+                throw validator.failure.get();
+            }
+            throw cancelled;
+        }
+        var attempts =
+                validator == null
+                        ? KnowledgeModelAttemptScope.open(null)
+                        : KnowledgeModelAttemptScope.open(validator, validator.failure);
+        try (attempts) {
+            attempts.check();
+            try {
+                try (var ignored = ExecutionProgress.phase(ExecutionProgress.Stage.GENERATION)) {
+                    attempts.check();
+                    return attempts.callback(call);
+                }
+            } finally {
+                // FINISHED can revoke sources or cancel even after a successful model response.
+                attempts.check();
+            }
+        } catch (RuntimeException failure) {
+            var terminal = attempts.terminalFailure();
+            if (terminal != null) {
+                if (validator != null) {
+                    validator.failure.compareAndSet(null, terminal);
+                    throw validator.failure.get();
+                }
+                throw terminal;
+            }
+            throw failure;
+        }
+    }
+
+    private static void checkKnowledgeGenerationCancellation() {
+        if (Thread.currentThread().isInterrupted()) {
+            throw new java.util.concurrent.CancellationException("知识模型请求已取消");
+        }
+    }
+
     /** 使用用户自带上游执行阻塞式翻译（保留输入长度、语言标签、PII 过滤、配额与拦截器检查）。 */
     public String translateWithUpstream(
             String text, String targetLang, com.aiassistant.service.llm.UpstreamTarget upstream) {
@@ -826,6 +1057,28 @@ public class LlmService {
             List<String> imageDataList,
             String sessionId,
             boolean recordChatMemory) {
+        return executeBlockingWithUpstream(
+                baseSystemPrompt,
+                userMessage,
+                history,
+                operation,
+                upstream,
+                imageDataList,
+                sessionId,
+                recordChatMemory,
+                null);
+    }
+
+    private String executeBlockingWithUpstream(
+            String baseSystemPrompt,
+            String userMessage,
+            List<ChatRequest.MessageItem> history,
+            String operation,
+            UpstreamTarget upstream,
+            List<String> imageDataList,
+            String sessionId,
+            boolean recordChatMemory,
+            Integer knowledgeOutputLimit) {
         String tenantId = TenantContext.tenantId();
         int reserved = checkQuotaAndReserve();
         long startedAt = System.currentTimeMillis();
@@ -852,15 +1105,34 @@ public class LlmService {
             @SuppressWarnings("unchecked")
             List<ChatRequest.MessageItem> effectiveHistory =
                     (List<ChatRequest.MessageItem>) ctx.history();
-            String raw =
-                    "chat".equals(operation) && DatabaseQuestions.matches(ctx.userMessage())
-                            ? databaseAnswer(ctx.userMessage(), effectiveModelId, upstream)
-                            : upstreamRelayClient.complete(
+            String raw;
+            if (knowledgeOutputLimit != null) {
+                requestBuilder.requireCompleteStructuredInput(ctx.userMessage(), finalSystemPrompt);
+                raw =
+                        executeKnowledgeGeneration(
+                                () ->
+                                        KnowledgeModelPolicy.withEffectiveMaxOutputTokens(
+                                                knowledgeOutputLimit,
+                                                () ->
+                                                        upstreamRelayClient.complete(
+                                                                upstream,
+                                                                finalSystemPrompt,
+                                                                ctx.userMessage(),
+                                                                null,
+                                                                null)));
+            } else if ("chat".equals(operation) && DatabaseQuestions.matches(ctx.userMessage())) {
+                raw = databaseAnswer(ctx.userMessage(), effectiveModelId, upstream);
+            } else {
+                try (var ignored = KnowledgeModelAttemptScope.suspend()) {
+                    raw =
+                            upstreamRelayClient.complete(
                                     upstream,
                                     finalSystemPrompt,
                                     ctx.userMessage(),
                                     effectiveHistory,
                                     imageDataList);
+                }
+            }
             String filtered = responsePostProcessor.filterSync(raw);
             String after = runAfterInterceptors(ctx, filtered);
             if (recordChatMemory) {

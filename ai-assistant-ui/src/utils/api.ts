@@ -1,7 +1,10 @@
+import { AiAssistantApiError, readJsonError, throwForStreamErrorFrame } from './apiErrors';
+export { AiAssistantApiError } from './apiErrors';
 import {
   isCapabilities,
   isDocument,
   isJob,
+  isKnowledgeAnswerResult,
   isKnowledgePolicy,
   isKnowledgeSearchResult,
 } from './knowledgeWire';
@@ -126,18 +129,6 @@ function normalizeTenantId(tenantId?: string): string | undefined {
     throw new Error('tenantId must be 1-64 characters using letters, digits, _, ., :, or -');
   }
   return trimmed;
-}
-
-async function readJsonError(response: Response): Promise<Record<string, unknown> | undefined> {
-  if (typeof response.json !== 'function') return undefined;
-  try {
-    const value: unknown = await response.json();
-    return value != null && typeof value === 'object'
-      ? (value as Record<string, unknown>)
-      : undefined;
-  } catch {
-    return undefined;
-  }
 }
 
 function apiUrl(baseUrl: string, path: string): string {
@@ -550,32 +541,6 @@ export async function* streamChat(
   }
 }
 
-export class AiAssistantApiError extends Error {
-  constructor(
-    message: string,
-    public readonly status: number,
-    public readonly errorCode?: string,
-    public readonly requestId?: string,
-  ) {
-    super(message);
-    this.name = 'AiAssistantApiError';
-  }
-}
-
-function throwForStreamErrorFrame(data: string, requestId?: string): void {
-  const match = data.match(/^\[([A-Z_]+)]\s*(.*)$/s);
-  if (!match) return;
-  const [, code, message] = match;
-  if (
-    code?.endsWith('ERROR') ||
-    code === 'RATE_LIMITED' ||
-    code === 'TIMEOUT' ||
-    code === 'QUOTA_EXCEEDED'
-  ) {
-    throw new AiAssistantApiError(message || code, 200, code, requestId);
-  }
-}
-
 export type KnowledgeCapabilities = JsonResponse<'/knowledge/capabilities', 'get'>;
 export type KnowledgeDocument = ApiSchemas['KnowledgeDocumentSummary'];
 export type KnowledgeEvidence = ApiSchemas['KnowledgeEvidence'];
@@ -584,6 +549,13 @@ export type KnowledgeSearchPayload = Omit<ApiSchemas['KnowledgeSearchRequest'], 
   collection?: string;
 };
 export type KnowledgeSearchResult = JsonResponse<'/knowledge/search', 'post'>;
+export type KnowledgeAnswerPayload = Omit<ApiSchemas['KnowledgeAnswerRequest'], 'collection'> & {
+  collection?: string;
+};
+export type KnowledgeAnswerResult = JsonResponse<'/knowledge/answer', 'post'>;
+export interface KnowledgeAnswerOptions extends KnowledgeRequestOptions {
+  upstream?: UpstreamRequestConfig;
+}
 export type KnowledgeIngestionJob = ApiSchemas['KnowledgeIngestionJob'];
 export interface KnowledgeIngestionOptions extends KnowledgeUploadOptions {
   idempotencyKey?: string;
@@ -776,6 +748,31 @@ export async function searchKnowledge(
     }),
     (value): value is KnowledgeSearchResult =>
       isKnowledgeSearchResult(value) && value.query === query,
+  );
+}
+
+/** Sends only declared question fields. Identity and evidence selection belong to the host. */
+export async function answerKnowledge(
+  baseUrl: string,
+  payload: KnowledgeAnswerPayload,
+  options: KnowledgeAnswerOptions = {},
+): Promise<KnowledgeAnswerResult> {
+  return knowledgeResponse(
+    await fetch(apiUrl(baseUrl, '/knowledge/answer'), {
+      method: 'POST',
+      headers: buildHeaders(options.token, undefined, options.upstream),
+      credentials: 'same-origin',
+      redirect: 'error',
+      body: JSON.stringify({
+        collection: knowledgeCollection(payload.collection),
+        question: payload.question,
+        limit: payload.limit,
+        model: payload.model,
+        asOf: payload.asOf,
+      }),
+      signal: options.signal ?? AbortSignal.timeout(FILE_UPLOAD_TIMEOUT_MS),
+    }),
+    isKnowledgeAnswerResult,
   );
 }
 

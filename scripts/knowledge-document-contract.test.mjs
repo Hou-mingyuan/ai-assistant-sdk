@@ -12,6 +12,7 @@ const operations = [
   ['documents', 'post', 200, 'KnowledgeDocumentSummary'],
   ['documents/{id}', 'delete', 204],
   ['search', 'post', 200, 'KnowledgeSearchResult'],
+  ['answer', 'post', 200, 'KnowledgeAnswerResult'],
   ['ingestions', 'get', 200, 'KnowledgeIngestionJob'],
   ['ingestions', 'post', 202, 'KnowledgeIngestionJob'],
   ['ingestions/{id}', 'get', 200, 'KnowledgeIngestionJob'],
@@ -45,7 +46,7 @@ test('metadata and ingestion state are available on the published wire contract'
 
 test('knowledge wire changes require both the snapshot and generated declarations', () => {
   for (const name of ['KnowledgeController', 'KnowledgeIngestionController', 'KnowledgeModels',
-    'KnowledgePolicy', 'KnowledgeSourceStructure']) {
+    'KnowledgePolicy', 'KnowledgeSourceStructure', 'KnowledgeAnswerController']) {
     const source = 'ai-assistant-server/src/main/java/com/aiassistant/knowledge/' + name + '.java'
     assert.equal(checkOpenApiTypeSync([source]).ok, false)
     assert.equal(checkOpenApiTypeSync([source, 'docs/api/openapi.json',

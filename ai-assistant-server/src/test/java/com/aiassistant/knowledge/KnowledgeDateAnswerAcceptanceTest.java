@@ -1,0 +1,419 @@
+package com.aiassistant.knowledge;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
+
+import com.aiassistant.config.AiAssistantProperties;
+import com.aiassistant.knowledge.embedding.EmbeddingProvider;
+import com.aiassistant.knowledge.rerank.KnowledgeReranker;
+import com.aiassistant.service.LlmService;
+import com.aiassistant.service.llm.UpstreamConfigResolver;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.nio.file.Path;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.web.server.ResponseStatusException;
+
+/** Actual persistent retrieval and grounding with controlled model output, not a quality score. */
+class KnowledgeDateAnswerAcceptanceTest {
+    private static final ObjectMapper JSON = new ObjectMapper();
+    private static final KnowledgeModels.Scope OWNER = new KnowledgeModels.Scope("tenant", "alice");
+    private static final String QUERY = "住宿报销标准";
+    private static final String OLD = "住宿报销上限为600.00元。";
+    private static final String CURRENT = "住宿报销上限为800.00元。";
+    @TempDir Path directory;
+
+    @Test
+    void standaloneSearchDefaultsToTheConfiguredBusinessDayWithoutParsingItsQuery() {
+        boolean observedNonUtcDay = false;
+        for (String zone : List.of("Pacific/Kiritimati", "Etc/GMT+12")) {
+            var f = fixture(false, false, zone);
+            LocalDate before = LocalDate.now(ZoneId.of(zone));
+            observedNonUtcDay |= !before.equals(LocalDate.now(ZoneOffset.UTC));
+            f.ingest(
+                    "past.txt",
+                    QUERY,
+                    new KnowledgePolicy(
+                            "lodging", before.minusDays(2).toString(), before.toString()));
+            f.ingest(
+                    "business-day.txt",
+                    QUERY,
+                    new KnowledgePolicy(
+                            "lodging", before.toString(), before.plusDays(1).toString()));
+            f.ingest(
+                    "next-day.txt",
+                    QUERY,
+                    new KnowledgePolicy("lodging", before.plusDays(1).toString(), null));
+            var selected = f.knowledge.search(OWNER, null, QUERY, 1);
+            LocalDate after = LocalDate.now(ZoneId.of(zone));
+            String day = selected.evidence().getFirst().policy().effectiveFrom();
+            assertTrue(day.equals(before.toString()) || day.equals(after.toString()));
+            assertEquals(QUERY, selected.query());
+        }
+        assertTrue(
+                observedNonUtcDay,
+                "The two host zones must exercise a different calendar day from UTC");
+    }
+
+    @Test
+    void businessTimezoneChangesTheSelectedActualSourceAndBothModelContexts() {
+        for (String zone : List.of("UTC", "Asia/Hong_Kong")) {
+            var f = fixture(false, true, zone);
+            var old =
+                    f.ingest(
+                            "old.txt",
+                            OLD,
+                            new KnowledgePolicy("lodging", "2024-01-01", "2025-07-01"));
+            var current =
+                    f.ingest(
+                            "current.txt",
+                            CURRENT,
+                            new KnowledgePolicy("lodging", "2025-07-01", null));
+            var answer = f.answers.answer(OWNER, null, "按今天的" + QUERY, 1, null, null);
+            boolean hongKong = zone.equals("Asia/Hong_Kong");
+            assertEquals(
+                    hongKong ? current.id() : old.id(), answer.evidence().getFirst().documentId());
+            assertTrue(answer.answer().replace("\\.", ".").contains(hongKong ? CURRENT : OLD));
+            assertTrue(
+                    answer.answer().contains("适用日期：" + (hongKong ? "2025-07-01" : "2025-06-30")));
+            assertEquals("claims_model_checked", answer.groundingStatus());
+            assertEquals(2, f.contexts.size());
+            for (var context : f.contexts) {
+                assertEquals(hongKong ? "2025-07-01" : "2025-06-30", context.path("asOf").asText());
+                assertEquals(QUERY, context.path("question").asText());
+                assertEquals(
+                        hongKong ? CURRENT : OLD,
+                        context.path("sources").get(0).path("text").asText());
+            }
+            var citation = answer.claims().getFirst().citations().getFirst();
+            assertEquals(hongKong ? CURRENT : OLD, citation.quote());
+            assertEquals(
+                    citation.quote().length(), citation.quoteCharEnd() - citation.quoteCharStart());
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void cohortIsFilteredBeforeTopOneAndRerankingWhileTheFullIndexSurvives(boolean hybrid) {
+        var f = fixture(hybrid, true, "Asia/Hong_Kong");
+        f.ingest("legacy.txt", QUERY.repeat(12), null);
+        f.ingest(
+                "earlier.txt",
+                QUERY.repeat(10),
+                new KnowledgePolicy("earlier", "2024-01-01", null));
+        f.ingest("future.txt", QUERY.repeat(8), new KnowledgePolicy("future", "2025-12-01", null));
+        var current =
+                f.ingest(
+                        "current.txt", CURRENT, new KnowledgePolicy("current", "2025-01-01", null));
+        var result = f.answers.answer(OWNER, null, "按今年的新制度，" + QUERY, 1, null, null);
+        assertEquals(
+                List.of(current.id()),
+                result.evidence().stream().map(KnowledgeModels.Evidence::documentId).toList());
+        assertEquals(1, f.ranked.getFirst().size());
+        assertEquals(CURRENT, f.ranked.getFirst().getFirst().text());
+        for (var context : f.contexts) {
+            assertEquals("2025-07-01", context.path("asOf").asText());
+            assertEquals(2025, context.path("effectiveYear").asInt());
+        }
+        assertTrue(result.answer().contains("仅限 2025 年生效的制度"));
+        var legacySearch = f.knowledge.search(OWNER, null, QUERY, 10, null, "2025-07-01");
+        assertEquals(
+                3, legacySearch.evidence().size(), "The cohort must not shrink the revision cache");
+        int embedded = f.embeddings.get();
+        var next =
+                f.knowledge.searchApplicable(
+                        OWNER,
+                        null,
+                        QUERY,
+                        1,
+                        null,
+                        new KnowledgeApplicability("2026-01-01", 2026));
+        assertTrue(next.evidence().isEmpty());
+        assertEquals(
+                embedded, f.embeddings.get(), "An empty eligible cohort must not embed a query");
+        assertEquals(
+                3,
+                f.knowledge.search(OWNER, null, QUERY, 10, null, "2025-07-01").evidence().size());
+    }
+
+    @Test
+    void excludedEarlierYearPolicyCannotHideAnActiveSameKeyConflictFromCohortSelection() {
+        var f = fixture(false, false, "Asia/Hong_Kong");
+        f.ingest("new.txt", CURRENT, new KnowledgePolicy("lodging", "2025-01-01", null));
+        f.ingest("hidden.txt", "完全不同的表述", new KnowledgePolicy("lodging", "2024-01-01", null));
+        var result = f.answers.answer(OWNER, null, "按今年新制度，" + QUERY, 1, null, null);
+        assertEquals("policy_conflict", result.groundingStatus());
+        assertFalse(result.modelCalled());
+        assertTrue(result.evidence().isEmpty());
+        assertTrue(f.ranked.isEmpty());
+        verifyNoInteractions(f.llm);
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "按去年，住宿报销标准",
+                "按2025年，住宿报销标准",
+                "按2025-02-30，住宿报销标准",
+                "按2025-06-01到2025-07-01，住宿报销标准",
+                "按2025-06-30且截至2025-07-01，住宿报销标准"
+            })
+    void ambiguousOrInvalidNaturalDatesClarifyBeforeActualRetrieval(String question) {
+        var f = fixture(true, true, "Asia/Hong_Kong");
+        f.ingest("source.txt", CURRENT, new KnowledgePolicy("lodging", "2025-01-01", null));
+        int embedded = f.embeddings.get();
+        var result = f.answers.answer(OWNER, null, question, 1, null, null);
+        assertEquals("date_clarification", result.groundingStatus());
+        assertFalse(result.modelCalled());
+        assertTrue(result.evidence().isEmpty());
+        assertEquals(0, f.retrievals.get());
+        assertEquals(embedded, f.embeddings.get());
+        assertTrue(f.ranked.isEmpty());
+        verifyNoInteractions(f.llm);
+    }
+
+    @Test
+    void dateRangeOverridesStaleDayAndBothModelStepsKeepPartySize() {
+        var f = fixture(false, true, "Asia/Hong_Kong");
+        String rule = "2人同行的住宿标准为每晚680元。";
+        f.ingest("stay.txt", rule, new KnowledgePolicy("stay", "2025-07-01", null));
+        var range = f.answers.answer(OWNER, null, "昨天到今天的住宿标准", 1, null, null, "2024-01-01");
+        assertEquals("date_clarification", range.groundingStatus());
+        assertEquals(0, f.retrievals.get());
+        verifyNoInteractions(f.llm);
+        var answer = f.answers.answer(OWNER, null, "截至2025-07-01，2人同行的住宿标准", 1, null, null);
+        assertEquals("claims_model_checked", answer.groundingStatus());
+        assertEquals(2, f.contexts.size());
+        for (var context : f.contexts) {
+            assertEquals("2025-07-01", context.path("asOf").asText());
+            assertEquals("2人同行的住宿标准", context.path("question").asText());
+        }
+        var citation = answer.claims().getFirst().citations().getFirst();
+        assertEquals(rule, citation.quote());
+        assertEquals(rule, rule.substring(citation.quoteCharStart(), citation.quoteCharEnd()));
+    }
+
+    @Test
+    void structuredContradictionClarifiesButInvalidStructuredDateRemains400() {
+        var f = fixture(false, false, "UTC");
+        var result =
+                f.answers.answer(OWNER, null, "按2025-07-01，" + QUERY, 1, null, null, "2025-06-30");
+        assertEquals("date_clarification", result.groundingStatus());
+        var failure =
+                assertThrows(
+                        ResponseStatusException.class,
+                        () -> f.answers.answer(OWNER, null, QUERY, 1, null, null, "2025-02-30"));
+        assertEquals(400, failure.getStatusCode().value());
+        assertEquals(0, f.retrievals.get());
+        verifyNoInteractions(f.llm);
+    }
+
+    @Test
+    void standaloneDateOnlyAsksForATopicWithoutRetrievalOrConversationInheritance() {
+        var f = fixture(false, false, "UTC");
+        var result = f.answers.answer(OWNER, null, "2025-07-01", 1, null, null);
+        assertEquals("date_clarification", result.groundingStatus());
+        assertTrue(result.answer().contains("查询主题"));
+        assertEquals(0, f.retrievals.get());
+        verifyNoInteractions(f.llm);
+    }
+
+    @Test
+    void resolvedAdmissionRetainsItsDateWhenTheBusinessClockAdvancesBeforeExecution() {
+        var f = fixture(false, true, "Asia/Hong_Kong");
+        f.clock.now = Instant.parse("2025-06-30T15:59:59Z");
+        var old =
+                f.ingest(
+                        "old.txt", OLD, new KnowledgePolicy("lodging", "2024-01-01", "2025-07-01"));
+        var current =
+                f.ingest("new.txt", CURRENT, new KnowledgePolicy("lodging", "2025-07-01", null));
+        var admission = f.dates.resolve("按今天的" + QUERY, null, null);
+        f.clock.now = Instant.parse("2025-06-30T16:00:01Z");
+        var result =
+                f.answers.answerResolved(OWNER, null, admission.query(), 1, null, null, admission);
+        assertEquals(old.id(), result.evidence().getFirst().documentId());
+        for (var context : f.contexts) {
+            assertEquals("2025-06-30", context.path("asOf").asText());
+        }
+        var next = f.answers.answer(OWNER, null, "按今天的" + QUERY, 1, null, null);
+        assertEquals(current.id(), next.evidence().getFirst().documentId());
+    }
+
+    @Test
+    void dateSnapshotStillRevalidatesLateSourceDeletionInsteadOfPublishingTheDraft() {
+        var f = fixture(false, false, "Asia/Hong_Kong");
+        var source =
+                f.ingest("source.txt", CURRENT, new KnowledgePolicy("lodging", "2025-01-01", null));
+        doAnswer(
+                        call -> {
+                            f.knowledge.delete(OWNER, null, source.id());
+                            return "REVOKED-DRAFT";
+                        })
+                .when(f.llm)
+                .answerKnowledge(anyString(), anyString(), nullable(String.class), any());
+        var failure =
+                assertThrows(
+                        ResponseStatusException.class,
+                        () -> f.answers.answer(OWNER, null, "按今天的" + QUERY, 1, null, null));
+        assertEquals(503, failure.getStatusCode().value());
+    }
+
+    private Fixture fixture(boolean hybrid, boolean grounded, String zone) {
+        return new Fixture(hybrid, grounded, zone);
+    }
+
+    private final class Fixture {
+        final AtomicInteger retrievals = new AtomicInteger();
+        final AtomicInteger embeddings = new AtomicInteger();
+        final List<List<KnowledgeReranker.Candidate>> ranked = new ArrayList<>();
+        final List<JsonNode> contexts = new ArrayList<>();
+        final MutableClock clock = new MutableClock();
+        final KnowledgeDateResolver dates;
+        final KnowledgeService knowledge;
+        final LlmService llm = mock(LlmService.class);
+        final KnowledgeAnswerService answers;
+
+        Fixture(boolean hybrid, boolean grounded, String zone) {
+            var properties = new KnowledgeProperties();
+            properties.setDirectory(
+                    directory
+                            .resolve(zone.replace('/', '-') + (hybrid ? "-hybrid" : "-lexical"))
+                            .toString());
+            properties.setBusinessTimezone(zone);
+            properties.setRetrievalMode(hybrid ? "hybrid" : "lexical");
+            properties.setChunkChars(3000);
+            properties.setChunkOverlapChars(0);
+            properties.setStructuralChunkingEnabled(false);
+            properties.setContextExpansionEnabled(false);
+            properties.getGrounding().setEnabled(grounded);
+            properties.getReranking().setEnabled(true);
+            properties.getReranking().setCandidateLimit(1);
+            properties.getEmbedding().setDimensions(2);
+            EmbeddingProvider provider =
+                    hybrid
+                            ? new EmbeddingProvider() {
+                                public Model model() {
+                                    return new Model("controlled", "date-test", "1", 2);
+                                }
+
+                                public List<List<Double>> embed(List<String> inputs) {
+                                    embeddings.incrementAndGet();
+                                    return inputs.stream()
+                                            .map(
+                                                    text ->
+                                                            List.of(
+                                                                    1.0,
+                                                                    text.contains("800.00")
+                                                                            ? 0.5
+                                                                            : 0.0))
+                                            .toList();
+                                }
+                            }
+                            : null;
+            var reranker =
+                    new KnowledgeReranker() {
+                        public String identity() {
+                            return "controlled-date-acceptance";
+                        }
+
+                        public List<Ranking> rerank(String query, List<Candidate> candidates) {
+                            ranked.add(List.copyOf(candidates));
+                            return candidates.stream()
+                                    .map(candidate -> new Ranking(candidate.id(), 1))
+                                    .toList();
+                        }
+                    };
+            knowledge =
+                    new KnowledgeService(
+                            properties,
+                            new FileKnowledgeStore(properties, JSON),
+                            provider,
+                            reranker) {
+                        @Override
+                        public KnowledgeModels.SearchResult searchForAnswerApplicable(
+                                KnowledgeModels.Scope scope,
+                                String collection,
+                                String query,
+                                int limit,
+                                KnowledgeApplicability applicability) {
+                            retrievals.incrementAndGet();
+                            return super.searchForAnswerApplicable(
+                                    scope, collection, query, limit, applicability);
+                        }
+                    };
+            dates = new KnowledgeDateResolver(clock, ZoneId.of(zone));
+            answers =
+                    new KnowledgeAnswerService(
+                            knowledge,
+                            llm,
+                            new UpstreamConfigResolver(new AiAssistantProperties()),
+                            properties,
+                            dates);
+            when(llm.answerKnowledge(anyString(), anyString(), nullable(String.class), any()))
+                    .thenAnswer(
+                            call -> {
+                                var context = JSON.readTree((String) call.getArgument(1));
+                                contexts.add(context);
+                                if (context.has("proposal")) {
+                                    var review =
+                                            JSON.createObjectNode().put("verdict", "supported");
+                                    var rows = review.putArray("claims");
+                                    for (var claim : context.path("proposal").path("claims")) {
+                                        rows.addObject()
+                                                .put("id", claim.path("id").asText())
+                                                .put("verdict", "supported");
+                                    }
+                                    return review.toString();
+                                }
+                                String quote = context.path("sources").get(0).path("text").asText();
+                                if (!grounded) {
+                                    return quote + "[来源1]";
+                                }
+                                var proposal = JSON.createObjectNode().put("status", "answered");
+                                proposal.putArray("claims")
+                                        .addObject()
+                                        .put("text", quote)
+                                        .putArray("citations")
+                                        .addObject()
+                                        .put("source", "来源1")
+                                        .put("quote", quote);
+                                return proposal.toString();
+                            });
+        }
+
+        KnowledgeModels.DocumentSummary ingest(String name, String text, KnowledgePolicy policy) {
+            return knowledge.ingest(OWNER, null, name, text, null, policy);
+        }
+    }
+
+    private static final class MutableClock extends Clock {
+        volatile Instant now = Instant.parse("2025-06-30T16:00:01Z");
+
+        @Override
+        public ZoneId getZone() {
+            return ZoneOffset.UTC;
+        }
+
+        @Override
+        public Clock withZone(ZoneId zone) {
+            return Clock.fixed(now, zone);
+        }
+
+        @Override
+        public Instant instant() {
+            return now;
+        }
+    }
+}

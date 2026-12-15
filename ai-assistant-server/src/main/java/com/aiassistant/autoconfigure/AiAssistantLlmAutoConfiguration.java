@@ -153,7 +153,17 @@ public class AiAssistantLlmAutoConfiguration {
     @Bean
     @ConditionalOnMissingBean
     public ModelRouter modelRouter(AiAssistantProperties properties) {
-        return new ModelRouter(properties.resolveModel());
+        ModelRouter router = new ModelRouter(properties.resolveModel());
+        var models = properties.getKnowledgeModels();
+        if (!models.getAnswer().getModel().isBlank()) {
+            router.addRule(
+                    new ModelRouter.RoutingRule("knowledge_answer", models.getAnswer().getModel()));
+        }
+        if (!models.getReview().getModel().isBlank()) {
+            router.addRule(
+                    new ModelRouter.RoutingRule("knowledge_review", models.getReview().getModel()));
+        }
+        return router;
     }
 
     @Bean
