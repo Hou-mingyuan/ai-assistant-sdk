@@ -14,7 +14,7 @@ export function buildLlmMatchPrompt(
   );
   const candidates = fields.filter((f) => f.type !== 'password' && !used.has(f.id));
   const pairs = matches.flatMap((m, index) =>
-    !m.field || m.confidence < threshold
+    !m.manualOnly && (!m.field || m.confidence < threshold)
       ? [
           {
             index,

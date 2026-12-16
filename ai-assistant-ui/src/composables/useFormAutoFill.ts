@@ -14,10 +14,10 @@
  *   - LLM 仅提供字段名映射，填入前仍需用户确认。
  *   - 不监听全局 `paste` 事件，由调用方在合适时机（如 ChatInputArea 的 paste
  *     回调）显式调用 `inspectPasteText`，避免污染宿主页面其它输入框。
- *   - `confirmFill` 总是在一次 microtask 内完成所有写入，方便整批 undo。
+ *   - 复选框逐项等待宿主刷新，完成后再核对本次确认的结果。
  */
 
-import { computed, nextTick, ref, getCurrentScope, onScopeDispose } from 'vue';
+import { computed, nextTick, ref, getCurrentScope, onScopeDispose, watch } from 'vue';
 import {
   applyLlmMatches,
   buildLlmMatchPrompt,
@@ -26,7 +26,12 @@ import {
 import type { ComputedRef, Ref } from 'vue';
 import { parseFormData, parseFormDataAsTable } from '../utils/formAutoFill/parser';
 import type { ParsedPair, ParsedTable } from '../utils/formAutoFill/parser';
-import { canStillFill, scanFormFields, scanFormRows } from '../utils/formAutoFill/scanner';
+import {
+  canStillFill,
+  inFillableScope,
+  scanFormFields,
+  scanFormRows,
+} from '../utils/formAutoFill/scanner';
 import type { FormField, FormRow, ScanFormFieldsOptions } from '../utils/formAutoFill/scanner';
 import { matchFields } from '../utils/formAutoFill/matcher';
 import type { MatchResult, MatcherOptions } from '../utils/formAutoFill/matcher';
@@ -40,9 +45,7 @@ import {
 import type { FillRecord } from '../utils/formAutoFill/filler';
 import { prepareTypedValue } from '../utils/formAutoFill/typedValue';
 
-function selectable(match: MatchResult | undefined): boolean {
-  return !!match?.field && !prepareTypedValue(match.field, match.pair.value)?.issue;
-}
+import { isChoice, prepareChoices } from '../utils/formAutoFill/choiceValue';
 
 export interface FormAutoFillOptions {
   /** CSS selector 限定扫描根节点。默认 `body`。若页面里有 `[data-ai-fillable]` 元素，会优先扫那些。 */
@@ -141,6 +144,7 @@ export interface UseFormAutoFillReturn {
   availableFields: Ref<FormField[]>;
   /** 用户在预览里实际勾选要填的 match index */
   selectedIndices: Ref<Set<number>>;
+  previewAliases: Ref<Record<string, string[]>>;
   /** 最近一次填入的所有 FillRecord，供 `undoLastFill` 使用 */
   lastFillRecords: Ref<FillRecord[]>;
   /** 填完后的轻量 toast 是否显示（15s 内可撤销） */
@@ -167,7 +171,7 @@ export interface UseFormAutoFillReturn {
   overrideMatch: (pairIdx: number, fieldId: string | null) => void;
   /** Correct a typed value in the preview. A correction always requires a fresh selection. */
   editValue: (pairIdx: number, value: string) => void;
-  /** 确认填入：返回成功/失败数；自动关闭对话框 + 显示 toast */
+  /** 确认填入。同步返回受理数和失败数，异步选项的最终结果见 toastSummary。 */
   confirmFill: () => { filled: number; failed: number };
   /** 撤销最近一次填入 */
   undoLastFill: () => void;
@@ -176,6 +180,8 @@ export interface UseFormAutoFillReturn {
 }
 
 export interface UseFormAutoFillDeps {
+  /** Revoking permission invalidates the current preview and any queued clicks. */
+  enabled?: ComputedRef<boolean>;
   /** 选项配置；可为 ref/computed 以响应宿主配置热更新 */
   options: ComputedRef<FormAutoFillOptions> | Ref<FormAutoFillOptions>;
   requestLlm?: FormMatchRequest;
@@ -194,7 +200,10 @@ function matchesPreview(field: FormField, current?: FormField, checkValue = true
     current.labels.every((label, i) => label === field.labels[i]) &&
     current.options.length === field.options.length &&
     current.options.every(
-      (o, i) => o.value === field.options[i].value && o.label === field.options[i].label,
+      (o, i) =>
+        o.value === field.options[i].value &&
+        o.label === field.options[i].label &&
+        o.disabled === field.options[i].disabled,
     )
   );
 }
@@ -202,6 +211,32 @@ function matchesPreview(field: FormField, current?: FormField, checkValue = true
 // eslint-disable-next-line max-lines-per-function
 export function useFormAutoFill(deps: UseFormAutoFillDeps): UseFormAutoFillReturn {
   const dialogOpen = ref(false);
+  const previewAliases = ref<Record<string, string[]>>({});
+  function snapshotAliases() {
+    const entries = Object.entries(resolveOptions().optionAliases ?? {});
+    previewAliases.value = Object.fromEntries(
+      entries
+        .filter(([, values]) => Array.isArray(values))
+        .map(([key, values]) => [key, [...values]]),
+    );
+  }
+  function selectable(match: MatchResult | undefined): boolean {
+    return (
+      !!match?.field &&
+      !prepareTypedValue(match.field, match.pair.value, previewAliases.value)?.issue
+    );
+  }
+  function sameChoices(field: FormField, raw: string, aliases: Record<string, string[]>) {
+    if (!isChoice(field)) return true;
+    const original = prepareChoices(field, raw, aliases);
+    const now = prepareChoices(field, raw, resolveOptions().optionAliases);
+    return (
+      !original.issue &&
+      !now.issue &&
+      original.selectedIndices.length === now.selectedIndices.length &&
+      original.selectedIndices.every((idx, i) => now.selectedIndices[i] === idx)
+    );
+  }
   const mode = ref<'pair' | 'table'>('pair');
   const tableInfo = ref<TableModeInfo | null>(null);
   const matches = ref<MatchResult[]>([]);
@@ -225,7 +260,7 @@ export function useFormAutoFill(deps: UseFormAutoFillDeps): UseFormAutoFillRetur
   }
   const selectedIndices = ref(new Set<number>());
   const lastFillRecords = ref<FillRecord[]>([]);
-  let undoScope: { root?: HTMLElement; rows: FormRow[] | null } | null = null;
+  let undoScope: { root?: HTMLElement; rows: FormRow[] | null; expires: number } | null = null;
   const toastVisible = ref(false);
   const toastSummary = ref<{ filled: number; failed: number } | null>(null);
   const llmFallbackHinted = ref(false);
@@ -233,6 +268,9 @@ export function useFormAutoFill(deps: UseFormAutoFillDeps): UseFormAutoFillRetur
   const llmError = ref('');
   let llmController: AbortController | null = null;
   let revision = 0;
+  let disposed = false;
+  let permissionRevision = 0;
+  const enabled = () => !disposed && deps.enabled?.value !== false;
   function cancelLlm() {
     revision += 1;
     llmController?.abort();
@@ -240,16 +278,27 @@ export function useFormAutoFill(deps: UseFormAutoFillDeps): UseFormAutoFillRetur
     llmLoading.value = false;
     llmError.value = '';
   }
-  if (getCurrentScope())
-    onScopeDispose(() => {
-      latestConfirmation++;
-      closeDialog();
-      undoScope = null;
-      lastFillRecords.value = [];
-      if (toastTimer) clearTimeout(toastTimer);
-    });
   const lastTriggerFailure = ref<FormFillTriggerFailure | null>(null);
   let toastTimer: ReturnType<typeof setTimeout> | null = null;
+  function revoke() {
+    permissionRevision++;
+    latestConfirmation++;
+    closeDialog();
+    dismissToast();
+  }
+  if (deps.enabled)
+    watch(
+      deps.enabled,
+      (active) => {
+        if (!active) revoke();
+      },
+      { flush: 'sync' },
+    );
+  if (getCurrentScope())
+    onScopeDispose(() => {
+      disposed = true;
+      revoke();
+    });
 
   const unmatched = computed<ParsedPair[]>(() =>
     matches.value.filter((m) => !m.field).map((m) => m.pair),
@@ -303,24 +352,30 @@ export function useFormAutoFill(deps: UseFormAutoFillDeps): UseFormAutoFillRetur
 
   function captureTargets(fields: FormField[], rows?: FormRow[]): void {
     const targets = new Map<HTMLElement, () => boolean>();
+    const permission = permissionRevision;
     const { target } = resolveOptions();
     const scope = buildScannerOptions();
     const rowSelector = rows ? tableModeEnabled()?.rowSelector : undefined;
     const bind = (field: FormField, row?: FormRow) => {
       const allowed = () => {
         const current = resolveOptions();
-        if (!scope || current.target !== target) return false;
+        if (!enabled() || permission !== permissionRevision || !scope || current.target !== target)
+          return false;
         if (scope.root && target && document.querySelector(target) !== scope.root) return false;
         if (row && (!current.tableMode || tableModeEnabled()?.rowSelector !== rowSelector))
           return false;
-        return field.els.every(
-          (el) =>
-            (!scope.root || scope.root.contains(el)) &&
-            (!row || row.el.contains(el)) &&
-            (!rowSelector || el.closest(rowSelector) === row?.el) &&
-            !el.closest('.ai-assistant-wrapper, [data-ai-assistant-auto-mount]') &&
-            !current.excludeSelectors?.some((selector) => !!selector && el.closest(selector)),
-        );
+        try {
+          return field.els.every(
+            (el) =>
+              inFillableScope(el, scope.root) &&
+              (!row || (row.el.contains(el) && inFillableScope(el, row.el))) &&
+              (!rowSelector || el.closest(rowSelector) === row?.el) &&
+              !el.closest('.ai-assistant-wrapper, [data-ai-assistant-auto-mount]') &&
+              !current.excludeSelectors?.some((selector) => !!selector && el.closest(selector)),
+          );
+        } catch {
+          return false;
+        }
       };
       targets.set(field.el, captureFieldTarget(field, allowed));
     };
@@ -355,6 +410,7 @@ export function useFormAutoFill(deps: UseFormAutoFillDeps): UseFormAutoFillRetur
   }
 
   function inspectPasteText(text: string): boolean {
+    if (!enabled()) return false;
     const o = resolveOptions();
     if (o.autoDetectPaste === false) return false;
     if (!text || typeof text !== 'string') return false;
@@ -370,6 +426,8 @@ export function useFormAutoFill(deps: UseFormAutoFillDeps): UseFormAutoFillRetur
   }
 
   async function triggerFromText(text: string): Promise<boolean> {
+    if (!enabled()) return false;
+    const startedRevision = revision;
     lastTriggerFailure.value = null;
     let source = text?.trim() ?? '';
     let clipboardDenied = false;
@@ -385,6 +443,7 @@ export function useFormAutoFill(deps: UseFormAutoFillDeps): UseFormAutoFillRetur
         clipboardDenied = true;
       }
     }
+    if (startedRevision !== revision || !enabled()) return false;
     if (!source) {
       lastTriggerFailure.value = clipboardDenied ? 'clipboard-denied' : 'empty';
       return false;
@@ -402,6 +461,7 @@ export function useFormAutoFill(deps: UseFormAutoFillDeps): UseFormAutoFillRetur
   function openWithPairs(pairs: ParsedPair[]): void {
     cancelRows();
     cancelLlm();
+    snapshotAliases();
     previewRows = [];
     const fields = scanPairs();
     captureTargets(fields);
@@ -478,6 +538,7 @@ export function useFormAutoFill(deps: UseFormAutoFillDeps): UseFormAutoFillRetur
 
   function renderTable(table: ParsedTable, rows: FormRow[], refresh = false): void {
     cancelLlm();
+    if (!refresh) snapshotAliases();
     const want = table.rows.length;
     const usableRows = rows.slice(0, Math.min(want, rows.length));
 
@@ -557,7 +618,7 @@ export function useFormAutoFill(deps: UseFormAutoFillDeps): UseFormAutoFillRetur
     if (!o.allowLlmFallback) return false;
     if (ms.length === 0) return false;
     const unmatchedCount = ms.filter(
-      (m) => !m.field || m.confidence < (o.defaultPickConfidence ?? 50),
+      (m) => !m.manualOnly && (!m.field || m.confidence < (o.defaultPickConfidence ?? 50)),
     ).length;
     if (unmatchedCount === 0) return false;
     return true;
@@ -565,6 +626,7 @@ export function useFormAutoFill(deps: UseFormAutoFillDeps): UseFormAutoFillRetur
 
   function closeDialog(): void {
     dialogOpen.value = false;
+    previewAliases.value = {};
     cancelRows();
     cancelLlm();
     previewRows = [];
@@ -603,7 +665,7 @@ export function useFormAutoFill(deps: UseFormAutoFillDeps): UseFormAutoFillRetur
       !dialogOpen.value ||
       !match ||
       llmLoading.value ||
-      !prepareTypedValue(match.field, match.pair.value)
+      !prepareTypedValue(match.field, match.pair.value, previewAliases.value)
     )
       return;
     match.pair = { ...match.pair, value };
@@ -642,6 +704,22 @@ export function useFormAutoFill(deps: UseFormAutoFillDeps): UseFormAutoFillRetur
     llmFallbackHinted.value = computeLlmHint(next);
   }
 
+  function checkMatchScope(): boolean {
+    const rows = mode.value === 'table' ? previewRows : null;
+    const live = new Map(rescanPreview(rows).map((field) => [field.el, field]));
+    if (
+      !resolveOptions().allowLlmFallback ||
+      !availableFields.value.every(
+        (field) => previewTargets.get(field.el)?.() && matchesPreview(field, live.get(field.el)),
+      )
+    ) {
+      llmError.value = '表单或匹配权限已变更，请重新打开预览';
+      llmFallbackHinted.value = false;
+      return false;
+    }
+    return true;
+  }
+
   async function matchWithLlm(): Promise<void> {
     if (addingRows || !dialogOpen.value || llmLoading.value || !resolveOptions().allowLlmFallback)
       return;
@@ -655,13 +733,16 @@ export function useFormAutoFill(deps: UseFormAutoFillDeps): UseFormAutoFillRetur
     const startedRevision = revision;
     llmLoading.value = true;
     try {
+      if (!checkMatchScope()) return;
       const request = buildLlmMatchPrompt(
         matches.value,
         availableFields.value,
         resolveOptions().defaultPickConfidence ?? 50,
       );
+      if (!request.pairs.some((pair) => pair.fieldIds.length)) return;
       const raw = await deps.requestLlm(request.prompt, controller.signal);
       if (controller.signal.aborted || startedRevision !== revision || !dialogOpen.value) return;
+      if (!checkMatchScope()) return;
       const next = applyLlmMatches(raw, matches.value, request);
       const selected = new Set(selectedIndices.value);
       next.forEach((m, index) => {
@@ -691,6 +772,7 @@ export function useFormAutoFill(deps: UseFormAutoFillDeps): UseFormAutoFillRetur
     if (!dialogOpen.value || llmLoading.value || addingRows) return { filled: 0, failed: 0 };
     const confirmation = ++latestConfirmation;
     const targets = previewTargets;
+    const aliases = previewAliases.value;
     const selected = Array.from(selectedIndices.value, (idx) => matches.value[idx]);
     const rows = mode.value === 'table' ? previewRows : null;
     const root = buildScannerOptions()?.root;
@@ -700,14 +782,14 @@ export function useFormAutoFill(deps: UseFormAutoFillDeps): UseFormAutoFillRetur
     const confirmedRevision = revision;
     const records: FillRecord[] = [];
     let stale = 0;
-    const o = resolveOptions();
-    const fillOpts = { optionAliases: o.optionAliases };
+    const fillOpts = { optionAliases: aliases };
     for (const m of selected) {
       if (!m?.field) continue;
       const target = targets.get(m.field.el);
       if (
         !target ||
         revision !== confirmedRevision ||
+        !sameChoices(m.field, m.pair.value, aliases) ||
         !matchesPreview(m.field, current.get(m.field.el))
       ) {
         stale++;
@@ -715,28 +797,46 @@ export function useFormAutoFill(deps: UseFormAutoFillDeps): UseFormAutoFillRetur
       }
       const record = fillGuardedField(m.field, m.pair.value, fillOpts, target);
       records.push(record);
-      if (record.success) highlightFilledField(m.field);
     }
     const filled = records.filter((r) => r.success).length;
     const failed = records.length - filled + stale;
     if (confirmation !== latestConfirmation) return { filled, failed };
-    undoScope = filled ? { root, rows } : null;
+    const previous = undoScope;
+    const previousRecords = lastFillRecords.value;
+    const scope = { root, rows, expires: Date.now() + TOAST_AUTO_DISMISS_MS };
+    undoScope = scope;
     lastFillRecords.value = records.filter((r) => r.success);
-    toastSummary.value = { filled, failed };
-    toastVisible.value = filled > 0 || failed > 0;
     if (toastTimer) clearTimeout(toastTimer);
-    if (toastVisible.value) {
-      toastTimer = setTimeout(() => {
-        toastVisible.value = false;
-        toastSummary.value = null;
-      }, TOAST_AUTO_DISMISS_MS);
+    toastVisible.value = false;
+    toastSummary.value = null;
+    function report(completed: FillRecord[]) {
+      // Never replace a newer confirmation or revive a toast after undo/unmount.
+      if (undoScope !== scope || latestConfirmation !== confirmation) return;
+      const keepPrevious =
+        !completed.length &&
+        previous &&
+        previous.root === root &&
+        previous.expires > Date.now() &&
+        previousRecords.length > 0;
+      undoScope = keepPrevious ? previous : completed.length ? scope : null;
+      lastFillRecords.value = keepPrevious ? previousRecords : completed;
+      if (!filled && !failed && !keepPrevious) return;
+      toastSummary.value = { filled: completed.length, failed: failed + filled - completed.length };
+      toastVisible.value = true;
+      toastTimer = setTimeout(dismissToast, (undoScope ?? scope).expires - Date.now());
+      for (const record of completed) highlightFilledField(record.field);
     }
+    if (records.some((record) => record.settled)) {
+      void Promise.all(records.map((record) => record.success && (record.settled ?? true))).then(
+        (results) => report(records.filter((_, index) => results[index])),
+      );
+    } else report(records.filter((record) => record.success));
     return { filled, failed };
   }
 
   function undoLastFill(): void {
     const scope = undoScope;
-    if (!scope) return;
+    if (!scope || scope.expires <= Date.now()) return;
     const records = lastFillRecords.value;
     const undoRevision = revision;
     // 先消费旧的撤销记录。宿主可能在 input/change 回调里开启并确认下一批。
@@ -757,6 +857,8 @@ export function useFormAutoFill(deps: UseFormAutoFillDeps): UseFormAutoFillRetur
   }
 
   function dismissToast(): void {
+    undoScope = null;
+    lastFillRecords.value = [];
     toastVisible.value = false;
     toastSummary.value = null;
     if (toastTimer) {
@@ -767,6 +869,7 @@ export function useFormAutoFill(deps: UseFormAutoFillDeps): UseFormAutoFillRetur
 
   return {
     dialogOpen,
+    previewAliases,
     mode,
     tableInfo,
     matches,

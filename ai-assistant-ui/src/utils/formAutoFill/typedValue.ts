@@ -1,4 +1,5 @@
 import type { FormField } from './scanner';
+import { isChoice, prepareChoices, type ChoicePlan } from './choiceValue';
 
 export type ValueIssue = 'date' | 'datetime-local' | 'time' | 'number' | 'bounds';
 export interface TypedValue {
@@ -61,7 +62,12 @@ const parsers = {
 };
 
 /** Preview and commit use the same conversion. Never test a candidate on the user's element. */
-export function prepareTypedValue(field: FormField | null, raw: string): TypedValue | null {
+export function prepareTypedValue(
+  field: FormField | null,
+  raw: string,
+  aliases?: Record<string, string[]>,
+): TypedValue | ChoicePlan | null {
+  if (isChoice(field)) return prepareChoices(field, raw, aliases);
   if (!field || !Object.prototype.hasOwnProperty.call(parsers, field.type)) return null;
   const type = field.type as keyof typeof parsers;
   const value = parsers[type](raw.trim());

@@ -10,104 +10,14 @@
  * `input` 和 `change` 事件冒泡。Vue v-model 监听 `input`、React 通过
  * `valueTracker` hack 监听这个 setter，都能跟上。
  *
- * radio / checkbox 用 `.checked = bool` + dispatch `click` 事件，最贴近用户
- * 真实点击的行为模型，能让 Element-Plus / Ant Design Vue 等组件库的 wrapper
- * 同步内部 state。
+ * radio / checkbox 使用原生 click，复选组逐个等待宿主更新后再核对。
  *
  * 所有 fill 都先快照 oldValue，方便整批 undo。
  */
 
-import { canStillFill, captureFieldMeaning, type FormField, type FormFieldOption } from './scanner';
+import { canStillFill, captureFieldMeaning, readSelection, type FormField } from './scanner';
+import { isChoice, prepareChoices, type ChoicePlan } from './choiceValue';
 import { prepareTypedValue } from './typedValue';
-
-/**
- * 内置 option alias 字典：把常见中文 → 拼音 / 英文 / 缩写双向打通，让
- * select / radio / checkbox 在用户粘贴拼音或英文时也能正确匹配到中文 option。
- * 覆盖范围（约 120 条）：4 直辖市、22 省、5 自治区、2 SAR、~50 主要城市、
- * 性别、是否、教育程度等高频选项。不包括所有 3000+ 县市；要更细可走
- * `optionAliases` host 配置。
- */
-const BUILTIN_OPTION_ALIASES: Record<string, string[]> = {
-  // 直辖市
-  北京: ['beijing', 'bj', 'peking'],
-  上海: ['shanghai', 'sh'],
-  天津: ['tianjin', 'tj'],
-  重庆: ['chongqing', 'cq'],
-  // 省
-  河北: ['hebei', 'he'],
-  山西: ['shanxi', 'sx'],
-  辽宁: ['liaoning', 'ln'],
-  吉林: ['jilin', 'jl'],
-  黑龙江: ['heilongjiang', 'hlj'],
-  江苏: ['jiangsu', 'js'],
-  浙江: ['zhejiang', 'zj'],
-  安徽: ['anhui', 'ah'],
-  福建: ['fujian', 'fj'],
-  江西: ['jiangxi', 'jx'],
-  山东: ['shandong', 'sd'],
-  河南: ['henan', 'ha'],
-  湖北: ['hubei', 'hb'],
-  湖南: ['hunan', 'hn'],
-  广东: ['guangdong', 'gd'],
-  海南: ['hainan', 'hi'],
-  四川: ['sichuan', 'sc'],
-  贵州: ['guizhou', 'gz-sheng'],
-  云南: ['yunnan', 'yn'],
-  陕西: ['shaanxi', 'sn'],
-  甘肃: ['gansu', 'gs'],
-  青海: ['qinghai', 'qh'],
-  台湾: ['taiwan', 'tw'],
-  // 自治区
-  内蒙古: ['neimenggu', 'nm', 'innermongolia'],
-  广西: ['guangxi', 'gx'],
-  西藏: ['xizang', 'xz', 'tibet'],
-  宁夏: ['ningxia', 'nx'],
-  新疆: ['xinjiang', 'xj'],
-  // SAR
-  香港: ['xianggang', 'hk', 'hongkong'],
-  澳门: ['aomen', 'mo', 'macao', 'macau'],
-  // 主要城市
-  广州: ['guangzhou', 'gz', 'canton'],
-  深圳: ['shenzhen', 'sz'],
-  杭州: ['hangzhou', 'hz'],
-  南京: ['nanjing', 'nj'],
-  成都: ['chengdu', 'cd'],
-  武汉: ['wuhan', 'wh'],
-  西安: ['xian', 'xa'],
-  苏州: ['suzhou', 'su'],
-  青岛: ['qingdao', 'qd'],
-  长沙: ['changsha', 'cs'],
-  厦门: ['xiamen', 'xm', 'amoy'],
-  宁波: ['ningbo', 'nb'],
-  郑州: ['zhengzhou', 'zz'],
-  济南: ['jinan', 'jn'],
-  合肥: ['hefei', 'hf'],
-  福州: ['fuzhou', 'fz'],
-  昆明: ['kunming', 'km'],
-  大连: ['dalian', 'dl'],
-  沈阳: ['shenyang', 'sy'],
-  哈尔滨: ['haerbin', 'harbin', 'hrb'],
-  长春: ['changchun', 'cc'],
-  无锡: ['wuxi', 'wx'],
-  温州: ['wenzhou', 'wz'],
-  佛山: ['foshan', 'fs'],
-  东莞: ['dongguan', 'dg'],
-  // 性别
-  男: ['m', 'male', 'man', '男性'],
-  女: ['f', 'female', 'woman', '女性'],
-  其他: ['o', 'other', 'others'],
-  // 是 / 否
-  是: ['yes', 'y', 'true', '1', '有'],
-  否: ['no', 'n', 'false', '0', '没有', '无'],
-  启用: ['enable', 'enabled', 'on'],
-  停用: ['disable', 'disabled', 'off'],
-  // 教育程度
-  本科: ['bachelor', 'undergraduate'],
-  硕士: ['master', 'msc', 'ma'],
-  博士: ['phd', 'doctor', 'doctorate'],
-  专科: ['associate', 'aa'],
-  高中: ['highschool'],
-};
 
 export interface FillOptions {
   /**
@@ -119,6 +29,8 @@ export interface FillOptions {
 }
 
 export interface FillRecord {
+  /** Final result after the host has processed native events. */
+  settled?: Promise<boolean>;
   field: FormField;
   oldValue: string;
   newValue: string;
@@ -130,7 +42,6 @@ export interface FillRecord {
 
 const nativeInputValueSetter = getNativeSetter('HTMLInputElement');
 const nativeTextareaValueSetter = getNativeSetter('HTMLTextAreaElement');
-const nativeSelectValueSetter = getNativeSetter('HTMLSelectElement');
 
 function getNativeSetter(ctorName: string): ((this: HTMLElement, v: string) => void) | null {
   if (typeof window === 'undefined') return null;
@@ -143,9 +54,11 @@ function getNativeSetter(ctorName: string): ((this: HTMLElement, v: string) => v
 
 // Capture the path to each member once. A wrapper can migrate between rows without
 // changing the input's direct parent. No full-table scan is needed before a click.
-export function captureFieldTarget(field: FormField, allowed = () => true): () => boolean {
+type TargetCheck = (restoring?: HTMLInputElement) => boolean;
+export function captureFieldTarget(field: FormField, allowed = () => true): TargetCheck {
   const primary = field.el;
   const members = [...field.els];
+  const groupMatches = captureCheckboxGroup(field);
   const bindings = members.map((el, index) => {
     const input = el as HTMLInputElement;
     const { parentElement, name, id, type, form } = input;
@@ -154,7 +67,7 @@ export function captureFieldTarget(field: FormField, allowed = () => true): () =
     const key = row?.getAttribute('data-ai-fillable-row');
     const scope = el.closest('[data-ai-fillable]');
     const value = type === 'radio' || type === 'checkbox' ? input.value : undefined;
-    return () =>
+    return (restoring?: HTMLInputElement) =>
       field.els[index] === el &&
       el.isConnected &&
       el.parentElement === parentElement &&
@@ -163,18 +76,42 @@ export function captureFieldTarget(field: FormField, allowed = () => true): () =
       input.id === id &&
       input.type === type &&
       (value === undefined || input.value === value) &&
-      !el.matches(':disabled, [readonly], [data-ai-fill-ignore]') &&
+      (!el.matches(':disabled') || (!!restoring && restoring !== el)) &&
+      !el.matches('[readonly]') &&
+      !el.closest('[data-ai-fill-ignore]') &&
       el.closest('[data-ai-fillable-row]') === row &&
       row?.getAttribute('data-ai-fillable-row') === key &&
       el.closest('[data-ai-fillable]') === scope &&
       sameMeaning();
   });
-  return () =>
+  return (restoring) =>
     field.el === primary &&
     field.els.length === members.length &&
     allowed() &&
-    bindings.every((matches) => matches()) &&
+    groupMatches() &&
+    bindings.every((matches) => matches(restoring)) &&
     radioGroupIsScoped(field);
+}
+
+function captureCheckboxGroup(field: FormField) {
+  const input = field.el as HTMLInputElement;
+  if (field.type !== 'checkbox' || !input.name) return () => true;
+  const row = input.closest('[data-ai-fillable-row]');
+  const scope = input.closest('[data-ai-fillable]');
+  const peers = () =>
+    Array.from(input.ownerDocument.getElementsByName(input.name)).filter(
+      (el) =>
+        el instanceof HTMLInputElement &&
+        el.type === 'checkbox' &&
+        el.form === input.form &&
+        el.closest('[data-ai-fillable-row]') === row &&
+        el.closest('[data-ai-fillable]') === scope,
+    );
+  const original = peers();
+  return () => {
+    const now = peers();
+    return now.length === original.length && now.every((member, i) => member === original[i]);
+  };
 }
 
 // Setting a radio clears every same-name option under the same form owner, even
@@ -198,12 +135,14 @@ function radioGroupIsScoped(field: FormField): boolean {
 // DOM values can repeat (A, B, A). Only a record from the latest write may undo it.
 const latest = new WeakMap<HTMLElement, symbol>();
 const owner = Symbol('fill owner');
-function beginWrite(field: FormField, target: () => boolean) {
+function beginWrite(field: FormField, target: TargetCheck, expected?: number[]) {
   const token = Symbol();
   const members = [...field.els];
+  const before = expected ? readSelection(field.el, members) : undefined;
   for (const el of members) latest.set(el, token);
-  const current = () => members.every((el) => latest.get(el) === token) && target();
-  return Object.freeze({ current, target });
+  const current: TargetCheck = (restoring) =>
+    members.every((el) => latest.get(el) === token) && target(restoring);
+  return Object.freeze({ current, target, before, expected });
 }
 type OwnedRecord = FillRecord & { [owner]?: ReturnType<typeof beginWrite> };
 
@@ -212,8 +151,7 @@ type OwnedRecord = FillRecord & { [owner]?: ReturnType<typeof beginWrite> };
  *
  * `newValue` 的语义：
  *   - text/textarea/number/date/...：字符串直接写
- *   - select：先按 option.value 精确匹配，再按 option.label 包含匹配，再走
- *     alias 字典（拼音 / 英文 / 缩写）
+ *   - select：只接受唯一匹配的值、标签或别名。多选时所有项都须命中。
  *   - radio：同 select
  *   - checkbox：value 用 `,` `;` 分割成多值；命中则勾上，其余取消
  */
@@ -225,27 +163,42 @@ export function fillGuardedField(
   field: FormField,
   newValue: string,
   opts: FillOptions,
-  target: () => boolean,
+  target: TargetCheck,
 ): FillRecord {
   const oldValue = field.currentValue;
   if (!target()) return { field, newValue, oldValue, success: false };
+  const choice = isChoice(field) ? prepareChoices(field, newValue, opts.optionAliases) : null;
+  if (
+    choice?.issue ||
+    (field.selectedIndices && !pendingCheckboxes.has(field.el) && !canStillFill(field))
+  )
+    return { field, newValue, oldValue, success: false };
   const previous = field.els.map((el) => latest.get(el));
-  const write = beginWrite(field, target);
+  const write = beginWrite(field, target, choice?.selectedIndices);
   let record: FillRecord;
-  if (field.type === 'select') record = fillSelect(field, newValue, oldValue, opts);
-  else if (field.type === 'radio')
-    record = fillRadio(field, newValue, oldValue, opts, write.current);
-  else if (field.type === 'checkbox')
-    record = fillCheckbox(field, newValue, oldValue, opts, write.current);
+  if (choice) record = applyChoices(field, choice, oldValue, write.current);
   else record = fillTextLike(field, newValue, oldValue);
-  if (!record.success && write.current()) {
-    // A rejected option never wrote anything and must not consume an earlier undo.
+  function releaseIfUnchanged() {
+    if (
+      !write.current() ||
+      !canStillFill({ ...field, currentValue: oldValue, selectedIndices: write.before })
+    )
+      return;
+    // A blocked or compensated attempt must not consume the previous undo.
+    field.currentValue = oldValue;
+    if (write.before) field.selectedIndices = [...write.before];
     field.els.forEach((el, i) => {
       const prior = previous[i];
       if (prior) latest.set(el, prior);
       else latest.delete(el);
     });
   }
+  if (record.settled) {
+    record.settled = record.settled.then((ok) => {
+      if (!ok) releaseIfUnchanged();
+      return ok;
+    });
+  } else if (!record.success) releaseIfUnchanged();
   Object.defineProperty(record, owner, { value: write });
   return record;
 }
@@ -270,267 +223,132 @@ function fillTextLike(field: FormField, newValue: string, oldValue: string): Fil
   }
 }
 
-function fillSelect(
-  field: FormField,
-  newValue: string,
-  oldValue: string,
-  opts: FillOptions,
-): FillRecord {
-  const el = field.el as HTMLSelectElement;
-  const target = matchOption(field.options, newValue, opts.optionAliases);
-  if (!target) {
-    return { field, oldValue, newValue, success: false };
-  }
-  try {
-    if (nativeSelectValueSetter) nativeSelectValueSetter.call(el, target.value);
-    else el.value = target.value;
-    field.currentValue = target.value;
-    dispatch(el, 'input');
-    dispatch(el, 'change');
-    return { field, oldValue, newValue: target.value, success: true, matchedOption: target };
-  } catch {
-    return { field, oldValue, newValue, success: false };
+function setSelected(el: HTMLSelectElement, indices: number[]) {
+  if (!el.multiple) {
+    el.selectedIndex = indices[0] ?? -1;
+  } else {
+    const selected = new Set(indices);
+    Array.from(el.options).forEach((option, index) => {
+      if (option.selected !== selected.has(index)) option.selected = selected.has(index);
+    });
   }
 }
 
-function fillRadio(
+function applyChoices(
   field: FormField,
-  newValue: string,
+  plan: ChoicePlan,
   oldValue: string,
-  opts: FillOptions,
-  current: () => boolean,
+  current: TargetCheck,
 ): FillRecord {
-  const target = matchOption(field.options, newValue, opts.optionAliases);
-  if (!target) return { field, oldValue, newValue, success: false };
-  let success = false;
-  for (const node of field.els) {
-    if (!current()) break;
-    const input = node as HTMLInputElement;
-    const shouldCheck = input.value === target.value;
-    if (input.checked !== shouldCheck) {
-      input.checked = shouldCheck;
-      dispatch(input, 'input');
-      dispatch(input, 'change');
-      if (shouldCheck && current()) {
-        try {
-          input.click?.();
-        } catch {
-          // some frameworks throw on programmatic click; safe to ignore
-        }
+  const indices = plan.selectedIndices;
+  const newValue = plan.choices.map((choice) => choice.value).join(',');
+  field.selectedIndices = [...indices];
+  field.currentValue = newValue;
+  let settled: Promise<boolean> | undefined;
+  if (field.type === 'checkbox') {
+    settled = setChecks(field, indices, newValue, current);
+  } else if (field.type === 'radio') {
+    const input = field.els[indices[0]] as HTMLInputElement;
+    // Selecting this member clears its peers atomically. Never click a second
+    // member after a host change handler has edited the group.
+    if (!input.checked) {
+      try {
+        input.click();
+      } catch {
+        return { field, oldValue, newValue, success: false };
       }
     }
-    if (shouldCheck) success = true;
+  } else {
+    const select = field.el as HTMLSelectElement;
+    setSelected(select, indices);
+    dispatch(select, 'input');
+    if (current() && canStillFill(field)) dispatch(select, 'change');
   }
-  if (success && current()) field.currentValue = target.value;
-  return { field, oldValue, newValue: target.value, success, matchedOption: target };
+  const success =
+    current() &&
+    ((field.type === 'checkbox' && pendingCheckboxes.has(field.el)) || canStillFill(field));
+  return {
+    field,
+    oldValue,
+    newValue,
+    success,
+    settled:
+      settled ??
+      (success ? Promise.resolve().then(() => current() && canStillFill(field)) : undefined),
+    matchedOption: plan.choices.length === 1 ? plan.choices[0] : undefined,
+  };
 }
 
-function fillCheckbox(
-  field: FormField,
-  newValue: string,
-  oldValue: string,
-  opts: FillOptions,
-  current: () => boolean,
-): FillRecord {
-  const tokens = newValue
-    .split(/[,;，；|]/)
-    .map((s) => s.trim())
-    .filter(Boolean);
-  if (tokens.length === 0) return { field, oldValue, newValue, success: false };
-
-  const targets = new Set<string>();
-  for (const t of tokens) {
-    const m = matchOption(field.options, t, opts.optionAliases);
-    if (m) targets.add(m.value);
-  }
-  if (targets.size === 0) return { field, oldValue, newValue, success: false };
-
-  // Vue 的 checkbox v-model（数组形式）每个 input 会缓存它「上次 patch 时
-  // 看到的 modelValue 数组」（_modelValue）。在同一 microtask 内连续多次
-  // dispatch change，第二次的 change handler 读到的还是首次 dispatch 前
-  // 的旧数组，结果是第二次 push 覆盖掉第一次的 push（数组只剩最后一个）。
-  // 解决：把每次 click 放到独立的 microtask，让 Vue 在期间能 flush 出新的
-  // _modelValue。fillField 本身仍然同步返回成功记录，UI 在几个 microtask
-  // 内收敛。
-  const toToggle: HTMLInputElement[] = [];
-  for (const node of field.els) {
-    const input = node as HTMLInputElement;
-    const shouldCheck = targets.has(input.value || (input.checked ? 'on' : 'off'));
-    if (input.checked !== shouldCheck) toToggle.push(input);
-  }
-  // 与扫描器保持相同的 DOM 顺序，粘贴顺序不同也能识别尚未更改的选项。
-  const joined = field.options
-    .filter((o) => targets.has(o.value))
-    .map((o) => o.value)
-    .join(',');
-  field.currentValue = joined;
-  scheduleCheckboxClicks(field, toToggle, joined, current);
-  return { field, oldValue, newValue: joined, success: true };
+function setChecks(field: FormField, indices: number[], value: string, current: TargetCheck) {
+  const selected = new Set(indices);
+  const toToggle = (field.els as HTMLInputElement[]).filter(
+    (input, index) => input.checked !== selected.has(index),
+  );
+  return scheduleCheckboxClicks(field, toToggle, value, current);
 }
 
 // 同一组可能在最后一次 click 的微任务之前就被撤销或重新填入。
-const pendingCheckboxes = new WeakMap<HTMLElement, { value: string; unchanged: () => boolean }>();
+const pendingCheckboxes = new WeakMap<
+  HTMLElement,
+  { value: string; untouched: () => boolean; firstClick: boolean }
+>();
 
 function scheduleCheckboxClicks(
   field: FormField,
   inputs: HTMLInputElement[],
   value: string,
-  current: () => boolean,
-): void {
+  current: TargetCheck,
+): Promise<boolean> | undefined {
   const key = field.el;
   pendingCheckboxes.delete(key);
   if (inputs.length === 0) return;
   const members = field.els as HTMLInputElement[];
   const state = new Map(members.map((el) => [el, el.checked]));
+  const untouched = () => members.every((el) => el.checked === state.get(el));
   const pending = {
     value,
-    unchanged: () => current() && members.every((el) => el.checked === state.get(el)),
+    firstClick: true,
+    untouched,
+    unchanged: () => current() && untouched(),
   };
   pendingCheckboxes.set(key, pending);
-  let i = 0;
-  const tick = () => {
-    if (pendingCheckboxes.get(key) !== pending) return;
-    const input = inputs[i++]!;
-    if (!pending.unchanged()) {
-      pendingCheckboxes.delete(key);
-      return;
-    }
+  const active = () => pendingCheckboxes.get(key) === pending;
+  const changed: HTMLInputElement[] = [];
+  function toggle(input: HTMLInputElement) {
     const desired = !input.checked;
     state.set(input, desired);
     try {
       input.click();
     } catch {
-      input.checked = desired;
-      dispatch(input, 'input');
-      dispatch(input, 'change');
+      /* A host may explicitly block a click. */
     }
-    if (pendingCheckboxes.get(key) !== pending) return;
-    if (i < inputs.length) {
-      // queueMicrotask is enough for Vue's reactive system to flush between
-      // clicks (in tests we used to verify with setTimeout(0); microtask works
-      // and avoids visible flicker). Fall back to Promise.resolve in
-      // environments without queueMicrotask.
-      if (typeof queueMicrotask === 'function') queueMicrotask(tick);
-      else Promise.resolve().then(tick);
-    } else pendingCheckboxes.delete(key);
-  };
-  tick();
-}
-
-/**
- * 把 `needle` 对应到 `options` 中的一项。从最强到最弱依次尝试：
- *   1. exact value / label（区分大小写）
- *   2. case-insensitive value / label
- *   3. label 互相 contains
- *   4. value 互相 contains
- *   5. **alias 字典反查**：用内置 + host 提供的别名字典，把 `'guangzhou'`
- *      与 option `{ value:'gz', label:'广州' }` 接通。
- */
-function matchOption(
-  options: FormFieldOption[],
-  needle: string,
-  extraAliases?: Record<string, string[]>,
-): FormFieldOption | null {
-  if (!needle || options.length === 0) return null;
-  const v = needle.trim();
-  if (!v) return null;
-
-  const exactValue = options.find((o) => o.value === v);
-  if (exactValue) return exactValue;
-
-  const exactLabel = options.find((o) => o.label === v);
-  if (exactLabel) return exactLabel;
-
-  const lc = v.toLowerCase();
-  const ciValue = options.find((o) => o.value.toLowerCase() === lc);
-  if (ciValue) return ciValue;
-  const ciLabel = options.find((o) => o.label.toLowerCase() === lc);
-  if (ciLabel) return ciLabel;
-
-  const containsLabel = options.find((o) => {
-    const lbl = o.label.toLowerCase();
-    if (!lbl) return false;
-    return lbl.includes(lc) || lc.includes(lbl);
-  });
-  if (containsLabel) return containsLabel;
-
-  const containsValue = options.find((o) => {
-    const val = o.value.toLowerCase();
-    // 跳过 value 为空的 option（典型场景：`<option value="">请选择</option>`），
-    // 否则 `lc.includes('')` 永远 true，会把 placeholder 当作命中返回。
-    if (!val) return false;
-    return val.includes(lc) || lc.includes(val);
-  });
-  if (containsValue) return containsValue;
-
-  return matchOptionByAlias(v, options, extraAliases ?? {});
-}
-
-/**
- * Alias lookup with two directions:
- *   - forward:  needle 是中文，看它的 alias 列表（`'广州' → ['guangzhou']`）
- *               是否能命中某 option 的 value 或 label
- *   - reverse:  needle 是英文/拼音/缩写，找到所有以 needle 为 alias 的中文
- *               canonical，再用 canonical 去匹配 option
- */
-function matchOptionByAlias(
-  needle: string,
-  options: FormFieldOption[],
-  extra: Record<string, string[]>,
-): FormFieldOption | null {
-  const lc = needle.toLowerCase();
-
-  const forwardAliases = aliasesFor(needle, extra).map((a) => a.toLowerCase());
-  for (const opt of options) {
-    if (forwardAliases.includes(opt.value.toLowerCase())) return opt;
-    if (forwardAliases.includes(opt.label.toLowerCase())) return opt;
+    if (input.checked === desired) return true;
+    state.set(input, !desired);
+    return false;
   }
-
-  const canonicals = canonicalsFor(needle, extra);
-  for (const c of canonicals) {
-    for (const opt of options) {
-      if (opt.value === c) return opt;
-      if (opt.label === c) return opt;
-      if (opt.label.toLowerCase() === c.toLowerCase()) return opt;
+  async function run() {
+    try {
+      for (const input of inputs) {
+        if (!active() || !pending.unchanged() || !toggle(input)) break;
+        changed.push(input);
+        // Vue refreshes its array model between native change events. Check
+        // the last update too, before reporting the group as filled.
+        await Promise.resolve();
+        pending.firstClick = false;
+      }
+      if (changed.length === inputs.length && active() && pending.unchanged()) return true;
+      // Compensate only our own toggles. A later input may now be disabled,
+      // but no edit, owner change or newly restricted scope may be overwritten.
+      for (const input of changed.reverse()) {
+        if (!active() || !untouched() || !current(input) || !toggle(input)) break;
+        await Promise.resolve();
+      }
+      return false;
+    } finally {
+      if (active()) pendingCheckboxes.delete(key);
     }
   }
-
-  // 也允许「option label / value 的 alias 包含 needle」：例如 option label
-  // 是 '广州' alias ['guangzhou','gz']，needle 是 'guangzhou'，命中。
-  for (const opt of options) {
-    const labelAliases = aliasesFor(opt.label, extra).map((a) => a.toLowerCase());
-    if (labelAliases.includes(lc)) return opt;
-    const valueAliases = aliasesFor(opt.value, extra).map((a) => a.toLowerCase());
-    if (valueAliases.includes(lc)) return opt;
-  }
-
-  return null;
-}
-
-/** 返回 canonical 自己 + 内置字典 + host 字典里它的所有别名。 */
-function aliasesFor(canonical: string, extra: Record<string, string[]>): string[] {
-  const set = new Set<string>([canonical]);
-  const b = BUILTIN_OPTION_ALIASES[canonical];
-  if (b) b.forEach((a) => set.add(a));
-  const ex = extra[canonical];
-  if (Array.isArray(ex)) ex.forEach((a) => set.add(a));
-  return Array.from(set);
-}
-
-/** 反查：哪些 canonical 字典项把 `needle` 列为别名。 */
-function canonicalsFor(needle: string, extra: Record<string, string[]>): string[] {
-  const lc = needle.toLowerCase();
-  const out: string[] = [];
-  for (const [canonical, aliases] of Object.entries(BUILTIN_OPTION_ALIASES)) {
-    if (canonical.toLowerCase() === lc) out.push(canonical);
-    else if (aliases.some((a) => a.toLowerCase() === lc)) out.push(canonical);
-  }
-  for (const [canonical, aliases] of Object.entries(extra)) {
-    if (!Array.isArray(aliases)) continue;
-    if (canonical.toLowerCase() === lc) out.push(canonical);
-    else if (aliases.some((a) => a.toLowerCase() === lc)) out.push(canonical);
-  }
-  return out;
+  return run();
 }
 
 function dispatch(el: HTMLElement, type: string): void {
@@ -557,20 +375,25 @@ export function undoFills(records: FillRecord[]): void {
     if (pending) {
       if (pending.value !== r.newValue) continue;
       pendingCheckboxes.delete(r.field.el);
-      if (!pending.unchanged()) continue;
-    } else if (!canStillFill({ ...r.field, currentValue: r.newValue })) continue;
+      if (!pending.untouched()) continue;
+    } else if (
+      !canStillFill({ ...r.field, currentValue: r.newValue, selectedIndices: write.expected })
+    )
+      continue;
     const undo = beginWrite(r.field, write.target);
-    if (r.field.type === 'radio' || r.field.type === 'checkbox') {
-      restoreRadioCheckbox(r, undo.current);
+    if (write.before) {
+      const indices = write.before;
+      if (pending?.firstClick) {
+        // The first click may have updated Vue's model but not its DOM binding.
+        void Promise.resolve().then(() => {
+          if (undo.current() && pending.untouched()) restoreChoices(r, indices, undo.current);
+        });
+      } else restoreChoices(r, indices, undo.current);
       continue;
     }
-    const el = r.field.el as HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
+    const el = r.field.el as HTMLInputElement | HTMLTextAreaElement;
     const setter =
-      el instanceof HTMLTextAreaElement
-        ? nativeTextareaValueSetter
-        : el instanceof HTMLSelectElement
-          ? nativeSelectValueSetter
-          : nativeInputValueSetter;
+      el instanceof HTMLTextAreaElement ? nativeTextareaValueSetter : nativeInputValueSetter;
     try {
       if (setter) setter.call(el, r.oldValue);
       else (el as HTMLInputElement).value = r.oldValue;
@@ -583,63 +406,35 @@ export function undoFills(records: FillRecord[]): void {
   }
 }
 
-function restoreRadioCheckbox(r: FillRecord, current: () => boolean): void {
-  r.field.currentValue = r.oldValue;
-  if (r.field.type === 'checkbox') {
-    restoreCheckbox(r, current);
-  } else {
-    restoreRadio(r, current);
-  }
-}
-
-function restoreCheckbox(r: FillRecord, current: () => boolean): void {
-  const desired = new Set(
-    r.oldValue
-      .split(/[,;，；|]/)
-      .map((s) => s.trim())
-      .filter(Boolean),
-  );
-  const toToggle: HTMLInputElement[] = [];
-  for (const node of r.field.els) {
-    const input = node as HTMLInputElement;
-    const shouldCheck = desired.has(input.value || 'on');
-    if (input.checked !== shouldCheck) toToggle.push(input);
-  }
-  scheduleCheckboxClicks(r.field, toToggle, r.oldValue, current);
-}
-
-function restoreRadio(r: FillRecord, current: () => boolean): void {
-  // 单选组的撤销：因为浏览器无法在 click() 上把 radio 切回「未选」（radio
-  // 不可 toggle off），且直接 set .checked=false 后再 dispatch change，Vue 的
-  // vModelRadio 会把 modelValue 重新 set 回元素自己的 value。我们在两种
-  // 场景下尽力还原：
-  //   - 原值非空：在对应 radio 上 click()，让其重新成为选中项；
-  //   - 原值为空：把组内被填上的 radio 的 checked 改为 false 并 dispatch，
-  //     Vue v-model 在某些写法下可能依然指向该 value，宿主若发现状态不同步
-  //     可在自己的撤销链里再重置 v-model 引用（已记录在 Phase 1 known issues）。
-  if (r.oldValue) {
-    for (const node of r.field.els) {
-      const input = node as HTMLInputElement;
-      if (input.value === r.oldValue && !input.checked) {
+function restoreChoices(r: FillRecord, indices: number[], current: TargetCheck) {
+  const field = r.field;
+  field.currentValue = r.oldValue;
+  field.selectedIndices = [...indices];
+  if (field.type === 'checkbox') {
+    setChecks(field, indices, r.oldValue, current);
+  } else if (field.type === 'radio') {
+    const previous = indices.length ? (field.els[indices[0]] as HTMLInputElement) : null;
+    if (previous) {
+      if (!previous.checked) {
         try {
-          input.click();
+          previous.click();
         } catch {
-          input.checked = true;
-          dispatch(input, 'input');
-          dispatch(input, 'change');
+          /* Respect a blocked host interaction. */
         }
-        return;
       }
+      return;
     }
-  }
-  for (const node of r.field.els) {
-    if (!current()) return;
-    const input = node as HTMLInputElement;
-    if (input.checked) {
-      input.checked = false;
-      dispatch(input, 'input');
-      dispatch(input, 'change');
+    // Native radios cannot be clicked back to the unselected state.
+    const selected = (field.els as HTMLInputElement[]).find((el) => el.checked);
+    if (selected) {
+      selected.checked = false;
+      dispatch(selected, 'input');
+      if (current()) dispatch(selected, 'change');
     }
+  } else {
+    setSelected(field.el as HTMLSelectElement, indices);
+    dispatch(field.el, 'input');
+    if (current()) dispatch(field.el, 'change');
   }
 }
 
