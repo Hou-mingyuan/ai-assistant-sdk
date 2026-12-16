@@ -102,6 +102,9 @@ export function useAssistantKeyboard(opts: UseAssistantKeyboardOptions) {
       return;
     }
     if (opts.formAutoFillDialogOpen?.value) {
+      // The window listener runs in capture phase. Let the focused option
+      // list clear its search or collapse before closing the whole preview.
+      if (activeEl?.closest('.ai-form-fill-dialog .ai-choice-options[open]')) return;
       e.preventDefault();
       opts.onCloseFormAutoFillDialog?.();
       return;

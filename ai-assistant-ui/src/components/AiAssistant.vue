@@ -332,6 +332,7 @@
       :t="t"
       :matches="formAutoFill.matches.value"
       :selected-indices="formAutoFill.selectedIndices.value"
+      :option-aliases="formAutoFill.previewAliases.value"
       :available-fields="formAutoFill.availableFields.value"
       :llm-fallback-hinted="formAutoFill.llmFallbackHinted.value"
       :llm-loading="formAutoFill.llmLoading.value"
@@ -352,7 +353,11 @@
       :is-dark="isDark"
       :text="formAutoFillToastText"
       :undo-available="formAutoFill.lastFillRecords.value.length > 0"
-      :undo-label="t.formFillToastUndo || 'Undo'"
+      :undo-label="
+        formAutoFill.toastSummary.value?.filled === 0
+          ? t.formFillReview?.undoPrevious || 'Undo previous fill'
+          : t.formFillToastUndo || 'Undo'
+      "
       :close-aria-label="t.closePanel"
       @undo="onFormAutoFillUndo"
       @dismiss="onFormAutoFillToastDismiss"

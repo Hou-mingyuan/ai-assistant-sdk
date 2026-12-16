@@ -1,4 +1,89 @@
+.ai-form-fill-dialog .ai-form-fill-row-unmatched {
+  opacity: 1;
+}
+.ai-choice-destination {
+  max-width: 220px;
+  margin-top: 5px;
+  line-height: 1.55;
+}
+.ai-choice-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--review-caption);
+}
+.ai-choice-status.is-selected {
+  background: color-mix(in srgb, var(--review-accent) 10%, transparent);
+  color: var(--review-accent);
+  padding: 3px 8px;
+  border-radius: 999px;
+}
+.ai-choice-status.is-selected::before {
+  content: '✓';
+}
+.ai-form-fill-dialog .ai-choice-options {
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--review-accent);
+}
+.ai-form-fill-dialog .ai-choice-options summary {
+  cursor: pointer;
+  padding: 5px 0;
+  width: fit-content;
+  min-height: 22px;
+  line-height: 22px;
+}
+.ai-form-fill-dialog .ai-choice-options summary:hover {
+  text-decoration: underline;
+}
+.ai-form-fill-dialog .ai-choice-search {
+  width: 100%;
+  box-sizing: border-box;
+  border-radius: 9px;
+  border: 1px solid var(--review-line);
+  padding: 8px;
+  font: inherit;
+  background: var(--review-surface);
+  color: inherit;
+  margin-bottom: 5px;
+}
+.ai-form-fill-dialog .ai-choice-options > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding: 5px 2px;
+  max-height: min(160px, 28dvh);
+  overscroll-behavior: contain;
+  overflow: auto;
+}
+.ai-form-fill-dialog .ai-choice-options button {
+  min-height: 34px;
+  font: inherit;
+  border-radius: 10px;
+  padding: 5px 9px;
+  border: 1px solid var(--review-line);
+  color: var(--review-caption);
+  background: transparent;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.ai-form-fill-dialog .ai-choice-options button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.ai-form-fill-dialog .ai-choice-options button[aria-pressed='true'],
+.ai-form-fill-dialog .ai-choice-options button:enabled:hover {
+  border-color: var(--review-accent);
+  background: color-mix(in srgb, var(--review-accent) 10%, transparent);
+  color: var(--review-accent);
+}
+.ai-form-fill-dialog .ai-choice-options button[aria-pressed='true']::before {
+  content: '✓ ';
+}
 .ai-form-fill-overlay {
+  --review-surface: #fff;
+  --review-header: #f3f6fb;
   --review-accent: #2854b6;
   --review-warn: #a23815;
   --review-soft: #fff6eb;
@@ -8,6 +93,8 @@
   justify-content: center;
 }
 .ai-form-fill-overlay.ai-dark {
+  --review-surface: #1b202c;
+  --review-header: #252d3d;
   --review-accent: #a5c1ff;
   --review-warn: #ffb592;
   --review-soft: #3c2b24;
@@ -15,8 +102,10 @@
   --review-caption: #b8c2d6;
 }
 .ai-form-fill-overlay .ai-form-fill-dialog {
-  width: min(850px, calc(100vw - 24px));
-  max-width: 850px;
+  width: min(880px, calc(100vw - 24px));
+  max-width: 880px;
+  max-height: min(92dvh, 920px);
+  padding: 0;
   background: #fff !important;
   color: #182031;
   border-radius: 20px !important;
@@ -26,13 +115,35 @@
   background: #1b202c !important;
   color: #f1f3fa;
 }
+.ai-form-fill-overlay .ai-form-fill-dialog .ai-personalize-head {
+  border-bottom: none;
+  padding: 18px 22px 0;
+  margin: 0;
+}
+.ai-form-fill-overlay .ai-form-fill-dialog h2.ai-personalize-title {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: inherit;
+  font-size: 18px;
+  font-weight: 650;
+}
+.ai-form-fill-overlay .ai-form-fill-dialog h2 svg {
+  color: var(--review-accent);
+  flex-shrink: 0;
+}
+.ai-form-fill-overlay .ai-form-fill-dialog .ai-personalize-close {
+  opacity: 1;
+  color: var(--review-caption);
+}
 .ai-form-fill-dialog .ai-form-fill-summary {
-  margin-top: 12px;
+  margin: 3px 22px 14px;
   color: var(--review-caption);
 }
 .ai-form-fill-dialog .ai-form-fill-toolbar {
   gap: 10px;
   flex-wrap: wrap;
+  padding: 0 22px 10px;
 }
 .ai-form-fill-dialog .ai-form-fill-counter {
   margin-left: auto;
@@ -49,11 +160,53 @@
   background: var(--review-soft);
 }
 .ai-form-fill-problems {
+  cursor: pointer;
+  font: inherit;
+  border: 1px solid transparent;
+  line-height: 1.6;
   font-size: 12px;
   color: var(--review-warn);
   background: var(--review-soft);
   padding: 4px 10px;
   border-radius: 30px;
+}
+.ai-form-fill-problems:hover {
+  border-color: currentColor;
+}
+.ai-form-fill-dialog .ai-form-fill-table-wrapper {
+  margin: 0 22px;
+  border-color: var(--review-line);
+  border-radius: 14px;
+  scroll-padding-block-start: 46px;
+}
+.ai-form-fill-dialog .ai-form-fill-col-conf {
+  width: 85px;
+}
+.ai-form-fill-dialog .ai-form-fill-cell-field {
+  min-width: 150px;
+  max-width: 198px;
+  overflow-wrap: anywhere;
+}
+.ai-form-fill-dialog .ai-form-fill-cell-current {
+  max-width: 145px;
+}
+.ai-form-fill-dialog .ai-form-fill-cell-new {
+  width: 34%;
+  max-width: 300px;
+}
+.ai-form-fill-dialog .ai-form-fill-field-picker {
+  margin-top: 0;
+  cursor: pointer;
+  font-weight: 500;
+}
+.ai-form-fill-dialog .ai-form-fill-footer {
+  margin-inline: 22px;
+  padding: 14px 0 18px;
+  border-top: none;
+}
+.ai-form-fill-dialog .ai-form-fill-value-text {
+  font: inherit;
+  overflow-wrap: anywhere;
 }
 .ai-form-fill-dialog .ai-form-fill-editor,
 .ai-form-fill-dialog .ai-form-fill-field-picker {
@@ -93,6 +246,8 @@
 }
 .ai-form-fill-dialog .ai-form-fill-table th {
   color: var(--review-caption) !important;
+  background: var(--review-header) !important;
+  box-shadow: inset 0 -1px var(--review-line);
 }
 .ai-form-fill-dialog .ai-form-fill-empty {
   color: var(--review-caption);
@@ -119,6 +274,39 @@
   color: var(--review-caption);
 }
 @media (max-width: 700px) {
+  .ai-form-fill-overlay.ai-personalize-overlay {
+    align-items: flex-end;
+    padding: 0;
+  }
+  .ai-form-fill-overlay .ai-form-fill-dialog.ai-personalize-dialog {
+    width: 100vw;
+    max-height: calc(100dvh - 12px);
+    border-radius: 22px 22px 0 0 !important;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .ai-form-fill-overlay .ai-form-fill-dialog .ai-personalize-head {
+    padding: 14px 16px 0;
+  }
+  .ai-form-fill-dialog .ai-form-fill-summary,
+  .ai-form-fill-dialog .ai-form-fill-table-wrapper,
+  .ai-form-fill-dialog .ai-form-fill-footer {
+    margin-inline: 16px;
+  }
+  .ai-form-fill-dialog .ai-form-fill-toolbar {
+    padding-inline: 16px;
+  }
+  .ai-form-fill-dialog .ai-choice-options button {
+    min-height: 40px;
+  }
+  .ai-form-fill-dialog .ai-choice-search {
+    font-size: 16px;
+  }
+  .ai-form-fill-dialog .ai-form-fill-table td.ai-form-fill-cell-new {
+    width: auto;
+  }
+  .ai-form-fill-dialog .ai-form-fill-btn-primary {
+    flex: 1;
+  }
   .ai-form-fill-table-wrapper .ai-form-fill-table {
     min-width: 0;
     display: block;
@@ -178,4 +366,58 @@
   .ai-form-fill-dialog .ai-form-fill-conf-dots {
     display: none;
   }
+}
+
+/* Post-fill toast (rendered in AiAssistant.vue but styled here to keep the
+ * feature self-contained). Sits bottom-center above the page; auto-dismisses
+ * via the composable's 15s timer. */
+.ai-form-fill-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 28px;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  background: #111827;
+  color: #f9fafb;
+  border-radius: 999px;
+  font-size: 13px;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.18);
+  z-index: 2147483646;
+  max-width: 92vw;
+}
+.ai-form-fill-toast.ai-dark {
+  background: #1f2937;
+}
+.ai-form-fill-toast-text {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ai-form-fill-toast-btn {
+  background: transparent;
+  border: 1px solid rgba(255, 255, 255, 0.32);
+  color: inherit;
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.ai-form-fill-toast-btn:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+.ai-form-fill-toast-close {
+  background: transparent;
+  border: 0;
+  color: inherit;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 4px;
+  opacity: 0.7;
+}
+.ai-form-fill-toast-close:hover {
+  opacity: 1;
 }

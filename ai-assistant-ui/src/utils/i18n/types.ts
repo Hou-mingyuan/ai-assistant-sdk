@@ -447,6 +447,18 @@ export interface I18nMessages {
   formFillColCurrent?: string;
   formFillColNew?: string;
   formFillReview?: {
+    search?: string;
+    empty?: string;
+    more?: string;
+    undoPrevious?: string;
+    chooseTarget?: string;
+    targetRequired?: string;
+    ready?: string;
+    selected?: string;
+    unknownChoice?: string;
+    ambiguousChoice?: string;
+    disabledChoice?: string;
+    choose?: string;
     date: string;
     'datetime-local': string;
     time: string;

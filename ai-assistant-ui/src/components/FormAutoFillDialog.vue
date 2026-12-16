@@ -20,6 +20,20 @@
         >
           <div class="ai-personalize-head">
             <h2 :id="titleId" class="ai-personalize-title">
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 24 24"
+                width="20"
+                height="20"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <rect x="4" y="3" width="16" height="18" rx="3" />
+                <path d="M8 8h8M8 12h4m-4 4h2m3 0 1.5 1.5L18 14" />
+              </svg>
               {{ t.formFillDialogTitle || 'Auto-fill form fields' }}
             </h2>
             <button
@@ -69,9 +83,16 @@
               />
               <span>{{ t.formFillSelectAll || 'Select all matched' }}</span>
             </label>
-            <span v-if="invalidCount" class="ai-form-fill-problems" role="status"
-              >{{ t.formFillReview?.invalid || 'Needs correction' }} · {{ invalidCount }}</span
+            <button
+              v-if="invalidCount"
+              class="ai-form-fill-problems"
+              type="button"
+              :disabled="llmLoading"
+              @click="reviewProblem"
             >
+              {{ t.formFillReview?.invalid || 'Needs correction' }} · {{ invalidCount }}
+              <span aria-hidden="true">↓</span>
+            </button>
             <span class="ai-form-fill-counter"> {{ selectedCount }} / {{ matchedCount }} </span>
           </div>
 
@@ -99,7 +120,7 @@
                   :key="m.pair.raw + '-' + idx"
                   :class="{
                     'ai-form-fill-row-unmatched': !m.field,
-                    'ai-form-fill-row-invalid': values[idx]?.issue,
+                    'ai-form-fill-row-invalid': values[idx]?.issue || (!m.field && m.manualOnly),
                   }"
                 >
                   <td>
@@ -112,7 +133,10 @@
                     />
                   </td>
                   <td class="ai-form-fill-cell-field">
-                    <div class="ai-form-fill-pair-key">
+                    <div
+                      v-if="!m.field || destinations.get(m.field.id) !== m.pair.key"
+                      class="ai-form-fill-pair-key"
+                    >
                       {{ m.pair.key }}
                       <span
                         v-if="m.matchedLabel && m.matchedLabel !== m.pair.key"
@@ -127,6 +151,10 @@
                       data-ai-fill-ignore
                       :aria-label="(t.formFillColField || 'Field') + ' · ' + m.pair.key"
                       :value="m.field?.id ?? ''"
+                      :disabled="llmLoading"
+                      :aria-describedby="
+                        !m.field && m.manualOnly ? titleId + '-pick-' + idx : undefined
+                      "
                       @change="onPickField(idx, ($event.target as HTMLSelectElement).value)"
                     >
                       <option value="">{{ t.formFillFieldNone || '(no field)' }}</option>
@@ -139,16 +167,26 @@
                           (!!m.candidateFieldIds && !m.candidateFieldIds.includes(f.id))
                         "
                       >
-                        {{ fieldDisplayLabel(f) }}
+                        {{ destinations.get(f.id) }}
                       </option>
                     </select>
+                    <div
+                      v-if="!m.field && m.manualOnly"
+                      :id="titleId + '-pick-' + idx"
+                      class="ai-form-fill-issue ai-choice-destination"
+                    >
+                      {{
+                        t.formFillReview?.chooseTarget ||
+                        'Several fields match. Choose a destination first.'
+                      }}
+                    </div>
                   </td>
                   <td
                     class="ai-form-fill-cell-current"
                     :data-label="t.formFillColCurrent || 'Current'"
                   >
                     <span v-if="m.field?.currentValue" class="ai-form-fill-value-text">
-                      {{ m.field.type === 'password' ? '••••••' : truncate(m.field.currentValue) }}
+                      {{ currentLabel(m.field) }}
                     </span>
                     <span v-else class="ai-form-fill-empty">
                       {{ t.formFillEmpty || '(empty)' }}
@@ -166,7 +204,7 @@
                         :value="m.pair.value"
                         :disabled="llmLoading"
                         autocomplete="off"
-                        @input.stop="edit(idx, $event)"
+                        @input.stop="editDraft(idx, ($event.target as HTMLInputElement).value)"
                         @change.stop
                         @paste.stop
                       />
@@ -187,6 +225,18 @@
                           >{{ t.formFillReview?.reselect || 'Select again after editing' }}</span
                         >
                       </span>
+                      <FormChoicePicker
+                        v-if="isChoice(m.field)"
+                        :key="m.field.id"
+                        :ref="(picker: unknown) => bindPicker(idx, picker)"
+                        :field="m.field"
+                        :title="m.pair.key"
+                        :labels="t.formFillReview"
+                        :aliases="optionAliases"
+                        :choices="choicesFor(idx)"
+                        :disabled="llmLoading"
+                        @edit="(value: string) => editDraft(idx, value)"
+                      />
                     </template>
                     <span v-else-if="m.field?.type === 'password'" class="ai-form-fill-value-text"
                       >••••••</span
@@ -194,9 +244,23 @@
                     <span v-else class="ai-form-fill-value-text">{{ truncate(m.pair.value) }}</span>
                   </td>
                   <td class="ai-form-fill-cell-conf">
-                    <span v-if="values[idx]?.issue" class="ai-form-fill-issue">{{
+                    <span v-if="!m.field" class="ai-form-fill-issue">{{
+                      t.formFillReview?.targetRequired || 'Choose field'
+                    }}</span>
+                    <span v-else-if="values[idx]?.issue" class="ai-form-fill-issue">{{
                       t.formFillReview?.invalid || 'Needs correction'
                     }}</span>
+                    <span
+                      v-else-if="isChoice(m.field)"
+                      class="ai-choice-status"
+                      :class="{ 'is-selected': selectedIndices.has(idx) }"
+                    >
+                      {{
+                        selectedIndices.has(idx)
+                          ? t.formFillReview?.selected || 'Selected'
+                          : t.formFillReview?.ready || 'Ready'
+                      }}
+                    </span>
                     <span
                       v-else
                       class="ai-form-fill-conf-badge"
@@ -244,6 +308,8 @@
 <script setup lang="ts">
 import { computed, ref, watch, onBeforeUnmount } from 'vue';
 import { prepareTypedValue } from '../utils/formAutoFill/typedValue';
+import FormChoicePicker from './FormChoicePicker.vue';
+import { isChoice, describeChoice } from '../utils/formAutoFill/choiceValue';
 import type { I18nMessages } from '../utils/i18n';
 import type { FormField } from '../utils/formAutoFill/scanner';
 import type { MatchResult } from '../utils/formAutoFill/matcher';
@@ -254,6 +320,7 @@ const props = defineProps<{
   t: I18nMessages;
   matches: MatchResult[];
   selectedIndices: Set<number>;
+  optionAliases?: Record<string, string[]>;
   availableFields: FormField[];
   llmFallbackHinted: boolean;
   llmLoading?: boolean;
@@ -279,8 +346,46 @@ const emit = defineEmits<{
 const titleId = `ai-form-fill-title-${Math.random().toString(36).slice(2, 8)}`;
 
 const matchedCount = computed(() => props.matches.filter((m) => m.field).length);
-const values = computed(() => props.matches.map((m) => prepareTypedValue(m.field, m.pair.value)));
-const invalidCount = computed(() => values.value.filter((v) => v?.issue).length);
+const values = computed(() =>
+  props.matches.map((m) => prepareTypedValue(m.field, m.pair.value, props.optionAliases)),
+);
+function currentLabel(field: FormField) {
+  if (field.type === 'password') return '••••••';
+  if (isChoice(field) && field.selectedIndices) {
+    return field.selectedIndices
+      .map((idx) => field.options[idx])
+      .filter(Boolean)
+      .map(describeChoice)
+      .join(' · ');
+  }
+  return truncate(field.currentValue);
+}
+function choicesFor(index: number) {
+  const plan = values.value[index];
+  return plan && 'choices' in plan ? plan.choices : [];
+}
+const pickers = new Map<number, InstanceType<typeof FormChoicePicker>>();
+function bindPicker(idx: number, picker: unknown) {
+  if (picker) pickers.set(idx, picker as InstanceType<typeof FormChoicePicker>);
+  else pickers.delete(idx);
+}
+function reviewProblem() {
+  const index = props.matches.findIndex(
+    (m, i) => (!m.field && m.manualOnly) || values.value[i]?.issue,
+  );
+  const row = dialog.value?.querySelectorAll<HTMLElement>('tbody tr')[index];
+  if (!row) return;
+  const picker = pickers.get(index);
+  if (picker) void picker.review();
+  else
+    (
+      row.querySelector<HTMLElement>('.ai-form-fill-editor') ?? row.querySelector('select')
+    )?.focus();
+  row.scrollIntoView?.({ block: 'center', behavior: 'instant' });
+}
+const invalidCount = computed(
+  () => props.matches.filter((m, i) => (!m.field && m.manualOnly) || values.value[i]?.issue).length,
+);
 const bulkRows = computed(() =>
   props.matches.flatMap((m, i) => (canSelect(i) && m.field?.type !== 'password' ? [i] : [])),
 );
@@ -317,9 +422,11 @@ watch(
 function trapTab(event: KeyboardEvent) {
   const el = dialog.value;
   if (!el) return;
-  const focusable = el.querySelectorAll<HTMLElement>(
-    'button:enabled,input:enabled,select:enabled,[tabindex="0"]',
-  );
+  const focusable = Array.from(
+    el.querySelectorAll<HTMLElement>(
+      'button:enabled,input:enabled,select:enabled,summary,[tabindex="0"]',
+    ),
+  ).filter((item) => item.tagName === 'SUMMARY' || !item.closest('details:not([open])'));
   const first = focusable[0],
     last = focusable[focusable.length - 1];
   if (!first || !last) return;
@@ -339,9 +446,9 @@ function issueText(index: number) {
   const issue = values.value[index]?.issue;
   return issue ? props.t.formFillReview?.[issue] || 'Check this value' : '';
 }
-function edit(index: number, event: Event) {
+function editDraft(index: number, value: string) {
   edited.value.add(index);
-  emit('edit-value', index, (event.target as HTMLInputElement).value);
+  emit('edit-value', index, value);
 }
 
 const allChecked = computed(
@@ -404,11 +511,20 @@ function isFieldUsedElsewhere(fieldId: string, currentPairIdx: number): boolean 
   return false;
 }
 
-function fieldDisplayLabel(f: FormField): string {
-  const head = f.labels[0] ?? f.id;
-  const typeBadge = f.type === 'text' ? '' : ` [${f.type}]`;
-  return `${head}${typeBadge}`;
-}
+const destinations = computed(() => {
+  const names = props.availableFields.map((f) => f.destination || f.labels[0] || f.id);
+  const counts = new Map<string, number>();
+  const seen = new Map<string, number>();
+  for (const name of names) counts.set(name, (counts.get(name) ?? 0) + 1);
+  return new Map(
+    props.availableFields.map((f, i) => {
+      const name = names[i];
+      const index = (seen.get(name) ?? 0) + 1;
+      seen.set(name, index);
+      return [f.id, counts.get(name)! > 1 ? name + ' · #' + index : name];
+    }),
+  );
+});
 
 function truncate(s: string, max = 60): string {
   if (!s) return '';
@@ -676,60 +792,6 @@ function confidenceDots(score: number): number {
 }
 .ai-dark.ai-form-fill-overlay .ai-form-fill-field-picker {
   border-color: rgba(255, 255, 255, 0.12);
-}
-
-/* Post-fill toast (rendered in AiAssistant.vue but styled here to keep the
- * feature self-contained). Sits bottom-center above the page; auto-dismisses
- * via the composable's 5s timer. */
-.ai-form-fill-toast {
-  position: fixed;
-  left: 50%;
-  bottom: 28px;
-  transform: translateX(-50%);
-  display: inline-flex;
-  align-items: center;
-  gap: 12px;
-  padding: 10px 14px;
-  background: #111827;
-  color: #f9fafb;
-  border-radius: 999px;
-  font-size: 13px;
-  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.18);
-  z-index: 2147483646;
-  max-width: 92vw;
-}
-.ai-form-fill-toast.ai-dark {
-  background: #1f2937;
-}
-.ai-form-fill-toast-text {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.ai-form-fill-toast-btn {
-  background: transparent;
-  border: 1px solid rgba(255, 255, 255, 0.32);
-  color: inherit;
-  border-radius: 999px;
-  padding: 3px 10px;
-  font-size: 12px;
-  cursor: pointer;
-}
-.ai-form-fill-toast-btn:hover {
-  background: rgba(255, 255, 255, 0.08);
-}
-.ai-form-fill-toast-close {
-  background: transparent;
-  border: 0;
-  color: inherit;
-  font-size: 18px;
-  line-height: 1;
-  cursor: pointer;
-  padding: 0 4px;
-  opacity: 0.7;
-}
-.ai-form-fill-toast-close:hover {
-  opacity: 1;
 }
 </style>
 <style src="./styles/form-fill-review.css"></style>

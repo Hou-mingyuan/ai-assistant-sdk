@@ -53,6 +53,8 @@ test.describe('review typed form fields',()=>{
     await expect(panel.locator('.ai-form-fill-btn-primary')).toBeFocused()
     await page.keyboard.press('Tab')
     await expect(panel.locator('.ai-personalize-close')).toBeFocused()
+    await panel.locator('.ai-form-fill-problems').click()
+    await expect(panel.locator('.ai-form-fill-editor').first()).toBeFocused()
     await panel.locator('.ai-form-fill-editor').first().fill('2025-02-28')
     await page.keyboard.press('Escape')
     await expect(panel).toBeHidden()

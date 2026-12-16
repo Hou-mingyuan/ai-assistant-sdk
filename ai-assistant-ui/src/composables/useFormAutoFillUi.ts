@@ -42,6 +42,7 @@ export function useFormAutoFillUi(deps: UseFormAutoFillUiOptions) {
   const formAutoFillEnabled = computed(() => formAutoFillOptions.value !== null);
   const formAutoFill = useFormAutoFill({
     options: computed(() => formAutoFillOptions.value ?? {}),
+    enabled: formAutoFillEnabled,
     requestLlm: deps.requestLlm,
   });
 

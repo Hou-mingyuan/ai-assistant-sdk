@@ -36,9 +36,13 @@ export interface FormFieldOption {
   value: string;
   /** 用户能看到的文本（如 <option> 的 text，或 radio 旁边的 label 文字） */
   label: string;
+  /** Includes disabled parent optgroups. */
+  disabled?: boolean;
 }
 
 export interface FormField {
+  /** Human-readable destination shown locally, never sent as a model hint. */
+  destination?: string;
   /** 该字段对应的「主」DOM 元素：input/textarea/select；radio/checkbox 组则取第一个 */
   el: HTMLElement;
   /** radio/checkbox 组的所有元素；单值字段只含 1 个 */
@@ -51,6 +55,8 @@ export interface FormField {
   currentValue: string;
   /** 选项列表（仅 select / radio / checkbox 组有意义） */
   options: FormFieldOption[];
+  /** Exact selection at scan time. Joined values alone cannot identify a set. */
+  selectedIndices?: number[];
   /** 字段唯一 ID（用于去重 / matcher 1-1 分配） */
   id: string;
   /** 是否在视口内（matcher 可用此提升可见字段权重） */
@@ -106,19 +112,25 @@ export function scanFormFields(opts: ScanFormFieldsOptions = {}): FormField[] {
   const excludeSelectorList = opts.excludeSelectors ?? [];
   const fields: FormField[] = [];
   const radioCheckboxGroups = new Map<string, HTMLInputElement[]>();
+  const owners = new Map<Element | null, number>();
+  function ownerId(el: Element | null) {
+    if (!owners.has(el)) owners.set(el, owners.size);
+    return owners.get(el);
+  }
   const visited = new Set<HTMLElement>();
   let autoId = 0;
 
   for (const scope of scopes) {
     const nodes = scope.querySelectorAll<HTMLElement>('input, textarea, select');
     for (const el of Array.from(nodes)) {
-      if (visited.has(el)) continue;
+      if (visited.has(el) || !ownerInScope(el, scope)) continue;
       if (shouldSkip(el, { excludeAssistant, excludeSelectorList, excludeRowContainerFields }))
         continue;
 
       if (el instanceof HTMLInputElement && (el.type === 'radio' || el.type === 'checkbox')) {
-        const name = el.name || el.id || `__anon_${autoId++}`;
-        const groupKey = `${el.type}::${name}`;
+        // Same-name controls in separate forms or fillable sections are different records.
+        const name = el.name ? 'name:' + el.name : 'anonymous:' + autoId++;
+        const groupKey = `${el.type}::${ownerId(el.form)}:${ownerId(el.closest(FILLABLE_SCOPE_SELECTOR))}:${name}`;
         const prev = radioCheckboxGroups.get(groupKey) ?? [];
         prev.push(el);
         radioCheckboxGroups.set(groupKey, prev);
@@ -186,7 +198,10 @@ export function scanFormRows(opts: ScanFormRowsOptions = {}): FormRow[] {
   const baseRoot = opts.root ?? document.body;
   if (!baseRoot) return [];
   const selector = opts.rowSelector ?? FILLABLE_ROW_SELECTOR;
-  const containers = Array.from(baseRoot.querySelectorAll<HTMLElement>(selector));
+  const scopes = resolveScopes(baseRoot);
+  const containers = Array.from(baseRoot.querySelectorAll<HTMLElement>(selector)).filter((row) =>
+    scopes.some((scope) => scope.contains(row)),
+  );
   if (containers.length === 0) return [];
 
   // 去除嵌套：保留祖先，去掉子孙
@@ -222,6 +237,23 @@ function resolveScopes(root?: HTMLElement): HTMLElement[] {
   return [baseRoot];
 }
 
+// A descendant can use the form attribute to submit to a different form.
+function ownerInScope(el: HTMLElement, scope: HTMLElement): boolean {
+  const owner = (el as HTMLInputElement).form;
+  const enclosing = el.closest('form');
+  if (enclosing && enclosing !== owner) return false;
+  if (el.hasAttribute('form') && !owner) return false;
+  return !owner || owner.contains(scope) || scope.contains(owner);
+}
+
+/** Recheck scope after each host callback, including newly added allow-lists. */
+export function inFillableScope(el: HTMLElement, root: HTMLElement = document.body): boolean {
+  if (!root?.contains(el) || el.closest('[data-ai-fill-ignore]')) return false;
+  const marked = el.closest<HTMLElement>(FILLABLE_SCOPE_SELECTOR);
+  if (marked && marked !== root && root.contains(marked)) return ownerInScope(el, marked);
+  return !root.querySelector(FILLABLE_SCOPE_SELECTOR) && ownerInScope(el, root);
+}
+
 function shouldSkip(
   el: HTMLElement,
   ctx: {
@@ -230,12 +262,15 @@ function shouldSkip(
     excludeRowContainerFields: boolean;
   },
 ): boolean {
-  if (el.hasAttribute(FIELD_OPT_OUT_ATTR)) return true;
+  if (el.closest('[' + FIELD_OPT_OUT_ATTR + ']')) return true;
   if (ctx.excludeAssistant && el.closest(ASSISTANT_WRAPPER_SELECTOR)) return true;
   if (ctx.excludeRowContainerFields && el.closest(FILLABLE_ROW_SELECTOR)) return true;
   for (const sel of ctx.excludeSelectorList) {
-    if (sel && safeMatches(el, sel)) return true;
-    if (sel && el.closest(sel)) return true;
+    try {
+      if (sel && el.closest(sel)) return true;
+    } catch {
+      return true;
+    }
   }
   if (el instanceof HTMLInputElement) {
     const t = (el.type || 'text').toLowerCase();
@@ -252,14 +287,6 @@ function shouldSkip(
   return false;
 }
 
-function safeMatches(el: HTMLElement, selector: string): boolean {
-  try {
-    return el.matches(selector);
-  } catch {
-    return false;
-  }
-}
-
 function buildSingleField(el: HTMLElement, idCounter: number): FormField | null {
   const type = resolveFieldType(el);
   if (!type) return null;
@@ -272,10 +299,12 @@ function buildSingleField(el: HTMLElement, idCounter: number): FormField | null 
   const id = el.id || `__ai_fill_${idCounter}`;
   return {
     el,
+    destination: destinationFor(el),
     els: [el],
     type,
     labels,
     currentValue: readValue(el),
+    ...(el instanceof HTMLSelectElement ? { selectedIndices: readSelection(el, [el]) } : {}),
     options,
     id,
     visible: isElementVisible(el),
@@ -299,16 +328,18 @@ function buildRadioCheckboxGroup(
   if (labels.size === 0) return null;
 
   const options: FormFieldOption[] = els.map((e) => ({
-    value: e.value || (e.checked ? 'on' : 'off'),
+    value: e.value,
     label: bestVisibleLabelForRadio(e) || e.value || '',
   }));
 
   return {
     el: first,
+    destination: destinationFor(first),
     els,
     type,
     labels: Array.from(labels),
     currentValue: readGroupValue(els, type),
+    selectedIndices: readSelection(first, els),
     options,
     id: `${type}::${groupName || '__anon'}::${idCounter}`,
     visible: els.some((e) => isElementVisible(e)),
@@ -350,12 +381,44 @@ function resolveFieldType(el: HTMLElement): FormFieldType | null {
 /** Re-read labels after host callbacks without rescanning every field in the form. */
 export function captureFieldMeaning(el: HTMLElement): () => boolean {
   const labels = collectLabels(el);
+  const destination = destinationFor(el);
+  const choiceLabel =
+    el instanceof HTMLInputElement && (el.type === 'radio' || el.type === 'checkbox')
+      ? bestVisibleLabelForRadio(el)
+      : null;
+  const options =
+    el instanceof HTMLSelectElement
+      ? Array.from(el.options, (option) => ({
+          option,
+          parent: option.parentElement,
+          ...optionFromHtml(option),
+        }))
+      : null;
   const constraints = ['min', 'max', 'step', 'maxlength'].map(
     (key) => [key, el.getAttribute(key)] as const,
   );
   return () => {
+    if (destinationFor(el) !== destination) return false;
+    if (choiceLabel !== null && bestVisibleLabelForRadio(el as HTMLInputElement) !== choiceLabel)
+      return false;
     if (constraints.some(([key, value]) => el.getAttribute(key) !== value)) return false;
     if (el instanceof HTMLInputElement && el.validity.badInput) return false;
+    if (options && el instanceof HTMLSelectElement) {
+      if (
+        options.length !== el.options.length ||
+        options.some((entry, index) => {
+          const option = el.options[index];
+          if (entry.option !== option || option.parentElement !== entry.parent) return true;
+          const actual = optionFromHtml(option);
+          return (
+            entry.label !== actual.label ||
+            entry.value !== actual.value ||
+            entry.disabled !== actual.disabled
+          );
+        })
+      )
+        return false;
+    }
     const current = collectLabels(el);
     return (
       labels.length === current.length && labels.every((label, index) => current[index] === label)
@@ -391,7 +454,7 @@ function collectLabels(el: HTMLElement): string[] {
   if (labelledBy) {
     for (const refId of labelledBy.split(/\s+/)) {
       const ref = refId && document.getElementById(refId);
-      if (ref) add(textForLabelExcludingControls(ref));
+      if (ref && sameLabelScope(el, ref)) add(textForLabelExcludingControls(ref));
     }
   }
 
@@ -399,7 +462,9 @@ function collectLabels(el: HTMLElement): string[] {
     const forLabels = document.querySelectorAll<HTMLLabelElement>(
       `label[for="${cssEscape(el.id)}"]`,
     );
-    forLabels.forEach((l) => add(textForLabelExcludingControls(l)));
+    forLabels.forEach((l) => {
+      if (l.control === el && sameLabelScope(el, l)) add(textForLabelExcludingControls(l));
+    });
   }
   const parentLabel = el.closest('label');
   if (parentLabel) add(textForLabelExcludingControls(parentLabel));
@@ -427,16 +492,58 @@ function collectLabels(el: HTMLElement): string[] {
   ];
   let p: HTMLElement | null = el.parentElement;
   let depth = 0;
-  while (p && depth < 5) {
+  while (p && depth < 5 && sameLabelScope(el, p)) {
     for (const sel of labelClasses) {
-      const found = p.querySelector(sel);
-      if (found && found !== el) add(textContentTrim(found as HTMLElement));
+      const found = p.querySelector<HTMLElement>(sel);
+      if (found && found !== el && sameLabelScope(el, found))
+        add(textForLabelExcludingControls(found));
     }
+    if (p.matches('form, [data-ai-fillable], [data-ai-fillable-row]')) break;
     p = p.parentElement;
     depth++;
   }
 
   return Array.from(set);
+}
+
+function sameLabelScope(el: HTMLElement, label: HTMLElement): boolean {
+  return (
+    el.closest('form') === label.closest('form') &&
+    el.closest(FILLABLE_SCOPE_SELECTOR) === label.closest(FILLABLE_SCOPE_SELECTOR) &&
+    el.closest(FILLABLE_ROW_SELECTOR) === label.closest(FILLABLE_ROW_SELECTOR)
+  );
+}
+
+function destinationFor(el: HTMLElement): string {
+  const input = el as HTMLInputElement;
+  const scope = el.closest<HTMLElement>(FILLABLE_SCOPE_SELECTOR);
+  const owner = input.form;
+  const section = scope && scope !== owner ? scope : null;
+  const title = (group: HTMLElement | null) => {
+    if (!group) return '';
+    const heading = group.querySelector<HTMLElement>(
+      ':scope > legend, :scope > h1, :scope > h2, :scope > h3, :scope > h4, :scope > [role="heading"]',
+    );
+    return (
+      group.getAttribute('aria-label')?.trim() ||
+      (heading && textForLabelExcludingControls(heading)) ||
+      group.id
+    );
+  };
+  const fieldset = el.closest('fieldset');
+  const group =
+    fieldset && fieldset !== section && fieldset.querySelector('legend') ? title(fieldset) : '';
+  const label = input.type !== 'checkbox' && input.type !== 'radio' ? input.labels?.[0] : null;
+  const name =
+    el.getAttribute(FIELD_LABEL_ATTR) ||
+    el.getAttribute('aria-label') ||
+    group ||
+    (label && sameLabelScope(el, label) && textForLabelExcludingControls(label)) ||
+    input.name ||
+    el.getAttribute('placeholder') ||
+    el.id;
+  const ownerName = owner && el.ownerDocument.forms.length > 1 ? title(owner) || owner.name : '';
+  return [...new Set([ownerName, title(section), name].filter(Boolean))].join(' · ');
 }
 
 /**
@@ -458,8 +565,8 @@ function findTableColumnHeaderText(el: HTMLElement): string | null {
   const headerRow = table.querySelector('thead tr') || (table.tBodies[0]?.rows[0] ?? table.rows[0]);
   if (!headerRow || headerRow === tr) return null;
   const headerCell = headerRow.children[colIndex];
-  if (!headerCell) return null;
-  return textContentTrim(headerCell as HTMLElement);
+  if (!(headerCell instanceof HTMLElement) || !headerCell.matches('th')) return null;
+  return textForLabelExcludingControls(headerCell);
 }
 
 /**
@@ -468,7 +575,7 @@ function findTableColumnHeaderText(el: HTMLElement): string | null {
  * 这里通过克隆 + 删除控件后再读 textContent，得到「纯标签文本」。
  */
 function textForLabelExcludingControls(label: HTMLElement): string {
-  if (!label) return '';
+  if (!label || label.matches('input, select, textarea, button, option')) return '';
   const clone = label.cloneNode(true) as HTMLElement;
   clone
     .querySelectorAll('input, select, textarea, button')
@@ -478,13 +585,19 @@ function textForLabelExcludingControls(label: HTMLElement): string {
 
 function bestVisibleLabelForRadio(el: HTMLInputElement): string {
   const wrappingLabel = el.closest('label');
-  if (wrappingLabel) return textContentTrim(wrappingLabel);
+  if (wrappingLabel) return textForLabelExcludingControls(wrappingLabel);
   if (el.id) {
     const lbl = document.querySelector<HTMLLabelElement>(`label[for="${cssEscape(el.id)}"]`);
-    if (lbl) return textContentTrim(lbl);
+    if (lbl?.control === el && sameLabelScope(el, lbl)) return textForLabelExcludingControls(lbl);
   }
   const sib = el.nextElementSibling as HTMLElement | null;
-  if (sib) return textContentTrim(sib);
+  if (
+    sib &&
+    sameLabelScope(el, sib) &&
+    !sib.matches('label[for]') &&
+    !sib.querySelector('input, textarea, select')
+  )
+    return textForLabelExcludingControls(sib);
   return el.value || '';
 }
 
@@ -493,8 +606,14 @@ function readGroupValue(els: HTMLInputElement[], type: 'radio' | 'checkbox'): st
     ? (els.find((e) => e.checked)?.value ?? '')
     : els
         .filter((e) => e.checked)
-        .map((e) => e.value || 'on')
+        .map((e) => e.value)
         .join(',');
+}
+
+export function readSelection(el: HTMLElement, members: HTMLElement[]): number[] {
+  if (el instanceof HTMLSelectElement)
+    return Array.from(el.options).flatMap((option, index) => (option.selected ? [index] : []));
+  return members.flatMap((member, index) => ((member as HTMLInputElement).checked ? [index] : []));
 }
 
 // 已确认批次中的早期 input/change 也可能同步更新后续控件。
@@ -504,13 +623,20 @@ export function canStillFill(field: FormField): boolean {
     field.type === 'radio' || field.type === 'checkbox'
       ? readGroupValue(field.els as HTMLInputElement[], field.type)
       : readValue(field.el);
-  return value === field.currentValue;
+  if (value !== field.currentValue) return false;
+  if (!field.selectedIndices) return true;
+  const actual = readSelection(field.el, field.els);
+  return (
+    actual.length === field.selectedIndices.length &&
+    field.selectedIndices.every((idx, i) => actual[i] === idx)
+  );
 }
 
 function readValue(el: HTMLElement): string {
   if (el instanceof HTMLSelectElement) {
     return el.multiple
-      ? Array.from(el.selectedOptions)
+      ? Array.from(el.options)
+          .filter((o) => o.selected)
           .map((o) => o.value)
           .join(',')
       : el.value;
@@ -522,7 +648,8 @@ function readValue(el: HTMLElement): string {
 function optionFromHtml(o: HTMLOptionElement): FormFieldOption {
   return {
     value: o.value,
-    label: (o.textContent || o.label || o.value).trim(),
+    label: (o.label || o.textContent || o.value).trim(),
+    ...(o.disabled || o.closest('optgroup')?.disabled ? { disabled: true } : {}),
   };
 }
 
@@ -536,7 +663,12 @@ function findPrevSiblingTagText(el: HTMLElement, tag: string): string | null {
   while (cur) {
     let prev: Element | null = cur.previousElementSibling;
     while (prev) {
-      if (prev.tagName === tag.toUpperCase()) return textContentTrim(prev as HTMLElement);
+      if (
+        prev instanceof HTMLElement &&
+        prev.tagName === tag.toUpperCase() &&
+        sameLabelScope(el, prev)
+      )
+        return textForLabelExcludingControls(prev);
       prev = prev.previousElementSibling;
     }
     cur = cur.parentElement;

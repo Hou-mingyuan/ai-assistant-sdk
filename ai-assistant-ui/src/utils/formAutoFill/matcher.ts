@@ -28,6 +28,8 @@ export type MatchStrategy =
   'exact' | 'contains' | 'synonym' | 'substring' | 'levenshtein' | 'none' | 'llm';
 
 export interface MatchResult {
+  /** Equal choice destinations require a person to select the intended form. */
+  manualOnly?: boolean;
   /** Row-scoped candidates for table filling. */
   candidateFieldIds?: string[];
   pair: ParsedPair;
@@ -128,6 +130,7 @@ export function matchFields(
   }> = [];
 
   for (let i = 0; i < pairs.length; i++) {
+    const start = candidates.length;
     for (let j = 0; j < fields.length; j++) {
       const best = scoreBestLabel(pairs[i]!.key, fields[j]!.labels, synGroups);
       if (best.score >= minConfidence) {
@@ -139,6 +142,25 @@ export function matchFields(
           matchedLabel: best.label,
         });
       }
+    }
+    let high = 0;
+    let tied = 0;
+    let hasChoice = false;
+    for (let pos = start; pos < candidates.length; pos++) {
+      const { score, fieldIdx } = candidates[pos];
+      if (score > high) {
+        high = score;
+        tied = 0;
+        hasChoice = false;
+      }
+      if (score === high) {
+        tied++;
+        if (['radio', 'checkbox', 'select'].includes(fields[fieldIdx].type)) hasChoice = true;
+      }
+    }
+    if (tied > 1 && hasChoice) {
+      results[i].manualOnly = true;
+      candidates.length = start;
     }
   }
 
