@@ -104,7 +104,13 @@ node scripts/production-config-lint.mjs --strict --file .env
 node scripts/project-health-check.mjs --prod-config --strict
 ```
 
-当前这两个检查命令仍要求后台 API Key：界面模型模式会因 `missing-api-key` 失败，不能将该结果视为服务无法启动或要求重复配置后台模型。此模式按本清单逐项核对，并单独处理脚本输出的其他问题；不要填入虚假 Key，也不要把该脚本作为界面模型模式的唯一发布门禁。
+使用界面模型，且后台未配置统一模型时，明确指定 `--model-source browser`。默认模式和 `project-health-check.mjs --prod-config --strict` 仍按后台统一模型检查。
+
+```bash
+node scripts/production-config-lint.mjs --strict --file .env --model-source browser
+```
+
+这个例外只针对空的后台 API Key；配置了 `sk-your-key` 等被检查器识别的占位值仍会失败。访问令牌、CORS、SSRF 防护和管理端等检查不变。这只是静态检查，不会读取浏览器里的模型凭据或验证上游网络、真实对话或生产可用性，也不会修改服务配置。不要填虚假 Key 或把此结果作为唯一发布门禁。
 
 - [ ] 容器启动后执行烟测：
 

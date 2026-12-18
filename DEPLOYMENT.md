@@ -121,7 +121,13 @@ node scripts/project-health-check.mjs --docs   # documentation site
 
 Known limitation: without server credentials and outside Demo mode, the provider health indicator makes aggregate `/actuator/health` report `DOWN` / HTTP 503 even when a UI-configured model can relay requests. Use the lightweight or enabled liveness/readiness endpoints for service probes, and verify the selected model with a real UI conversation. This does not require adding server model settings.
 
-The current production config linter also reports `missing-api-key` when a UI-only deployment leaves the server key blank; its `--strict` result is not a standalone release gate for this mode. Review the other findings and follow the [production checklist](docs/guide/production-checklist.md) without adding a dummy key.
+The production config linter assumes a shared server model by default. For a UI-configured model without a shared server key, check the actual configuration file explicitly:
+
+```bash
+node scripts/production-config-lint.mjs --strict --file ./production.env --model-source browser
+```
+
+Replace `./production.env` with the actual file. This only exempts a blank server model key; configured example values and all access-token, CORS, SSRF and management checks still apply. It is a static check, not a model connectivity, deployment or readiness test. Verify a real UI conversation and follow the [production checklist](docs/guide/production-checklist.md), without adding a dummy key.
 
 ### Common issues
 

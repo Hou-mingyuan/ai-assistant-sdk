@@ -65,4 +65,10 @@ node scripts/multi-replica-config-lint.mjs --replicas 2 --strict
 node scripts/project-health-check.mjs --prod-config --strict
 ```
 
-当前生产配置检查尚未适配界面模型模式，后台 Key 留空会触发 `missing-api-key`。界面模型模式按 [生产上线检查清单](./production-checklist) 核对访问令牌、CORS 和其他检查结果，并完成真实模型对话验证；无需为通过脚本而补配后台模型。
+明确使用界面模型且后台没有统一模型时，可对实际使用的环境文件或 Helm values 执行静态检查，例如：
+
+```bash
+node scripts/production-config-lint.mjs --strict --file ./production.env --model-source browser
+```
+
+请把示例中的 `./production.env` 换成实际配置文件。这个选项只豁免空的后台 API Key，不改变部署模板、访问令牌、CORS、SSRF 防护或管理端检查，也不验证模型或生产可用性。仍需按 [生产上线检查清单](./production-checklist) 完成真实对话验证，不要用虚假 Key 通过检查。
