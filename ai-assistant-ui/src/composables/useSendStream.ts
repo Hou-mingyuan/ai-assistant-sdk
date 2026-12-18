@@ -19,12 +19,13 @@
  * `sanitizeAssistantContent`) are re-exported from the hook so the SFC
  * template can keep its existing prop bindings unchanged.
  */
-import { type ComputedRef, type Ref, ref } from 'vue';
+import { type ComputedRef, type Ref, ref, watch } from 'vue';
 
 import type { AiAssistantOptions } from '../index';
 import type { ChatPayload, ChatRuntimeMeta, UrlPreviewResult } from '../utils/api';
 import type { I18nMessages } from '../utils/i18n';
 import { type Message, extractThinking } from '../types/message';
+import { isDatabaseQuestion, withoutDatabaseTurns } from './privateDatabaseHistory';
 import {
   hasVisibleAssistantContent,
   isAssistantAbortError,
@@ -67,6 +68,8 @@ export interface UseSendStreamDeps {
   sessionTitle: Ref<string>;
   /** Active multi-session id, sent as `sessionId` for server-side memory. */
   activeSessionId: Ref<string>;
+  /** Identity and clear/reset generation for private replies. */
+  getDatabaseScope?: () => number;
   /** Current request action: translate / summarize / chat. */
   mode: Ref<'translate' | 'summarize' | 'chat'>;
   /** Translation target locale (used only when `mode === 'translate'`). */
@@ -185,6 +188,7 @@ export function useSendStream(deps: UseSendStreamDeps) {
   async function applyStreamToAssistantMessage(
     msgIndex: number,
     stream: AsyncIterable<string>,
+    canApply: () => boolean,
   ): Promise<string> {
     let pending = '';
     let raf = 0;
@@ -192,6 +196,7 @@ export function useSendStream(deps: UseSendStreamDeps) {
     let lastFlushAt = 0;
     function flush() {
       raf = 0;
+      if (!canApply()) return;
       lastFlushAt = performance.now();
       const prev = deps.messages.value[msgIndex];
       const sanitized = sanitizeAssistantContent(pending, tNow());
@@ -223,6 +228,7 @@ export function useSendStream(deps: UseSendStreamDeps) {
     }
     try {
       for await (const chunk of stream) {
+        if (!canApply()) break;
         pending += chunk;
         /* E2: 记录首字时间 - 在 chunk 到来时取，比 RAF flush 后取更准
          * （避免 flush 调度本身被计入延迟）。仅记录第一次。 */
@@ -234,20 +240,22 @@ export function useSendStream(deps: UseSendStreamDeps) {
     } finally {
       if (flushTimer) clearTimeout(flushTimer);
       if (raf) cancelAnimationFrame(raf);
-      pending = sanitizeAssistantContent(pending, tNow());
-      const { thinking, content } = extractThinking(pending);
-      const prevDone = deps.messages.value[msgIndex];
-      deps.messages.value[msgIndex] = {
-        role: 'assistant',
-        content,
-        thinking: thinking || prevDone?.thinking,
-        timestamp: prevDone?.timestamp,
-        contentArchive: prevDone?.contentArchive,
-        feedback: prevDone?.feedback,
-        meta: prevDone?.meta,
-      };
-      deps.scrollToBottom(false);
-      deps.trimMessagesForMemoryCap();
+      if (canApply()) {
+        pending = sanitizeAssistantContent(pending, tNow());
+        const { thinking, content } = extractThinking(pending);
+        const prevDone = deps.messages.value[msgIndex];
+        deps.messages.value[msgIndex] = {
+          role: 'assistant',
+          content,
+          thinking: thinking || prevDone?.thinking,
+          timestamp: prevDone?.timestamp,
+          contentArchive: prevDone?.contentArchive,
+          feedback: prevDone?.feedback,
+          meta: prevDone?.meta,
+        };
+        deps.scrollToBottom(false);
+        deps.trimMessagesForMemoryCap();
+      }
     }
     return pending;
   }
@@ -331,6 +339,12 @@ export function useSendStream(deps: UseSendStreamDeps) {
     );
   }
 
+  function ordinaryHistory() {
+    return withoutDatabaseTurns(deps.messages.value.slice(0, -1))
+      .slice(-12)
+      .map(({ role, content, contentArchive }) => ({ role, content: contentArchive ?? content }));
+  }
+
   function applyChatModePayloadOptions(
     payload: ChatPayload,
     hasImageAttachment: boolean,
@@ -341,13 +355,7 @@ export function useSendStream(deps: UseSendStreamDeps) {
     const sp = deps.chatSystemPrompt.value.trim();
     if (sp) payload.systemPrompt = sp;
     if (deps.messages.value.length > 1 && !isLowContextPrompt(text)) {
-      payload.history = deps.messages.value
-        .slice(0, -1)
-        .slice(-12)
-        .map((m) => ({
-          role: m.role,
-          content: m.contentArchive ?? m.content,
-        }));
+      payload.history = ordinaryHistory();
     }
   }
 
@@ -468,28 +476,34 @@ export function useSendStream(deps: UseSendStreamDeps) {
       payload.imageData = imageDataListForPayload[0];
       payload.imageDataList = imageDataListForPayload;
     }
-    applyChatModePayloadOptions(payload, imageDataListForPayload.length > 0, text);
-    if (deps.mode.value === 'chat' && deps.webSearchEnabled?.value) {
-      payload.webSearch = true;
-    }
-    applyPageContextPayloadOptions(payload, text, imageDataListForPayload.length > 0);
-
-    if (replay) {
-      // Explicit history prevents a regenerated earlier turn from seeing later turns.
-      payload.history = deps.messages.value
-        .slice(0, -1)
-        .slice(-12)
-        .map((m) => ({
-          role: m.role,
-          content: m.contentArchive ?? m.content,
-        }));
+    const databaseTurn = (payload.action ?? 'chat') === 'chat' && isDatabaseQuestion(text);
+    if (databaseTurn) {
+      const scopedUser = replay ?? userEntry;
+      scopedUser.meta = { ...scopedUser.meta, historyScope: 'database' };
+      applySelectedModel(payload, imageDataListForPayload.length > 0);
+      // Regenerated legacy requests can still carry optional context from storage.
+      delete payload.history;
+      delete payload.sessionId;
+      delete payload.webSearch;
+      delete payload.pageContext;
     } else {
+      applyChatModePayloadOptions(payload, imageDataListForPayload.length > 0, text);
+      if (deps.mode.value === 'chat' && deps.webSearchEnabled?.value) {
+        payload.webSearch = true;
+      }
+      applyPageContextPayloadOptions(payload, text, imageDataListForPayload.length > 0);
+      if (replay) {
+        // Explicit history prevents a regenerated earlier turn from seeing later turns.
+        payload.history = ordinaryHistory();
+      }
+      const sid = deps.activeSessionId.value;
+      if (sid) payload.sessionId = sid;
+    }
+
+    if (!replay) {
       const { history: _history, sessionId: _sessionId, ...original } = payload;
       userEntry.request = { kind: 'chat', payload: original };
     }
-
-    const sid = deps.activeSessionId.value;
-    if (sid) payload.sessionId = sid;
 
     deps.emitSend({ action: deps.mode.value, text });
 
@@ -501,6 +515,7 @@ export function useSendStream(deps: UseSendStreamDeps) {
       content: '',
       timestamp: requestStartedAt,
       meta: {
+        ...(databaseTurn && { historyScope: 'database' as const }),
         model: requestModel,
         requestedModel: requestModel,
         webSearchEnabled: payload.webSearch === true ? true : undefined,
@@ -509,7 +524,7 @@ export function useSendStream(deps: UseSendStreamDeps) {
     deps.messages.value.push(assistantMsg);
     const msgIndex = deps.messages.value.length - 1;
     deps.scrollToBottom(true);
-    return { payload, requestStartedAt, text, userMsgIdx, msgIndex };
+    return { payload, requestStartedAt, text, userMsgIdx, msgIndex, databaseTurn };
   }
 
   function startUrlPreviewSideChannel(
@@ -576,7 +591,11 @@ export function useSendStream(deps: UseSendStreamDeps) {
       appendUrlPreviewImagesToAssistant(msgIndex, urlPreviewImgs);
     }
     if (urlPreviewImgs.length) deps.scrollToBottom(false);
-    if (!deps.sessionTitle.value && text.trim()) {
+    if (
+      deps.messages.value[msgIndex]?.meta?.historyScope !== 'database' &&
+      !deps.sessionTitle.value &&
+      text.trim()
+    ) {
       const raw = text.replace(/\n+/g, ' ').trim();
       deps.sessionTitle.value = raw.length > 20 ? raw.slice(0, 20) + '…' : raw;
       deps.updateActiveSessionTitle(deps.sessionTitle.value);
@@ -648,7 +667,14 @@ export function useSendStream(deps: UseSendStreamDeps) {
     )
       return;
     const localText = deps.input.value.trim();
-    if (!replay && localText && !deps.loading.value && completeLocalPageSnapshot(localText)) return;
+    if (
+      !replay &&
+      localText &&
+      !isDatabaseQuestion(localText) &&
+      !deps.loading.value &&
+      completeLocalPageSnapshot(localText)
+    )
+      return;
 
     const text = replay
       ? replay.request?.kind === 'chat'
@@ -660,29 +686,56 @@ export function useSendStream(deps: UseSendStreamDeps) {
       deps.messages.value.splice(replayIndex + 1);
       deps.clearRenderCache();
     }
-    const { payload, requestStartedAt, userMsgIdx, msgIndex } = prepareSendRequest(
+    const { payload, requestStartedAt, userMsgIdx, msgIndex, databaseTurn } = prepareSendRequest(
       text,
       replayIndex,
     );
     let urlPreviewImgs: string[] = [];
     let streamDone = false;
 
-    startUrlPreviewSideChannel(
-      text,
-      userMsgIdx,
-      msgIndex,
-      () => streamDone,
-      (imgs) => {
-        urlPreviewImgs = imgs;
-      },
-    );
+    if (!databaseTurn) {
+      startUrlPreviewSideChannel(
+        text,
+        userMsgIdx,
+        msgIndex,
+        () => streamDone,
+        (imgs) => {
+          urlPreviewImgs = imgs;
+        },
+      );
+    }
     deps.setStreamStoppedByUser(false);
     streamStartedAt.value = Date.now();
     firstTokenAt.value = null;
     const controller = new AbortController();
     deps.setStreamAbortController(controller);
+    const activeSessionAtStart = deps.activeSessionId.value;
+    const databaseScopeAtStart = deps.getDatabaseScope?.();
+    const inDatabaseScope = () =>
+      activeSessionAtStart === deps.activeSessionId.value &&
+      databaseScopeAtStart === deps.getDatabaseScope?.();
+    const canApply = () => {
+      if (!databaseTurn) return true;
+      const target = deps.messages.value[msgIndex];
+      return (
+        inDatabaseScope() &&
+        target?.meta?.historyScope === 'database' &&
+        target.timestamp === requestStartedAt
+      );
+    };
+    const stopScopeWatch = databaseTurn
+      ? watch(
+          inDatabaseScope,
+          (valid) => {
+            if (!valid) controller.abort();
+          },
+          { flush: 'sync' },
+        )
+      : undefined;
     try {
-      const onMeta = (meta: ChatRuntimeMeta) => applyRuntimeMeta(msgIndex, meta);
+      const onMeta = (meta: ChatRuntimeMeta) => {
+        if (canApply()) applyRuntimeMeta(msgIndex, meta);
+      };
       const baseUrl = resolveBaseUrl();
       const accessToken = resolveAccessToken();
       const stream = deps.options.tenantId
@@ -695,12 +748,15 @@ export function useSendStream(deps: UseSendStreamDeps) {
             deps.options.tenantId,
           )
         : deps.streamWithFallback(baseUrl, payload, accessToken, controller.signal, onMeta);
-      const fullContent = await applyStreamToAssistantMessage(msgIndex, stream);
+      const fullContent = await applyStreamToAssistantMessage(msgIndex, stream, canApply);
       streamDone = true;
-      handleStreamSuccess(fullContent, text, msgIndex, requestStartedAt, urlPreviewImgs);
+      if (canApply()) {
+        handleStreamSuccess(fullContent, text, msgIndex, requestStartedAt, urlPreviewImgs);
+      }
     } catch (e: unknown) {
-      if (handleStreamError(e, msgIndex, requestStartedAt)) return;
+      if (canApply() && handleStreamError(e, msgIndex, requestStartedAt)) return;
     } finally {
+      stopScopeWatch?.();
       deps.setStreamAbortController(null);
       deps.setStreamStoppedByUser(false);
       streamStartedAt.value = null;

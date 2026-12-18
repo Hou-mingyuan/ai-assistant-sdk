@@ -1,6 +1,7 @@
 import { nextTick, type Ref } from 'vue';
 import type { Message } from '../types/message';
 import type { useMultiSession } from './useMultiSession';
+import { persistableChatHistory } from './useChatHistoryPersistence';
 
 /**
  * Multi-session lifecycle actions extracted from AiAssistant.vue (refactor batch 5).
@@ -24,6 +25,7 @@ export interface UseSessionActionsOptions {
   clearRenderCache: () => void;
   clearStoredHistory: () => void;
   scrollToBottom: (force: boolean) => void;
+  resetReplyAnnouncement?: () => void;
 }
 
 export function useSessionActions(deps: UseSessionActionsOptions) {
@@ -101,8 +103,12 @@ export function useSessionActions(deps: UseSessionActionsOptions) {
   }
 
   function forkFromHere(index: number) {
+    if (index < 0 || index >= messages.value.length) return;
+    // Saved sessions exclude private turns, so a visible row index may not match.
+    const safeIndex = persistableChatHistory(messages.value.slice(0, index + 1)).length - 1;
+    if (safeIndex < 0) return;
     saveCurrentSessionToMulti();
-    const forked = multiSessions.forkFromMessage(multiSessions.activeSessionId.value, index);
+    const forked = multiSessions.forkFromMessage(multiSessions.activeSessionId.value, safeIndex);
     if (forked) {
       messages.value = forked.messages as Message[];
       sessionTitle.value = forked.title;
@@ -111,6 +117,7 @@ export function useSessionActions(deps: UseSessionActionsOptions) {
   }
 
   function clearMessages() {
+    deps.resetReplyAnnouncement?.();
     messages.value = [];
     renderAllMessages.value = false;
     resetSearch();

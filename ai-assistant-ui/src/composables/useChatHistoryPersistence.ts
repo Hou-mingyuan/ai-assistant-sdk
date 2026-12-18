@@ -1,5 +1,6 @@
 /** 对话历史 localStorage 持久化：消息变更时自动保存，支持清除。 */
 import type { Ref } from 'vue';
+import { withoutDatabaseTurns } from './privateDatabaseHistory';
 
 const DEFAULT_STORAGE_KEY = 'ai-assistant-history';
 const MAX_PERSISTED_MESSAGES = 50;
@@ -8,13 +9,15 @@ export interface PersistableChatMessage {
   role: 'user' | 'assistant';
   content: string;
   contentArchive?: string;
+  meta?: { historyScope?: 'database' };
 }
 
 function isValidMsg(o: unknown): o is PersistableChatMessage {
   return (
     typeof o === 'object' &&
     o !== null &&
-    typeof (o as PersistableChatMessage).role === 'string' &&
+    ((o as PersistableChatMessage).role === 'user' ||
+      (o as PersistableChatMessage).role === 'assistant') &&
     typeof (o as PersistableChatMessage).content === 'string'
   );
 }
@@ -36,6 +39,11 @@ export function pruneTransientAssistantMessages<T extends PersistableChatMessage
   );
 }
 
+/** Filter persisted snapshots only; do not remove active streaming slots. */
+export function persistableChatHistory<T extends PersistableChatMessage>(messages: T[]): T[] {
+  return pruneTransientAssistantMessages(withoutDatabaseTurns(messages));
+}
+
 export function loadPersistedMessages(
   persist: boolean,
   storageKey = DEFAULT_STORAGE_KEY,
@@ -46,7 +54,16 @@ export function loadPersistedMessages(
     if (!data) return [];
     const parsed = JSON.parse(data);
     if (!Array.isArray(parsed)) return [];
-    return pruneTransientAssistantMessages(parsed.filter(isValidMsg));
+    const valid = parsed.filter(isValidMsg);
+    const restorable = persistableChatHistory(valid);
+    if (withoutDatabaseTurns(valid).length !== valid.length) {
+      try {
+        localStorage.setItem(storageKey, JSON.stringify(restorable));
+      } catch {
+        /* Ignore unavailable storage; never restore the private entries. */
+      }
+    }
+    return restorable;
   } catch {
     return [];
   }
@@ -67,9 +84,7 @@ export function useChatHistoryPersistence(
       try {
         localStorage.setItem(
           storageKey,
-          JSON.stringify(
-            pruneTransientAssistantMessages(messages.value).slice(-MAX_PERSISTED_MESSAGES),
-          ),
+          JSON.stringify(persistableChatHistory(messages.value).slice(-MAX_PERSISTED_MESSAGES)),
         );
       } catch {
         /* ignore quota / private mode */
@@ -86,9 +101,7 @@ export function useChatHistoryPersistence(
     try {
       localStorage.setItem(
         storageKey,
-        JSON.stringify(
-          pruneTransientAssistantMessages(messages.value).slice(-MAX_PERSISTED_MESSAGES),
-        ),
+        JSON.stringify(persistableChatHistory(messages.value).slice(-MAX_PERSISTED_MESSAGES)),
       );
     } catch {
       /* ignore */

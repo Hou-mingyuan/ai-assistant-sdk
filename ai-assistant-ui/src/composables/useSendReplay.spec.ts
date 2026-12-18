@@ -11,13 +11,19 @@ function setup() {
   const images = ref<string[]>(['data:image/png;base64,original']);
   const thumbs = ref<string[]>(['data:image/png;base64,thumbnail']);
   const requests: ChatPayload[] = [];
+  const signals: (AbortSignal | undefined)[] = [];
   let fail = false;
+  let response: string | undefined;
+  let failAfterResponse = false;
+  let waitForResponse: Promise<void> | undefined;
+  const databaseScope = ref(0);
   const deps: UseSendStreamDeps = {
     messages,
     input,
     loading: ref(false),
     sessionTitle: ref(''),
     activeSessionId: ref('session'),
+    getDatabaseScope: () => databaseScope.value,
     mode: ref('chat'),
     targetLang: ref('zh'),
     chatSystemPrompt: ref(''),
@@ -27,10 +33,13 @@ function setup() {
     pendingImageThumbs: thumbs,
     options: { baseUrl: '/ai-assistant' },
     t: computed(() => getMessages('zh')),
-    streamWithFallback: async function* (_url, payload) {
+    streamWithFallback: async function* (_url, payload, _token, signal) {
+      signals.push(signal);
       requests.push(JSON.parse(JSON.stringify(payload)));
       if (fail) throw new Error('test network failure');
-      yield '```js\n' + 'console.log("preserve code");\n'.repeat(30) + '```';
+      if (waitForResponse) await waitForResponse;
+      yield response ?? '```js\n' + 'console.log("preserve code");\n'.repeat(30) + '```';
+      if (failAfterResponse) throw new Error('synthetic interruption after streaming');
     },
     clearPendingImage: () => {
       images.value = [];
@@ -58,8 +67,20 @@ function setup() {
     ...useSendStream(deps),
     messages,
     input,
+    databaseScope,
+    activeSessionId: deps.activeSessionId,
+    waitForResponse: (gate: Promise<void>) => {
+      waitForResponse = gate;
+    },
     images,
     requests,
+    signals,
+    setPartialFailure: (value: boolean) => {
+      failAfterResponse = value;
+    },
+    setResponse: (value: string) => {
+      response = value;
+    },
     setFail: (value: boolean) => {
       fail = value;
     },
@@ -95,5 +116,99 @@ describe('conversation replay', () => {
     expect(h.messages.value).toHaveLength(2);
     expect(h.requests).toHaveLength(2);
     expect(h.messages.value[1].content).not.toContain('错误:');
+  });
+});
+
+describe('explicit database turns and ordinary SDK history', () => {
+  const ordinary = [
+    { role: 'user' as const, content: '公开内容' },
+    { role: 'assistant' as const, content: '公开回答' },
+  ];
+
+  it('does not copy the private question or its result into a later send or retry', async () => {
+    const h = setup();
+    h.messages.value = [...ordinary];
+    h.setResponse('SYNTHETIC_SCOPED_RESULT_120');
+    h.input.value = '/db 查询我的合成订单';
+    await h.send();
+    expect(h.messages.value.at(-1)?.content).toBe('SYNTHETIC_SCOPED_RESULT_120');
+    h.setResponse('普通回答');
+    h.input.value = '请分析公开内容与下一步';
+    await h.send();
+    expect(h.requests[1].history).toEqual(ordinary);
+    await h.resend(4);
+    expect(h.requests[2].history).toEqual(ordinary);
+  });
+
+  it('does not attach normal history or the reusable session id to a database request or retry', async () => {
+    const h = setup();
+    h.messages.value = [...ordinary];
+    h.input.value = '查数据库：为什么这些合成订单没有显示';
+    await h.send();
+    await h.resend(2);
+    expect(h.requests).toHaveLength(2);
+    for (const request of h.requests) {
+      expect(request.history).toBeUndefined();
+      expect(request.sessionId).toBeUndefined();
+    }
+  });
+
+  it('does not reuse a partial database result when streaming stops on error', async () => {
+    const h = setup();
+    h.messages.value = [...ordinary];
+    h.input.value = '/db 查合成数据';
+    h.setResponse('SYNTHETIC_SCOPED_PARTIAL');
+    h.setPartialFailure(true);
+    await h.send();
+    expect(h.messages.value.at(-1)?.content).toBe('SYNTHETIC_SCOPED_PARTIAL');
+    h.setPartialFailure(false);
+    h.setResponse('普通回答');
+    h.input.value = '请分析另一份公开内容';
+    await h.send();
+    expect(h.requests.at(-1)?.history).toEqual(ordinary);
+  });
+
+  it.each(['switch', 'clear'])(
+    'does not write an old private chunk after a %s',
+    async (boundary) => {
+      const h = setup();
+      h.input.value = '/db 查合成订单';
+      h.setResponse('SYNTHETIC_LATE_PRIVATE_CHUNK');
+      let release!: () => void;
+      h.waitForResponse(
+        new Promise<void>((resolve) => {
+          release = resolve;
+        }),
+      );
+      const previous = h.send();
+      expect(h.requests).toHaveLength(1);
+      if (boundary === 'switch') {
+        h.activeSessionId.value = 'another-session';
+        h.messages.value = [...ordinary];
+      } else {
+        h.databaseScope.value++;
+        h.messages.value = [];
+      }
+      expect(h.signals[0]?.aborted).toBe(true);
+      release();
+      await previous;
+      expect(h.messages.value).toEqual(boundary === 'switch' ? ordinary : []);
+      h.setResponse('正常新回答');
+      h.input.value = '请分析另一份公开内容';
+      await h.send();
+      expect(JSON.stringify(h.requests.at(-1)?.history ?? [])).not.toContain('SYNTHETIC_LATE');
+    },
+  );
+
+  it('does not reuse a new scoped result after the preceding user row is trimmed', async () => {
+    const h = setup();
+    h.messages.value = [...ordinary];
+    h.input.value = '查测试库 合成订单';
+    h.setResponse('SYNTHETIC_MARKED_ORPHAN');
+    await h.send();
+    h.messages.value.splice(2, 1);
+    h.input.value = '请分析另一份公开内容';
+    await h.send();
+    expect(h.requests.at(-1)?.history).toEqual(ordinary);
   });
 });

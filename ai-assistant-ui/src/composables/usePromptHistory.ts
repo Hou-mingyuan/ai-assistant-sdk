@@ -43,6 +43,8 @@ export interface UsePromptHistoryOptions {
   storageKey?: string;
   /** Initial entries (useful for SSR or host-side seeding). */
   initial?: string[];
+  /** Private inputs may opt out of recall and persistence. */
+  shouldRemember?: (prompt: string) => boolean;
 }
 
 export interface UsePromptHistoryReturn {
@@ -82,13 +84,16 @@ export function usePromptHistory(opts: UsePromptHistoryOptions = {}): UsePromptH
   if (opts.storageKey) {
     const stored = loadFromStorage(opts.storageKey);
     if (stored.length > 0) {
+      const allowed = opts.shouldRemember ? stored.filter(opts.shouldRemember) : stored;
+      if (allowed.length !== stored.length) saveToStorage(opts.storageKey, allowed);
       /* Stored entries take precedence over `initial` because they represent
        * the user's actual history; `initial` is for first-launch seeding. */
-      initial.splice(0, initial.length, ...stored);
+      initial.splice(0, initial.length, ...allowed);
     }
   }
 
-  const entries = ref<string[]>(initial.slice(-max)) as Ref<string[]>;
+  const eligible = opts.shouldRemember ? initial.filter(opts.shouldRemember) : initial;
+  const entries = ref<string[]>(eligible.slice(-max)) as Ref<string[]>;
   /* cursor === entries.value.length means "not currently recalling"; lower
    * indices walk towards older entries (cursor=length-1 is most recent). */
   let cursor = entries.value.length;
@@ -99,7 +104,10 @@ export function usePromptHistory(opts: UsePromptHistoryOptions = {}): UsePromptH
 
   function record(prompt: string) {
     const trimmed = prompt?.trim();
-    if (!trimmed) return;
+    if (!trimmed || (opts.shouldRemember && !opts.shouldRemember(trimmed))) {
+      cursor = entries.value.length;
+      return;
+    }
     const last = entries.value[entries.value.length - 1];
     if (last !== undefined && last.trim() === trimmed) {
       /* dedup against last */

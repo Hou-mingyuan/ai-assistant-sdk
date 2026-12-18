@@ -31,6 +31,7 @@ function setup(store = makeStore()) {
   const clearRenderCache = vi.fn();
   const clearStoredHistory = vi.fn();
   const scrollToBottom = vi.fn();
+  const resetReplyAnnouncement = vi.fn();
   const actions = useSessionActions({
     multiSessions: store,
     messages,
@@ -43,6 +44,7 @@ function setup(store = makeStore()) {
     clearRenderCache,
     clearStoredHistory,
     scrollToBottom,
+    resetReplyAnnouncement,
   });
   return {
     store,
@@ -54,6 +56,7 @@ function setup(store = makeStore()) {
     clearRenderCache,
     clearStoredHistory,
     scrollToBottom,
+    resetReplyAnnouncement,
     actions,
   };
 }
@@ -107,17 +110,31 @@ describe('useSessionActions', () => {
 
   it('forkFromHere loads the forked session messages and title', () => {
     const { actions, store, messages, sessionTitle } = setup();
+    messages.value.push({ role: 'assistant', content: 'b' }, { role: 'user', content: 'c' });
     actions.forkFromHere(2);
     expect(store.forkFromMessage).toHaveBeenCalledWith('s1', 2);
     expect(messages.value).toEqual([{ role: 'user', content: 'f' }]);
     expect(sessionTitle.value).toBe('forked');
   });
 
+  it('forks at the selected visible row after excluding database turns from the snapshot', () => {
+    const { actions, store, messages } = setup();
+    messages.value.push(
+      { role: 'assistant', content: 'public answer' },
+      { role: 'user', content: '/db SYNTHETIC_PRIVATE_QUERY' },
+      { role: 'assistant', content: 'SYNTHETIC_PRIVATE_RESULT' },
+      { role: 'user', content: 'second public question' },
+    );
+    actions.forkFromHere(4);
+    expect(store.forkFromMessage).toHaveBeenCalledWith('s1', 2);
+  });
+
   it('clearMessages empties the log, clears stored history and active messages', () => {
-    const { actions, store, messages, clearStoredHistory } = setup();
+    const { actions, store, messages, clearStoredHistory, resetReplyAnnouncement } = setup();
     actions.clearMessages();
     expect(messages.value).toEqual([]);
     expect(clearStoredHistory).toHaveBeenCalled();
+    expect(resetReplyAnnouncement).toHaveBeenCalled();
     expect(store.updateActiveMessages).toHaveBeenCalledWith([]);
   });
 
