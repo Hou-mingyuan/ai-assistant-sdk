@@ -14,10 +14,9 @@ import org.springframework.context.annotation.Configuration;
 
 /**
  * 安全装配：所有 servlet Filter（Tenant / SseCompression / RequestId / Tracing / ApiVersion / RateLimit /
- * Auth / AdminAuth）+ ContentFilter（PII + 注入检测）+ RbacProvider + SsrfPolicy + AuditLogger。
+ * Auth）+ ContentFilter（PII + 注入检测）+ RbacProvider + SsrfPolicy + AuditLogger。
  *
- * <p>Refactor (T2)：从 {@link AiAssistantAutoConfiguration} 拆出。Filter 注册顺序（setOrder）保持原值不变，
- * 否则会影响请求处理流水线。
+ * <p>Refactor (T2)：从 {@link AiAssistantAutoConfiguration} 拆出。
  */
 @Configuration(proxyBeanMethods = false)
 public class AiAssistantSecurityAutoConfiguration {
@@ -25,13 +24,13 @@ public class AiAssistantSecurityAutoConfiguration {
     /**
      * Servlet Filter order contract for the assistant URL patterns (lower runs earlier):
      *
-     * <p>Tracing(-4) → SseCompression(-3) → Tenant(-2) → RequestId(-1) → RateLimit(0) → Auth(1) →
-     * AdminAuth(2).
+     * <p>Shared mode: API version → tracing → SSE compression → tenant → request ID → rate limit →
+     * authentication.
      *
-     * <p>Auth must run BEFORE Tenant so hmac-mode requests carry the verified tenant attribute when
-     * {@link com.aiassistant.config.TenantFilter} resolves identity. AdminAuth must run AFTER Auth
-     * (which passes /admin through) and is the sole guard of /admin — its registration is mandatory
-     * whenever admin endpoints are exposed.
+     * <p>In HMAC mode, only the tenant filter moves: it must run after authentication has set the
+     * verified tenant attribute. Rate limiting and trace headers still apply to rejected requests.
+     * Host servlet filters that consume the verified {@code TenantContext} must run after the HMAC
+     * tenant filter.
      */
     public static final int FILTER_ORDER_TRACING = -4;
 
@@ -40,6 +39,7 @@ public class AiAssistantSecurityAutoConfiguration {
     public static final int FILTER_ORDER_REQUEST_ID = -1;
     public static final int FILTER_ORDER_RATE_LIMIT = 0;
     public static final int FILTER_ORDER_AUTH = 1;
+    public static final int FILTER_ORDER_HMAC_TENANT = FILTER_ORDER_AUTH + 1;
     public static final int FILTER_ORDER_API_VERSION = -5;
 
     @Bean
@@ -78,12 +78,11 @@ public class AiAssistantSecurityAutoConfiguration {
             AiAssistantProperties properties) {
         FilterRegistrationBean<com.aiassistant.config.TenantFilter> registration =
                 new FilterRegistrationBean<>();
+        boolean hmac = "hmac".equalsIgnoreCase(properties.getAuthMode());
         registration.setFilter(
-                new com.aiassistant.config.TenantFilter(
-                        properties.getContextPath(),
-                        "hmac".equalsIgnoreCase(properties.getAuthMode())));
+                new com.aiassistant.config.TenantFilter(properties.getContextPath(), hmac));
         addAssistantUrlPatterns(registration, properties);
-        registration.setOrder(FILTER_ORDER_TENANT);
+        registration.setOrder(hmac ? FILTER_ORDER_HMAC_TENANT : FILTER_ORDER_TENANT);
         return registration;
     }
 
