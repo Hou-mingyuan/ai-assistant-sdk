@@ -1,78 +1,97 @@
 # 快速开始
 
-本页用于跑通最小可用链路。开始前请先确认你选择的是哪种接入方式：
+先用同一次 Git 提交构建本地 Service JAR 和 Vue 安装包，再在独立 Vue 3 项目发送首问。这个入口不依赖 SDK 已经发布到公共 npm 或 Maven Central，不需要模型密钥，也不需要 Docker。需要嵌入已有 Spring Boot 后端时，见文末的 Starter 路径。
 
-- **Starter 集成**：已有 Spring Boot 后端，想让业务系统自己暴露 `/ai-assistant/*` 接口。
-- **独立服务部署**：不改业务后端，直接运行 `ai-assistant-service`，前端或其他系统通过 HTTP 调用它。
+## 1. 构建同一提交的两个包
 
-下面的步骤默认使用 Starter 集成。如果你还没决定部署形态，请先看 [部署路径检查清单](./deployment-checklists)。如果你选择独立服务，请直接阅读 [独立服务部署](./standalone-service) 和 [前端连接独立服务](./frontend-standalone)。
-
-## 1. 添加依赖
-
-```xml
-<dependency>
-    <groupId>com.aiassistant</groupId>
-    <artifactId>ai-assistant-spring-boot-starter</artifactId>
-    <version>1.0.1</version>
-</dependency>
-```
-
-## 2. 配置
-
-模型在助手界面配置时，后端无需填写模型连接参数。若先体验确定性本地输出，可以选择零密钥 Demo，跑通 REST/SSE 链路：
-
-```yaml
-ai-assistant:
-  provider: demo
-```
-
-Demo 响应会明确标识为确定性本地输出。使用真实模型时，完成第 4 步的前端接入，在助手设置中填写供应商、Base URL、API Key 和模型，点击「保存并应用」即可使用。有后端地址时默认经后端转发，无需后台配置模型或启用转发开关。
-
-模型连接保存在当前浏览器；更换浏览器或清除本地存储后需要重新配置。生产环境的访问令牌和 CORS 要求见 [生产上线清单](./production-checklist)。
-
-只有需要后端提供统一模型时，才填写下面的可选配置：
-
-```yaml
-ai-assistant:
-  api-key: ${AI_ASSISTANT_API_KEY}
-  provider: openai        # openai / deepseek / qwen / glm / gemini
-  model: gpt-4o
-```
-
-## 3. 启动
-
-启动 Spring Boot 应用后，以下端点自动可用：
-
-| 端点 | 方法 | 说明 |
-|------|------|------|
-| `/ai-assistant/chat` | POST | 同步对话 |
-| `/ai-assistant/stream` | POST | SSE 流式 |
-| `/ai-assistant/sse` | POST | 标准化 SSE（带事件类型） |
-| `/ai-assistant/health` | GET | 健康检查 |
-| `/ai-assistant/models` | GET | 服务端模型列表 |
-| `/ai-assistant/file/summarize` | POST | 文档摘要或问答 |
-| `/ai-assistant/sessions` | GET / POST | 列出或创建会话 |
-
-## 4. 前端集成
+先准备 JDK 21、Maven 3.9+、curl 和 Node.js 22。在不覆盖现有改动的干净检出中记录 `git rev-parse HEAD` 的输出，并从同一份源码执行：
 
 ```bash
-npm install @ai-assistant/vue
+java scripts/InstallSpringLts.java
+mvn -B -pl ai-assistant-service -am -DskipTests package
+npm --prefix ai-assistant-ui ci
+npm --prefix ai-assistant-ui run build:publish
+cd ai-assistant-ui
+npm pack
+cd ..
 ```
+
+`InstallSpringLts.java` 将校验过的 Spring 回移补丁装入本机 Maven 仓库；首次构建需要能下载构建依赖。`build:publish` 和 `npm pack` 仅构建本地文件，不向注册表发布。构建结束后记下 `ai-assistant-service/target/` 中的服务 JAR，以及 `npm pack` 最后一行给出的 `.tgz` 文件名。验证或交付某次修复时，记录两个文件的 SHA-256，对照提交与实际安装文件，不只比较版本数字。
+
+## 2. 启动只监听本机的 Demo 服务
+
+从仓库根运行下面的命令。示例使用 `1.0.1`，如果构建产物不同，以实际 JAR 文件名为准。
+
+```bash
+java -jar "ai-assistant-service/target/ai-assistant-service-1.0.1.jar" --server.address=127.0.0.1 --server.port=8090 --ai-assistant.provider=demo --ai-assistant.api-key=
+```
+
+可在本机打开 `http://127.0.0.1:8090/ai-assistant/health` 确认已启动。Demo 是确定性本地输出，不调用真实模型。这是开发演示，不要把零令牌服务公开到外网。
+
+## 3. 在独立 Vue 3 宿主安装本地包
+
+在自己的 Vue 3 + Vite 项目目录安装第 1 步打出的文件。下面的路径是示例，换成实际 `.tgz` 的绝对路径：
+
+```bash
+npm install "<源码目录>/ai-assistant-ui/ai-assistant-vue-1.0.1.tgz"
+```
+
+在已有 `vite.config.ts` 中加入开发代理（保留原有插件和其他代理）。浏览器继续请求同源的 `/ai-assistant`，由 Vite 转给本机服务：
 
 ```ts
-import AiAssistant from '@ai-assistant/vue'
-import '@ai-assistant/vue/dist/style.css'
-
-app.use(AiAssistant, { baseUrl: '/ai-assistant', locale: 'zh' })
+server: {
+  host: '127.0.0.1',
+  proxy: {
+    '/ai-assistant': { target: 'http://127.0.0.1:8090' },
+  },
+},
 ```
 
-然后在模板里放置 `<AiAssistant />`；如果不想改根组件模板，也可以配置 `autoMountToBody: true` 自动挂载。
+若 `8090` 被占用，换一个端口，并同时修改启动参数和代理的 `target`。
 
-## 下一步
+在 `main.ts` 中注册 SDK：
 
-- 需要完整配置项：阅读 [配置说明](./configuration)。
-- 需要在 Starter 和独立服务之间做选择：阅读 [部署路径检查清单](./deployment-checklists)。
-- 需要对接远程独立服务：阅读 [前端连接独立服务](./frontend-standalone)。
-- 需要确认接口契约：阅读 [聊天 API](../api/chat) 和 [REST API 参考](../api/reference)。
-- 准备生产上线：阅读 [生产上线清单](./production-checklist)。
-- 核对稳定与实验能力：[能力矩阵](../CAPABILITY-MATRIX)。
+```ts
+import { createApp } from 'vue'
+import AiAssistant from '@ai-assistant/vue'
+import '@ai-assistant/vue/dist/style.css'
+import App from './App.vue'
+
+const app = createApp(App)
+app.use(AiAssistant, { baseUrl: '/ai-assistant', locale: 'zh' })
+app.mount('#app')
+```
+
+在 `App.vue` 中放置一个助手：
+
+```vue
+<script setup lang="ts">
+import { AiAssistant } from '@ai-assistant/vue'
+</script>
+
+<template>
+  <AiAssistant />
+</template>
+```
+
+## 4. 发送并核对第一问
+
+启动宿主开发服务器，打开本机页面，再打开助手输入“你好，请介绍一下这个系统。”。预期回复包含 `[DEMO MODE - deterministic local response, not real AI]` 和原问题。组件走流式端点 `/ai-assistant/stream`。也可在同一宿主用 SDK 直接发同步首问：
+
+```ts
+import { postChat, type ChatPayload } from '@ai-assistant/vue/core'
+
+const payload: ChatPayload = { text: '你好，请介绍一下这个系统。', action: 'chat' }
+const reply = await postChat('/ai-assistant', payload)
+if (!reply.success) throw new Error(reply.error || '首问失败')
+console.log(reply.result)
+```
+
+页面出现代理错误时，先检查 Service 的 `/ai-assistant/health`、Vite 代理地址与 `baseUrl`，不要为本地演示放宽公网 CORS。生产接入请看 [生产上线清单](./production-checklist)。
+
+## 已有 Spring Boot 后端或已核验的内部包
+
+- **已有 Spring Boot 3 Servlet Web 宿主**：宿主需显式依赖 `spring-boot-starter-web`，以及提供 `WebClient` 的 `spring-boot-starter-webflux` 或等效依赖。两项对 SDK 都是可选依赖，不会由 Starter 自动带入；只有 Servlet Web 依赖时，`WebClient` 缺失会让自动配置不生效。两者并存时，Spring Boot 默认仍按 Servlet Web 启动。以 [`ai-assistant-demo/pom.xml`](https://github.com/Hou-mingyuan/ai-assistant-sdk/blob/main/ai-assistant-demo/pom.xml) 的版本管理为参考（Boot `3.5.16`、Spring Framework `6.2.19-ltslab.1`，及其中的 Netty/Jackson 等版本配置）；使用 Boot 父 POM 时设置 `spring-framework.version`，自行导入 BOM 时在 Boot BOM 前导入对应 Framework BOM。先按第 1 步安装回移补丁，再在相同源码运行 `mvn -B -pl ai-assistant-server -am -DskipTests install`，将 Starter 安装到本机 Maven 仓库。宿主添加 `com.aiassistant:ai-assistant-spring-boot-starter` 并使用刚安装的版本，这不是发布。启用 `ai-assistant.provider: demo` 后，前端走相同路径。
+- **已有获准使用的组织注册表**：先在指定仓库核实实际可用的 `@ai-assistant/vue` 和 Starter 坐标及版本，再按组织配置安装已验证的包。内部包、Git 提交和公共仓库上的制品不能相互替代；公共仓库查不到时，用上面的源码路径，不要把同名同版本包视作含有主干修复。
+
+更多选项：[配置说明](./configuration) · [部署路径检查清单](./deployment-checklists) · [独立服务部署](./standalone-service) · [聊天 API](../api/chat) · [REST API 参考](../api/reference)。

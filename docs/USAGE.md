@@ -11,7 +11,7 @@
 | --- | --- |
 | 后端 | Java 21，Spring Boot 3.x |
 | 前端 | Vue 3 + Vite（或兼容的 Vue 3 构建链） |
-| 模型 | 任一已支持的供应商 API Key（如 DeepSeek / OpenAI / 通义千问） |
+| 模型 | 本地首问可用零密钥 Demo；接真实模型时才需要供应商 API Key |
 | 接入形态 | **Starter 集成**（下文默认）或 [独立服务部署](guide/standalone-service.md) |
 
 > 若业务后端无法引入 Starter，请改走 [独立服务](guide/standalone-service.md) + [前端连接独立服务](guide/frontend-standalone.md)，本手册以 Starter 路径为主。
@@ -20,7 +20,7 @@
 
 ## 第 1 步：后端依赖（1 分钟）
 
-在业务 Spring Boot 项目的 `pom.xml` 中加入：
+先按[快速开始](guide/quick-start.md)从同一提交本地安装 Starter，或核验组织注册表的目标包。Servlet 宿主需显式配好 Web 和提供 `WebClient` 的 WebFlux 依赖，并与示例的版本管理对齐。确认依赖可用后，在业务项目的 `pom.xml` 中加入：
 
 ```xml
 <dependency>
@@ -50,10 +50,10 @@ ai-assistant:
 
 ## 第 2 步：前端组件（2 分钟）
 
-在 Vue 3 项目中安装并注册：
+按[同提交打包步骤](guide/quick-start.md)构建 Vue `.tgz`，在 Vue 3 宿主安装本地文件，再注册。下面用 `1.0.1` 举例，请以实际包名为准：
 
 ```bash
-npm install @ai-assistant/vue
+npm install "<源码目录>/ai-assistant-ui/ai-assistant-vue-1.0.1.tgz"
 ```
 
 ```ts
@@ -88,7 +88,7 @@ createApp(App)
 ## 第 3 步：验证（1 分钟）
 
 1. 打开前端页面，点击右下角悬浮球。
-2. 在小助手设置中填写供应商连接、API Key 和模型，点击「保存并应用」。
+2. 后端已启用 `ai-assistant.provider: demo` 时可跳过模型配置；试用真实模型时再填写供应商连接、API Key 和模型，点击「保存并应用」。
 3. 输入任意问题，确认出现 **流式打字机** 效果。
 4. 浏览器 Network 面板应看到 `POST /ai-assistant/stream` 返回 `text/event-stream`。
 5. 命令行快速探活：
