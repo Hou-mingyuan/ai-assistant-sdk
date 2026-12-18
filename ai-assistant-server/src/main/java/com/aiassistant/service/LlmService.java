@@ -78,6 +78,14 @@ public class LlmService {
         this.databaseQuestions = databaseQuestions;
     }
 
+    // A database command is a planning request. Never fetch URLs from it or copy
+    // query results into reusable conversation memory.
+    private String prepareChatText(String text) {
+        return DatabaseQuestions.matches(text)
+                ? filterInputOnly(text)
+                : requestEnricher.enrichUserText(text);
+    }
+
     private String databaseAnswer(String question, String model, UpstreamTarget upstream) {
         if (databaseQuestions == null) return "当前后端尚未启用数据库查询。";
         return databaseQuestions.answer(
@@ -93,16 +101,11 @@ public class LlmService {
     }
 
     private Flux<String> databaseStream(String question, String model, UpstreamTarget upstream) {
-        var tenant = TenantContext.get();
+        var request = com.aiassistant.service.llm.StreamRequestContext.capture();
         return reactor.core.publisher.Mono.fromCallable(
                         () -> {
-                            var previous = TenantContext.get();
-                            try {
-                                TenantContext.set(tenant);
+                            try (var ignored = request.attach()) {
                                 return databaseAnswer(question, model, upstream);
-                            } finally {
-                                if (previous == null) TenantContext.clear();
-                                else TenantContext.set(previous);
                             }
                         })
                 .subscribeOn(reactor.core.scheduler.Schedulers.boundedElastic())
@@ -376,7 +379,10 @@ public class LlmService {
         try {
             String prompt =
                     promptComposer.composeChatSystemPrompt(
-                            requestSystemPrompt, sessionId, userMessage, pageContext);
+                            requestSystemPrompt,
+                            DatabaseQuestions.matches(userMessage) ? null : sessionId,
+                            userMessage,
+                            pageContext);
             int estTokens = LlmRequestBuilder.estimateTokens(prompt, userMessage, history);
             String modelId = resolveModelWithRouter(requestModel, "chat", estTokens);
 
@@ -395,16 +401,18 @@ public class LlmService {
                     ctx.withSystemPrompt(
                             appendRuntimeModelIdentity(ctx.systemPrompt(), effectiveModelId));
 
+            String prepared = prepareChatText(ctx.userMessage());
             String result =
                     callLlm(
                             ctx.systemPrompt(),
-                            requestEnricher.enrichUserText(ctx.userMessage()),
+                            prepared,
                             history,
                             "chat",
                             effectiveModelId,
                             imageDataList);
             result = runAfterInterceptors(ctx, result);
-            recordToMemory(sessionId, userMessage, result);
+            if (!DatabaseQuestions.matches(prepared))
+                recordToMemory(sessionId, userMessage, result);
             return result;
         } finally {
             releaseQuota(tenantId, reserved);
@@ -547,7 +555,10 @@ public class LlmService {
         try {
             String prompt =
                     promptComposer.composeChatSystemPrompt(
-                            requestSystemPrompt, sessionId, userMessage, pageContext);
+                            requestSystemPrompt,
+                            DatabaseQuestions.matches(userMessage) ? null : sessionId,
+                            userMessage,
+                            pageContext);
             int estTokens = LlmRequestBuilder.estimateTokens(prompt, userMessage, history);
             String modelId = resolveModelWithRouter(requestModel, "chat", estTokens);
 
@@ -568,16 +579,20 @@ public class LlmService {
 
             final String finalSessionId = sessionId;
             final String originalMessage = userMessage;
+            String prepared = prepareChatText(ctx.userMessage());
             Flux<String> flux =
                     callLlmStream(
                             ctx.systemPrompt(),
-                            requestEnricher.enrichUserText(ctx.userMessage()),
+                            prepared,
                             history,
                             "chat",
                             effectiveModelId,
                             imageDataList);
 
-            if (memoryProvider != null && finalSessionId != null && !finalSessionId.isBlank()) {
+            if (!DatabaseQuestions.matches(prepared)
+                    && memoryProvider != null
+                    && finalSessionId != null
+                    && !finalSessionId.isBlank()) {
                 StringBuilder fullResponse = new StringBuilder();
                 flux =
                         flux.doOnNext(fullResponse::append)
@@ -1004,7 +1019,10 @@ public class LlmService {
             String pageContext) {
         String prompt =
                 promptComposer.composeChatSystemPrompt(
-                        requestSystemPrompt, sessionId, userMessage, pageContext);
+                        requestSystemPrompt,
+                        DatabaseQuestions.matches(userMessage) ? null : sessionId,
+                        userMessage,
+                        pageContext);
         return executeBlockingWithUpstream(
                 prompt, userMessage, history, "chat", upstream, imageDataList, sessionId, true);
     }
@@ -1043,7 +1061,10 @@ public class LlmService {
             String pageContext) {
         String prompt =
                 promptComposer.composeChatSystemPrompt(
-                        requestSystemPrompt, sessionId, userMessage, pageContext);
+                        requestSystemPrompt,
+                        DatabaseQuestions.matches(userMessage) ? null : sessionId,
+                        userMessage,
+                        pageContext);
         return executeStreamingWithUpstream(
                 prompt, userMessage, history, "chat", upstream, imageDataList, sessionId, true);
     }
@@ -1086,7 +1107,7 @@ public class LlmService {
         try {
             String enrichedUser =
                     "chat".equals(operation)
-                            ? requestEnricher.enrichUserText(userMessage)
+                            ? prepareChatText(userMessage)
                             : filterInputOnly(userMessage);
             ChatInterceptor.ChatContext ctx =
                     runBeforeInterceptors(
@@ -1135,7 +1156,7 @@ public class LlmService {
             }
             String filtered = responsePostProcessor.filterSync(raw);
             String after = runAfterInterceptors(ctx, filtered);
-            if (recordChatMemory) {
+            if (recordChatMemory && !DatabaseQuestions.matches(ctx.userMessage())) {
                 recordToMemory(sessionId, userMessage, after);
             }
             emitAuditEvent(
@@ -1176,7 +1197,7 @@ public class LlmService {
         try {
             String enrichedUser =
                     "chat".equals(operation)
-                            ? requestEnricher.enrichUserText(userMessage)
+                            ? prepareChatText(userMessage)
                             : filterInputOnly(userMessage);
             ChatInterceptor.ChatContext ctx =
                     runBeforeInterceptors(
@@ -1213,7 +1234,8 @@ public class LlmService {
                             .doOnComplete(
                                     () -> {
                                         String full = assembled.toString();
-                                        if (recordChatMemory) {
+                                        if (recordChatMemory
+                                                && !DatabaseQuestions.matches(ctx.userMessage())) {
                                             recordToMemory(sessionId, userMessage, full);
                                         }
                                         emitAuditEvent(

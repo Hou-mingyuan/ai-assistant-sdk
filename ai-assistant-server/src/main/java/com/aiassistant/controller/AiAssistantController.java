@@ -1,6 +1,8 @@
 package com.aiassistant.controller;
 
 import com.aiassistant.config.AiAssistantProperties;
+import com.aiassistant.database.DatabasePermissionException;
+import com.aiassistant.database.DatabaseQuestions;
 import com.aiassistant.model.ChatInputLimits;
 import com.aiassistant.model.ChatRequest;
 import com.aiassistant.model.ChatResponse;
@@ -110,6 +112,24 @@ public class AiAssistantController {
     }
 
     @PostMapping("/chat")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(
+            responseCode = "200",
+            description = "LLM response",
+            content =
+                    @io.swagger.v3.oas.annotations.media.Content(
+                            mediaType = "application/json",
+                            schema =
+                                    @io.swagger.v3.oas.annotations.media.Schema(
+                                            implementation = ChatResponse.class)))
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(
+            responseCode = "403",
+            description = "Database query is not authorized",
+            content =
+                    @io.swagger.v3.oas.annotations.media.Content(
+                            mediaType = "application/json",
+                            schema =
+                                    @io.swagger.v3.oas.annotations.media.Schema(
+                                            implementation = ChatResponse.class)))
     public ResponseEntity<ChatResponse> chat(
             @Valid @RequestBody ChatRequest request,
             jakarta.servlet.http.HttpServletRequest httpRequest) {
@@ -179,6 +199,10 @@ public class AiAssistantController {
             usageStats.recordError();
             return ResponseEntity.status(e.getStatusCode())
                     .body(ChatResponse.fail(e.getErrorCode(), e.getMessage()));
+        } catch (DatabasePermissionException e) {
+            usageStats.recordError();
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(ChatResponse.fail(DatabasePermissionException.CODE, e.getMessage()));
         } catch (LlmService.QuotaExceededException e) {
             usageStats.recordError();
             return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
@@ -230,6 +254,14 @@ public class AiAssistantController {
     }
 
     @PostMapping(value = "/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(
+            responseCode = "200",
+            description =
+                    "Compatibility SSE stream. A denied database query yields a [DATABASE_PERMISSION_ERROR] frame.",
+            content =
+                    @io.swagger.v3.oas.annotations.media.Content(
+                            mediaType = "text/event-stream",
+                            schema = @io.swagger.v3.oas.annotations.media.Schema(type = "string")))
     public ResponseEntity<Flux<String>> stream(
             @Valid @RequestBody ChatRequest request,
             jakarta.servlet.http.HttpServletRequest httpRequest) {
@@ -378,6 +410,8 @@ public class AiAssistantController {
 
     private EffectivePageContext effectivePageContext(ChatRequest request, String action) {
         String pageContext = request.getPageContext();
+        if ("chat".equals(action) && DatabaseQuestions.matches(request.getText()))
+            return new EffectivePageContext(null, null);
         if (!"chat".equals(action) || !request.isWebSearch()) {
             return new EffectivePageContext(pageContext, null);
         }
@@ -632,6 +666,8 @@ public class AiAssistantController {
         return flux.onErrorResume(
                 e -> {
                     usageStats.recordError();
+                    if (e instanceof DatabasePermissionException denied)
+                        return Flux.just(denied.frame());
                     log.warn("Assistant stream failed", e);
                     if (e instanceof LlmService.QuotaExceededException) {
                         return Flux.just("[QUOTA_EXCEEDED] " + e.getMessage());

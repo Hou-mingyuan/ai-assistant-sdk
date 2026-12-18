@@ -34,9 +34,18 @@ public final class DatabaseQuestions {
         For changes, unsupported calculations or requests not answerable with this plan, use clarify. Do not approximate.
         """;
     private final DatabaseQuerySettings config;
+    private final DatabaseAuthorization authorization;
 
     public DatabaseQuestions(DatabaseQuerySettings config) {
+        this(config, new DatabaseAccessSettings(null, null), null);
+    }
+
+    public DatabaseQuestions(
+            DatabaseQuerySettings config,
+            DatabaseAccessSettings access,
+            DatabaseAccessPolicy policy) {
         this.config = config;
+        this.authorization = new DatabaseAuthorization(access, policy);
         if (config.url() == null
                 || !config.url().startsWith("jdbc:postgresql:")
                 || config.username() == null
@@ -58,18 +67,20 @@ public final class DatabaseQuestions {
             String tenant,
             String upstreamUrl,
             BiFunction<String, String, String> planner) {
-        if (!config.tenant().equals(tenant)) throw new SecurityException("当前租户未启用数据库查询");
+        if (!config.tenant().equals(tenant)) throw new DatabasePermissionException();
         if (upstreamUrl != null
                 && config.trustedModelUrls().stream()
                         .noneMatch(url -> trimSlash(url).equals(trimSlash(upstreamUrl)))) {
-            throw new SecurityException("当前模型服务地址未列入 database.trusted-model-urls");
+            throw new DatabasePermissionException();
         }
         String question = COMMAND.matcher(text).replaceFirst("").strip();
+        var access = authorization.check(tenant);
         try {
             PgCatalog catalog;
             try (var db = open()) {
-                catalog = PgCatalog.read(db, config.schema());
+                catalog = access.visible(PgCatalog.read(db, config.schema()));
             }
+            authorization.recheck(tenant, access);
             if (catalog.tables.isEmpty()) return "当前只读账号在配置的 schema 中没有可见的数据表。";
             if (question.isEmpty() || question.equalsIgnoreCase("tables"))
                 return block(catalog.describe(), "text");
@@ -77,7 +88,9 @@ public final class DatabaseQuestions {
             SelectPlan select;
             String input = question;
             for (int attempt = 0; ; attempt++) {
+                if (attempt > 0) authorization.recheck(tenant, access);
                 var plan = parse(planner.apply(prompt, input));
+                authorization.recheck(tenant, access);
                 if (plan.size() == 1 && plan.path("clarify").isTextual())
                     return block(plan.get("clarify").asText(), "text");
                 if (plan.size() == 1 && plan.path("describe").isTextual()) {
@@ -109,9 +122,11 @@ public final class DatabaseQuestions {
                 st.setMaxFieldSize(2048);
                 for (int i = 0; i < select.parameters().size(); i++)
                     st.setObject(i + 1, select.parameters().get(i), Types.OTHER);
+                authorization.recheck(tenant, access);
                 try (var rows = st.executeQuery()) {
                     String table = renderTable(rows);
-                    log.info("database.query sql={}", select.sql());
+                    authorization.recheck(tenant, access);
+                    log.info("database.query complete");
                     return table;
                 }
             }
