@@ -33,6 +33,16 @@
                 }
               }
             }
+          },
+          "403": {
+            "description": "Database query is not authorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatResponse"
+                }
+              }
+            }
           }
         },
         "parameters": [
@@ -69,7 +79,7 @@
         },
         "responses": {
           "200": {
-            "description": "Compatibility SSE stream",
+            "description": "Compatibility SSE stream. A denied database query yields a [DATABASE_PERMISSION_ERROR] frame.",
             "content": {
               "text/event-stream": {
                 "schema": {
@@ -113,7 +123,7 @@
         },
         "responses": {
           "200": {
-            "description": "Typed SSE stream",
+            "description": "Typed SSE stream. A denied database query yields an error event with [DATABASE_PERMISSION_ERROR].",
             "content": {
               "text/event-stream": {
                 "schema": {

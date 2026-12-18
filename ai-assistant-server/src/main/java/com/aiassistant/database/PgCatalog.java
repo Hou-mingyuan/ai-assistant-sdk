@@ -6,6 +6,53 @@ import java.util.*;
 final class PgCatalog {
     final Map<String, Map<String, String>> tables = new LinkedHashMap<>();
     final Map<String, Relation> relations = new LinkedHashMap<>();
+    private final Map<String, Map<String, String>> rowScopes = new HashMap<>();
+
+    Map<String, String> rowScope(String table) {
+        return rowScopes.getOrDefault(table, Map.of());
+    }
+
+    /** Build a separate planning view. Never expose hidden guard columns or bind values. */
+    PgCatalog restrict(DatabaseAccessPolicy.Grant grant) {
+        PgCatalog visible = new PgCatalog();
+        for (var entry : grant.tables().entrySet()) {
+            var columns = tables.get(entry.getKey());
+            var table = entry.getValue();
+            if (columns == null
+                    || !columns.keySet().containsAll(table.columns())
+                    || !columns.keySet().containsAll(table.rowEquals().keySet()))
+                throw new DatabasePermissionException();
+        }
+        tables.forEach(
+                (name, columns) -> {
+                    var allowed = grant.tables().get(name);
+                    if (allowed == null) return;
+                    var selected = new LinkedHashMap<String, String>();
+                    columns.forEach(
+                            (key, type) -> {
+                                if (allowed.columns().contains(key)) selected.put(key, type);
+                            });
+                    visible.tables.put(name, Collections.unmodifiableMap(selected));
+                    visible.rowScopes.put(name, allowed.rowEquals());
+                });
+        for (var relation : relations.values()) {
+            var child = visible.tables.get(relation.child());
+            var parent = visible.tables.get(relation.parent());
+            if (child == null
+                    || parent == null
+                    || relation.columns().isEmpty()
+                    || !relation.columns().stream()
+                            .allMatch(
+                                    pair ->
+                                            child.containsKey(pair.left())
+                                                    && parent.containsKey(pair.right()))) continue;
+            visible.relations.put(
+                    "fk" + (visible.relations.size() + 1),
+                    new Relation(
+                            relation.child(), relation.parent(), List.copyOf(relation.columns())));
+        }
+        return visible;
+    }
 
     record Pair(String left, String right) {}
 

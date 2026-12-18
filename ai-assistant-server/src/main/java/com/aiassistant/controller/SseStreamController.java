@@ -1,6 +1,7 @@
 package com.aiassistant.controller;
 
 import com.aiassistant.config.AiAssistantProperties;
+import com.aiassistant.database.DatabasePermissionException;
 import com.aiassistant.model.ChatInputLimits;
 import com.aiassistant.model.ChatRequest;
 import com.aiassistant.service.LlmService;
@@ -70,6 +71,14 @@ public class SseStreamController {
     }
 
     @PostMapping(value = "/sse", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(
+            responseCode = "200",
+            description =
+                    "Typed SSE stream. A denied database query yields an error event with [DATABASE_PERMISSION_ERROR].",
+            content =
+                    @io.swagger.v3.oas.annotations.media.Content(
+                            mediaType = "text/event-stream",
+                            schema = @io.swagger.v3.oas.annotations.media.Schema(type = "string")))
     public ResponseEntity<Flux<ServerSentEvent<String>>> sse(
             @Valid @RequestBody ChatRequest request,
             jakarta.servlet.http.HttpServletRequest httpRequest) {
@@ -181,6 +190,12 @@ public class SseStreamController {
                         .onErrorResume(
                                 e -> {
                                     usageStats.recordError();
+                                    if (e instanceof DatabasePermissionException denied)
+                                        return Flux.just(
+                                                ServerSentEvent.<String>builder()
+                                                        .event("error")
+                                                        .data(denied.frame())
+                                                        .build());
                                     log.warn("SSE stream failed", e);
                                     return Flux.just(
                                             ServerSentEvent.<String>builder()

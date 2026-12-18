@@ -501,6 +501,7 @@ describe('streamChat', () => {
     ['[VALIDATION_ERROR] invalid input', 'VALIDATION_ERROR', 'invalid input'],
     ['[TIMEOUT]', 'TIMEOUT', 'TIMEOUT'],
     ['[QUOTA_EXCEEDED] quota exhausted', 'QUOTA_EXCEEDED', 'quota exhausted'],
+    ['[DATABASE_PERMISSION_ERROR] 未获得查询权限', 'DATABASE_PERMISSION_ERROR', '未获得查询权限'],
   ])('throws for a trailing %s SSE error frame', async (frame, errorCode, message) => {
     mockFetch.mockResolvedValueOnce(streamResponse(['data: ' + frame]));
 

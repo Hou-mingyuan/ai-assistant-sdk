@@ -27,7 +27,7 @@
 | 表单填充 | 宿主开启填表后，可从加号进入填表，预览字段映射、确认填入，也可撤销。 |
 | PostgreSQL 只读查库 | 管理员配置只读连接后，发送 `查库` 查看授权表、字段及外键。发送 `查库：按客户汇总已支付订单的金额` 这类问题，可跨表查询并得到中文表头的结果。SQL 与绑定参数不会出现在聊天中。 |
 
-数据库账户的授权范围决定可读数据，业务系统负责校验使用者的权限。独立服务内置 PostgreSQL JDBC 驱动，Starter 接入方需在宿主添加驱动。[查库配置](docs/guide/configuration.md#postgresql-只读查库) · [十张关联表的示例库](ai-assistant-demo/examples/postgres/shop.sql)
+数据库账号的 SELECT 权限是上限；查库默认还要通过应用层的表、列和行范围授权。只配置数据库连接的旧接入会收到权限拒绝，请按下方配置说明迁移。独立服务内置 PostgreSQL JDBC 驱动，Starter 接入方需在宿主添加驱动。[查库配置](docs/guide/configuration.md#postgresql-只读查库) · [十张关联表的示例库](ai-assistant-demo/examples/postgres/shop.sql)
 
 本文对应 `main` 分支，仓库当前版本标识为 `1.0.1`。需要使用上面的最新改动时，请使用包含这些改动的源码或构建产物。
 

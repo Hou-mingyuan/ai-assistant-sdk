@@ -1,0 +1,12 @@
+BEGIN;
+CREATE SCHEMA scoped_orders;
+CREATE TABLE scoped_orders.orders(id int PRIMARY KEY,tenant_id text NOT NULL,owner_id text NOT NULL,amount numeric(12,2),internal_note text);
+CREATE TABLE scoped_orders.payments(id int PRIMARY KEY,order_id int REFERENCES scoped_orders.orders(id), tenant_id text NOT NULL, owner_id text NOT NULL,amount numeric(12,2));
+CREATE TABLE scoped_orders.payroll(id int PRIMARY KEY,owner_id text NOT NULL, salary numeric(12,2));
+INSERT INTO scoped_orders.orders VALUES(1,'red','alice',120,'private-A'),(2,'red','bob',340,'private-B'),(3,'blue','alice',990,'private-C');
+INSERT INTO scoped_orders.payments VALUES (1,1,'red','alice',80),(2,1,'red','bob',250),(3,2,'red','alice',400),(4,2,'red','bob',90),(5,3,'blue','alice',990);
+INSERT INTO scoped_orders.payroll VALUES(1,'alice',9100),(2,'bob',8300);
+CREATE ROLE sample_scope_reader NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS;
+GRANT USAGE ON SCHEMA scoped_orders TO sample_scope_reader;
+GRANT SELECT ON ALL TABLES IN SCHEMA scoped_orders TO sample_scope_reader;
+COMMIT;

@@ -283,6 +283,27 @@ class AiAssistantClientTest {
         assertEquals("provider busy", ex.getMessage());
     }
 
+    @Test
+    void databasePermissionDeniedIsNotAChatAnswer() throws Exception {
+        startServer(
+                "/ai-assistant/stream",
+                exchange ->
+                        respond(
+                                exchange,
+                                200,
+                                "data: [DATABASE_PERMISSION_ERROR] 未获得查询权限\n\n",
+                                "text/event-stream;charset=UTF-8"));
+
+        List<String> chunks = new ArrayList<>();
+        var failure =
+                assertThrows(
+                        AiAssistantClient.ApiException.class,
+                        () -> client().chatStream("查库", chunks::add));
+        assertTrue(chunks.isEmpty());
+        assertEquals("DATABASE_PERMISSION_ERROR", failure.errorCode());
+        assertEquals("未获得查询权限", failure.getMessage());
+    }
+
     private AiAssistantClient client() {
         return AiAssistantClient.builder()
                 .baseUrl("http://127.0.0.1:" + server.getAddress().getPort() + "/ai-assistant")

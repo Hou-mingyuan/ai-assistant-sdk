@@ -219,12 +219,25 @@ ai-assistant:
     url: jdbc:postgresql://127.0.0.1:5432/assistant_lab
     username: assistant_reader
     password: ${ASSISTANT_READER_PASSWORD}
-    schema: shop_demo
+    schema: tenant_shop
     tenant: default
+    access:
+      mode: scoped
+      tables:
+        orders:
+          columns: [id, status, amount]
+          tenant-column: tenant_id
+          user-column: owner_id
     trusted-model-urls:
       - https://api.openai.com/v1
 ```
 
-独立服务已包含 PostgreSQL JDBC 驱动。自行集成 Spring Boot Starter 时，在宿主应用增加运行时依赖 `org.postgresql:postgresql`。数据库账号只需目标 schema 的 USAGE 和业务表或字段的 SELECT 权限。部署方须为聊天接口配置访问鉴权，能够使用该功能的用户共享所配置账号的读取范围。租户名本身不能作为用户身份凭据。
+独立服务已包含 PostgreSQL JDBC 驱动。自行集成 Spring Boot Starter 时，在宿主应用增加运行时依赖 `org.postgresql:postgresql`。数据库账号只需目标 schema 的 USAGE 和获批业务表或字段的 SELECT 权限。数据库账号的读取权限只是上限，不能替代应用层授权。
 
-后端每次读取当前 PostgreSQL 目录，把表结构、外键和问题交给模型规划。它按目录校验字段和关联，在只读事务中执行参数化 SELECT，并以中文表头展示查询结果。执行的 SQL 仅记录在后端日志中，绑定参数不随聊天响应返回。支持按外键内连接、筛选、分组聚合、乘积和排序，单次最多返回 100 行，SQL 执行上限为 5 秒。测试库的十表脚本位于仓库的 `ai-assistant-demo/examples/postgres/shop.sql`。
+**升级迁移：默认 `scoped`。** 仅配置连接不会再隐式共享数据库账号的读取范围。没有可用的授权映射或策略时，系统在连接数据库、请求规划模型之前拒绝查库，错误码为 `DATABASE_PERMISSION_ERROR`。同步 HTTP 请求返回 403；已经打开的流以错误帧结束，不把拒绝内容当成回答。普通聊天仍可继续。
+
+- 上面的例子是假设业务表已有 `tenant_id` 和 `owner_id`，它不是十表演示库的配置。把每张可用表及可见列都写入 `access.tables`，并将作用域列对应到真实租户和用户字段。作用域列仅用于过滤，不必列为可见字段；多租户映射必须有租户列。配置用户列时需要宿主提供已认证的用户主体，客户端提交的租户或用户头不能自行授予权限。 `database.tenant` 仍是此实例查库所允许的租户；宿主用户主体的租户须与经过验证的租户匹配。共享 token 不是用户身份。
+- 动态范围可改为提供一个 `DatabaseAccessPolicy` Bean，返回带修订号的表、列和行范围授权。动态策略不能与静态表映射或共享模式同时启用。后端会在关键阶段复查授权，复查时发现撤权或范围变化就拒绝旧结果。
+- 只有部署方已确认数据库只读账号的完整可见范围可供经过授权的使用者共享，才显式选 `ai-assistant.database.access.mode: shared-reader`，并移除 `access.tables`。没有归属列的十表合成演示库可在隔离环境中明确使用这种模式；它不是多租户隔离方案，也不是缺少身份或映射时的默认退路。
+
+后端每次读取当前 PostgreSQL 目录，把表结构、外键和问题交给模型规划。它按目录校验字段和关联，在只读事务中执行参数化 SELECT，并以中文表头展示查询结果。聊天响应不显示执行的 SQL 或绑定参数；应用正常日志只记录查库成功/失败状态，不记录查询语句、绑定参数或结果。数据库或驱动自身的日志仍由部署方管理。支持按外键内连接、筛选、分组聚合、乘积和排序，单次最多返回 100 行，SQL 执行上限为 5 秒。测试库的十表脚本位于仓库的 `ai-assistant-demo/examples/postgres/shop.sql`。

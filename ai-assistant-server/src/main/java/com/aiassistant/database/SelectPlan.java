@@ -40,7 +40,7 @@ record SelectPlan(String sql, List<String> parameters) {
         Map<String, String> columns = new HashMap<>();
         for (String t : joined)
             for (String c : catalog.tables.get(t).keySet())
-                columns.put(t + "." + c, qualified(t, c));
+                if (columns.put(t + "." + c, qualified(t, c)) != null) throw invalid("字段标识不唯一");
         var projections = new ArrayList<String>();
         var groups = new ArrayList<String>();
         var aliases = new HashSet<String>();
@@ -77,6 +77,17 @@ record SelectPlan(String sql, List<String> parameters) {
                         .append(source);
         var bindings = new ArrayList<String>();
         var predicates = new StringJoiner(" AND ");
+        // A plan can omit or contradict the requested scope. Bind every participating
+        // table independently, before a COUNT/SUM and independently of model filters.
+        for (String table : joined) {
+            for (var guard : catalog.rowScope(table).entrySet()) {
+                predicates.add(
+                        "CAST("
+                                + qualified(table, guard.getKey())
+                                + " AS pg_catalog.text) COLLATE pg_catalog.\"C\" = ?");
+                bindings.add(guard.getValue());
+            }
+        }
         for (var f : array(plan, "filters", 16)) {
             fields(f, "column", "op", "value");
             String op = text(f, "op").toUpperCase(Locale.ROOT);

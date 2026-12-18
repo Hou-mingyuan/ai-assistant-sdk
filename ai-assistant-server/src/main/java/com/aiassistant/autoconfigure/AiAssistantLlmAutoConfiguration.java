@@ -32,13 +32,18 @@ public class AiAssistantLlmAutoConfiguration {
     @org.springframework.boot.autoconfigure.condition.ConditionalOnProperty(
             name = "ai-assistant.database.enabled",
             havingValue = "true")
-    @org.springframework.boot.context.properties.EnableConfigurationProperties(
-            com.aiassistant.database.DatabaseQuerySettings.class)
+    @org.springframework.boot.context.properties.EnableConfigurationProperties({
+        com.aiassistant.database.DatabaseQuerySettings.class,
+        com.aiassistant.database.DatabaseAccessSettings.class
+    })
     static class DatabaseConfiguration {
         @Bean
         com.aiassistant.database.DatabaseQuestions databaseQuestions(
-                com.aiassistant.database.DatabaseQuerySettings settings) {
-            return new com.aiassistant.database.DatabaseQuestions(settings);
+                com.aiassistant.database.DatabaseQuerySettings settings,
+                com.aiassistant.database.DatabaseAccessSettings access,
+                ObjectProvider<com.aiassistant.database.DatabaseAccessPolicy> policy) {
+            return new com.aiassistant.database.DatabaseQuestions(
+                    settings, access, policy.getIfAvailable());
         }
     }
 
