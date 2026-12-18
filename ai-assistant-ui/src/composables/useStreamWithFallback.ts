@@ -5,6 +5,7 @@ import {
   type ChatRuntimeMeta,
   type UpstreamRequestConfig,
 } from '../utils/api';
+import { API_REDIRECT_BLOCKED, AiAssistantApiError } from '../utils/apiErrors';
 import { wsStreamChat } from '../utils/wsChat';
 
 type Protocol = 'sse' | 'ws';
@@ -42,6 +43,7 @@ export function useStreamWithFallback(explicitWsUrlOrOpts?: string | StreamWithF
   function isConnectionError(e: unknown): boolean {
     if (!(e instanceof Error)) return false;
     if (e.name === 'AbortError') return false;
+    if (e instanceof AiAssistantApiError && e.errorCode === API_REDIRECT_BLOCKED) return false;
     const msg = e.message.toLowerCase();
     if (msg.includes('abort')) return false;
     return (

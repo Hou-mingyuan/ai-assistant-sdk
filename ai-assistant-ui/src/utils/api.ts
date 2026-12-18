@@ -1,4 +1,10 @@
-import { AiAssistantApiError, readJsonError, throwForStreamErrorFrame } from './apiErrors';
+import {
+  API_REDIRECT_BLOCKED,
+  AiAssistantApiError,
+  readJsonError,
+  throwForStreamErrorFrame,
+} from './apiErrors';
+import { API_REDIRECT_MESSAGE, blockedRedirectResult, fetchBackend } from './backendFetch';
 export { AiAssistantApiError } from './apiErrors';
 import {
   isCapabilities,
@@ -273,10 +279,11 @@ export async function fetchModels(
   const headers: Record<string, string> = {};
   if (normalizedToken) headers['X-AI-Token'] = normalizedToken;
   const request = (async () => {
-    const res = await fetch(apiUrl(baseUrl, probe ? '/models?probe=true' : '/models'), {
+    const res = await fetchBackend(apiUrl(baseUrl, probe ? '/models?probe=true' : '/models'), {
       headers,
       signal: AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
     });
+    if (!res) return { success: false, error: API_REDIRECT_MESSAGE };
     if (!res.ok) {
       return { success: false, error: `HTTP ${res.status}: ${res.statusText}` };
     }
@@ -302,11 +309,11 @@ export async function fetchHealth(
   token?: string,
   deep = false,
 ): Promise<HealthResult> {
-  const res = await fetch(apiUrl(baseUrl, deep ? '/health?deep=true' : '/health'), {
+  const res = await fetchBackend(apiUrl(baseUrl, deep ? '/health?deep=true' : '/health'), {
     method: 'GET',
     headers: buildHeaders(token),
   });
-  if (!res.ok) {
+  if (!res || !res.ok) {
     return { success: false };
   }
   return res.json();
@@ -322,10 +329,11 @@ export async function fetchUrlPreview(
   const headers: Record<string, string> = {};
   const normalizedToken = normalizeToken(token);
   if (normalizedToken) headers['X-AI-Token'] = normalizedToken;
-  const res = await fetch(apiUrl(baseUrl, `/url-preview?url=${q}`), {
+  const res = await fetchBackend(apiUrl(baseUrl, `/url-preview?url=${q}`), {
     headers,
     signal: AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
   });
+  if (!res) return { success: false, error: API_REDIRECT_MESSAGE };
   if (!res.ok) {
     return { success: false, error: `HTTP ${res.status}: ${res.statusText}` };
   }
@@ -339,12 +347,13 @@ export async function postChat(
   token?: string,
   tenantId?: string,
 ): Promise<ChatResult> {
-  const res = await fetch(apiUrl(baseUrl, '/chat'), {
+  const res = await fetchBackend(apiUrl(baseUrl, '/chat'), {
     method: 'POST',
     headers: buildHeaders(token, tenantId),
     body: JSON.stringify(payload),
     signal: AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
   });
+  if (!res) return blockedRedirectResult();
   const requestId = res.headers?.get?.('X-Request-Id') || undefined;
   if (!res.ok) {
     const body = await readJsonError(res);
@@ -393,12 +402,13 @@ export async function uploadFile(
   applyUpstreamHeaders(headers, upstream);
 
   const endpoint = action === 'translate' ? '/file/translate' : '/file/summarize';
-  const res = await fetch(apiUrl(baseUrl, endpoint), {
+  const res = await fetchBackend(apiUrl(baseUrl, endpoint), {
     method: 'POST',
     headers,
     body: formData,
     signal: AbortSignal.timeout(FILE_UPLOAD_TIMEOUT_MS),
   });
+  if (!res) return blockedRedirectResult();
   if (!res.ok) {
     const body = await readJsonError(res);
     return {
@@ -426,7 +436,7 @@ export async function discoverUpstreamModels(
   token?: string,
   tenantId?: string,
 ): Promise<DiscoverModelsResult> {
-  const res = await fetch(apiUrl(baseUrl, '/models/discover'), {
+  const res = await fetchBackend(apiUrl(baseUrl, '/models/discover'), {
     method: 'POST',
     headers: buildHeaders(token, tenantId, upstream),
     body: JSON.stringify({
@@ -435,6 +445,7 @@ export async function discoverUpstreamModels(
     }),
     signal: AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
   });
+  if (!res) return { ...blockedRedirectResult(), models: [] };
   const body = await readJsonError(res);
   if (!res.ok) {
     return {
@@ -469,12 +480,13 @@ export async function* streamChat(
   tenantId?: string,
   upstream?: UpstreamRequestConfig,
 ): AsyncGenerator<string> {
-  const res = await fetch(apiUrl(baseUrl, '/stream'), {
+  const res = await fetchBackend(apiUrl(baseUrl, '/stream'), {
     method: 'POST',
     headers: buildHeaders(token, tenantId, upstream),
     body: JSON.stringify(payload),
     signal,
   });
+  if (!res) throw new AiAssistantApiError(API_REDIRECT_MESSAGE, 0, API_REDIRECT_BLOCKED);
   if (!res.ok) {
     let errorMsg = `HTTP ${res.status}: ${res.statusText}`;
     let errorCode: string | undefined;
