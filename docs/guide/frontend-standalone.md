@@ -73,6 +73,8 @@ app.use(AiAssistant, {
 
 生产环境不建议把长期固定的高权限 Token 写死到公开前端包里。更安全的做法是由业务后端或网关签发短期 Token，再传给前端组件。
 
+升级提示：组件的普通后端 API 请求携带 `X-AI-Token` 或 `X-AI-Upstream-Key` 时，不再自动跟随 HTTP 跳转，识别到跳转时也不会改走 WebSocket。请把 `baseUrl` 指向最终 API 地址（包括正确的协议、域名和路径），不要依赖 HTTP→HTTPS、路径补齐或登录页面跳转。Vite 或网关在服务端直接转发、浏览器不收到 3xx 的用法不受影响；不带上述两种显式凭据的普通 API 请求保持原行为。
+
 ## 4. Web Component 接入
 
 Web Component 适合 Vue 以外的页面或低代码平台：

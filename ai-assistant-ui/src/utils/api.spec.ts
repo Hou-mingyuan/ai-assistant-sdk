@@ -1,4 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { useStreamWithFallback } from '../composables/useStreamWithFallback';
+import { wsStreamChat } from './wsChat';
+
+vi.mock('./wsChat', () => ({ wsStreamChat: vi.fn() }));
 
 const mockFetch = vi.fn();
 const mockCreateObjectURL = vi.fn(() => 'blob:test-url');
@@ -22,15 +26,175 @@ import {
   uploadFile,
   fetchHealth,
   __clearApiCachesForTests,
+  type UpstreamRequestConfig,
 } from './api';
 
 beforeEach(() => {
   mockFetch.mockReset();
+  vi.mocked(wsStreamChat).mockReset();
   mockCreateObjectURL.mockClear();
   mockRevokeObjectURL.mockClear();
   vi.useRealTimers();
   vi.restoreAllMocks();
   __clearApiCachesForTests();
+});
+
+describe('ordinary SDK API redirects', () => {
+  const base = '/configured-api';
+  const payload = { action: 'chat' as const, text: 'synthetic message' };
+  const file = new File(['synthetic file'], 'fixture.txt', { type: 'text/plain' });
+  const provider: UpstreamRequestConfig = {
+    protocol: 'openai',
+    baseUrl: 'https://provider.invalid/v1',
+    apiKey: '  fixture-upstream-key  ',
+  };
+  const target = 'https://preview.invalid/item';
+  const credentialedCalls = [
+    ['/chat', () => postChat(base, payload, '  fixture-token  ')],
+    ['/health', () => fetchHealth(base, '  fixture-token  ')],
+    ['/models', () => fetchModels(base, '  fixture-token  ')],
+    [
+      `/url-preview?url=${encodeURIComponent(target)}`,
+      () => fetchUrlPreview(base, target, '  fixture-token  '),
+    ],
+    ['/file/summarize', () => uploadFile(base, file, 'summarize', 'zh', '  fixture-token  ')],
+    [
+      '/file/translate',
+      () =>
+        uploadFile(
+          base,
+          file,
+          'translate',
+          'en',
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          provider,
+        ),
+    ],
+    ['/models/discover', () => discoverUpstreamModels(base, provider)],
+    [
+      '/stream',
+      () => streamChat(base, payload, undefined, undefined, undefined, undefined, provider).next(),
+    ],
+  ] as const;
+
+  it.each(credentialedCalls)(
+    'does not follow redirects for credentials on %s',
+    async (path, send) => {
+      mockFetch.mockResolvedValueOnce(
+        path === '/stream'
+          ? new Response('data: success\n\n', { headers: { 'Content-Type': 'text/event-stream' } })
+          : Response.json({ success: true }),
+      );
+      await send();
+      expect(mockFetch).toHaveBeenCalledExactlyOnceWith(
+        `${base}${path}`,
+        expect.objectContaining({ redirect: 'manual' }),
+      );
+    },
+  );
+
+  it('maintains the native behavior for blank credentials and tenant-only requests', async () => {
+    mockFetch.mockResolvedValueOnce(Response.json({ success: true }));
+    await postChat(base, payload, '  ', 'tenant-a');
+    mockFetch.mockResolvedValueOnce(
+      new Response('data: success\n\n', { headers: { 'Content-Type': 'text/event-stream' } }),
+    );
+    await streamChat(base, payload, undefined, undefined, undefined, 'tenant-a', {
+      ...provider,
+      apiKey: ' ',
+    }).next();
+    for (const [, options] of mockFetch.mock.calls) {
+      expect(options.redirect).toBeUndefined();
+      expect(options.headers).toMatchObject({ 'X-Tenant-Id': 'tenant-a' });
+      expect(options.headers['X-AI-Token']).toBeUndefined();
+      expect(options.headers['X-AI-Upstream-Key']).toBeUndefined();
+    }
+  });
+
+  it('returns a configuration error without reading an opaque redirect response', async () => {
+    const readBody = vi.fn();
+    const opaqueRedirect = { type: 'opaqueredirect', status: 0, ok: false, json: readBody };
+    mockFetch.mockResolvedValue(opaqueRedirect);
+    await expect(postChat(base, payload, 'fixture-token')).resolves.toMatchObject({
+      success: false,
+      errorCode: 'API_REDIRECT_BLOCKED',
+      error: expect.stringContaining('final API base URL'),
+    });
+    await expect(discoverUpstreamModels(base, provider)).resolves.toMatchObject({
+      success: false,
+      models: [],
+      errorCode: 'API_REDIRECT_BLOCKED',
+    });
+    await expect(uploadFile(base, file, 'summarize', 'zh', 'fixture-token')).resolves.toMatchObject(
+      {
+        success: false,
+        errorCode: 'API_REDIRECT_BLOCKED',
+      },
+    );
+    await expect(fetchModels(base, 'fixture-token')).resolves.toMatchObject({
+      success: false,
+      error: expect.stringContaining('final API base URL'),
+    });
+    await expect(fetchUrlPreview(base, target, 'fixture-token')).resolves.toMatchObject({
+      success: false,
+      error: expect.stringContaining('final API base URL'),
+    });
+    await expect(fetchHealth(base, 'fixture-token')).resolves.toEqual({ success: false });
+    expect(readBody).not.toHaveBeenCalled();
+  });
+
+  it('does not use WebSocket fallback for an opaque redirect received by the real SSE wrapper', async () => {
+    mockFetch.mockResolvedValueOnce({ type: 'opaqueredirect', status: 0, ok: false });
+    const { streamWithFallback, preferredProtocol } = useStreamWithFallback({
+      wsUrl: 'ws://fixture.invalid/ws',
+    });
+    await expect(streamWithFallback(base, payload, 'fixture-token').next()).rejects.toMatchObject({
+      name: 'AiAssistantApiError',
+      errorCode: 'API_REDIRECT_BLOCKED',
+      message: expect.stringContaining('final API base URL'),
+    });
+    expect(preferredProtocol.value).toBe('sse');
+    expect(mockFetch).toHaveBeenCalledOnce();
+    expect(wsStreamChat).not.toHaveBeenCalled();
+  });
+
+  it('preserves WebSocket fallback for a genuine SSE network failure with an access token', async () => {
+    mockFetch.mockRejectedValueOnce(new TypeError('failed to fetch'));
+    vi.mocked(wsStreamChat).mockReturnValueOnce(
+      (async function* () {
+        yield 'fallback';
+      })(),
+    );
+    const { streamWithFallback } = useStreamWithFallback({ wsUrl: 'ws://fixture.invalid/ws' });
+    await expect(streamWithFallback(base, payload, 'fixture-token').next()).resolves.toMatchObject({
+      value: 'fallback',
+    });
+    expect(wsStreamChat).toHaveBeenCalledOnce();
+  });
+
+  it.each([301, 302, 303, 307, 308])(
+    'returns a configuration error for a visible HTTP %d',
+    async (status) => {
+      mockFetch.mockResolvedValueOnce(new Response(null, { status }));
+      await expect(postChat(base, payload, 'fixture-token')).resolves.toMatchObject({
+        success: false,
+        errorCode: 'API_REDIRECT_BLOCKED',
+      });
+    },
+  );
+
+  it('does not mistake an ordinary non-redirect HTTP error for a blocked redirect', async () => {
+    mockFetch.mockResolvedValueOnce(
+      new Response(null, { status: 304, statusText: 'Not Modified' }),
+    );
+    await expect(postChat(base, payload, 'fixture-token')).resolves.toMatchObject({
+      success: false,
+      error: 'HTTP 304: Not Modified',
+    });
+  });
 });
 
 describe('postChat', () => {

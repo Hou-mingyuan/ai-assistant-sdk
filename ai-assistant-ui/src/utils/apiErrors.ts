@@ -1,3 +1,5 @@
+export const API_REDIRECT_BLOCKED = 'API_REDIRECT_BLOCKED';
+
 export async function readJsonError(
   response: Response,
 ): Promise<Record<string, unknown> | undefined> {
