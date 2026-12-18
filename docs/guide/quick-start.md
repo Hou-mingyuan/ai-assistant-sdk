@@ -16,7 +16,7 @@ npm pack
 cd ..
 ```
 
-`InstallSpringLts.java` 将校验过的 Spring 回移补丁装入本机 Maven 仓库；首次构建需要能下载构建依赖。`build:publish` 和 `npm pack` 仅构建本地文件，不向注册表发布。构建结束后记下 `ai-assistant-service/target/` 中的服务 JAR，以及 `npm pack` 最后一行给出的 `.tgz` 文件名。验证或交付某次修复时，记录两个文件的 SHA-256，对照提交与实际安装文件，不只比较版本数字。
+`InstallSpringLts.java` 将校验过的 Spring 回移补丁装入本机 Maven 仓库；首次构建需要能下载构建依赖。`build:publish` 和 `npm pack` 仅构建本地文件，不向注册表发布。构建结束后记下 `ai-assistant-service/target/` 中的服务 JAR，以及 `npm pack` 最后一行给出的 `.tgz` 文件名。验证或交付某次修复时，记录两个文件的 SHA-256，对照提交与实际安装文件，不只比较版本数字。 成对交接时可使用[本地成品记录工具](./local-sdk-artifact-pair)。
 
 ## 2. 启动只监听本机的 Demo 服务
 
