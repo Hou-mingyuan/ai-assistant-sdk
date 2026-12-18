@@ -128,6 +128,7 @@ describe("Playground App", () => {
         cancelable: true,
       }),
     );
+    await vi.dynamicImportSettled();
     await flushPromises();
     expect(wrapper.find(".cmdk-stub").exists()).toBe(true);
 
