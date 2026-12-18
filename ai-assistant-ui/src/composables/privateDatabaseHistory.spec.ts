@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ref } from 'vue';
 import {
   loadPersistedMessages,
@@ -23,6 +23,7 @@ const mixed = [
 ];
 
 afterEach(() => {
+  vi.restoreAllMocks();
   localStorage.removeItem(singleKey);
   localStorage.removeItem(multiKey);
   localStorage.removeItem(promptKey);
@@ -61,6 +62,60 @@ describe('database turns in browser history', () => {
     sessions.updateActiveMessages(mixed);
     sessions.cleanup();
     expect(localStorage.getItem(multiKey)).not.toContain('SYNTHETIC_PRIVATE');
+  });
+
+  it('does not rewrite a clean store or change ordinary session metadata on reload', () => {
+    const policy = [
+      { id: 'public', title: '公开标题', createdAt: 1, messages: ordinary, pinned: true },
+    ];
+    localStorage.setItem(multiKey, JSON.stringify(policy));
+    const write = vi.spyOn(Storage.prototype, 'setItem');
+    expect(useMultiSession(multiKey).sessions.value).toEqual(policy);
+    expect(write).not.toHaveBeenCalled();
+  });
+
+  it('scrubs legacy private content even when the title is ordinary or absent', () => {
+    const cache = [
+      { id: 'named', title: '保留普通标题', createdAt: 1, messages: mixed },
+      { id: 'old', createdAt: 2, messages: mixed },
+    ];
+    localStorage.setItem(multiKey, JSON.stringify(cache));
+    const { sessions } = useMultiSession(multiKey);
+    expect(sessions.value[0].title).toBe('保留普通标题');
+    expect(sessions.value.map((session) => session.messages)).toEqual([ordinary, ordinary]);
+    expect(localStorage.getItem(multiKey)).not.toContain('SYNTHETIC_PRIVATE');
+  });
+
+  it('does not restore private data when a legacy storage rewrite is denied', () => {
+    localStorage.setItem(
+      multiKey,
+      JSON.stringify([
+        {
+          id: 'locked',
+          title: '保留普通标题',
+          createdAt: 1,
+          messages: mixed,
+        },
+      ]),
+    );
+    const write = vi.spyOn(Storage.prototype, 'setItem').mockImplementationOnce(() => {
+      throw new DOMException('Synthetic browser quota', 'QuotaExceededError');
+    });
+    expect(useMultiSession(multiKey).getActiveSession()?.messages).toEqual(ordinary);
+    expect(write).toHaveBeenCalledOnce();
+  });
+
+  it('does not try to restore browser history during server rendering', () => {
+    const read = vi.spyOn(Storage.prototype, 'getItem');
+    vi.stubGlobal('window', undefined);
+    try {
+      const session = useMultiSession(multiKey);
+      expect(session.sessions.value).toEqual([]);
+      expect(session.activeSessionId.value).toBe('');
+      expect(read).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('scrubs an obsolete private session past the retained session cap', () => {
