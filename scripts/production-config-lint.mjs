@@ -21,7 +21,24 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
 function runCli(argv) {
   const strict = argv.includes('--strict')
   const includeExamples = argv.includes('--include-examples')
+  const modelSource = readModelSource(argv)
+  if (!modelSource) {
+    console.error(
+      'production-config-lint: --model-source requires exactly one value: server or browser',
+    )
+    process.exit(2)
+  }
   const fileArgs = getAllArgs(argv, '--file')
+  if (
+    modelSource === 'browser' &&
+    (fileArgs.length !== argv.filter((arg) => arg === '--file').length ||
+      fileArgs.some((file) => !existsSync(file)))
+  ) {
+    console.error(
+      'production-config-lint: no configuration file was checked; a requested --file is missing',
+    )
+    process.exit(2)
+  }
 
   const defaultFiles = [
     path.join(root, '.env'),
@@ -35,16 +52,31 @@ function runCli(argv) {
 
   const filesToCheck = fileArgs.length > 0 ? fileArgs : defaultFiles
   const findings = []
+  let filesChecked = 0
 
   for (const file of filesToCheck) {
     if (!existsSync(file)) continue
     const raw = readFileSync(file, 'utf8')
+    filesChecked++
     const env = parseConfigText(raw)
     findings.push(
       ...lintProductionConfig(env, {
         file,
         template: isTemplateFile(file),
+        modelSource,
       }),
+    )
+  }
+
+  if (modelSource === 'browser') {
+    if (filesChecked === 0) {
+      console.error(
+        'production-config-lint: no configuration file was checked for browser model source',
+      )
+      process.exit(2)
+    }
+    console.log(
+      'production-config-lint: browser model source; static check only. Browser model credentials, connectivity and production readiness are not verified.',
     )
   }
 
@@ -81,6 +113,8 @@ function runCli(argv) {
 export function lintProductionConfig(env, options = {}) {
   const file = options.file ?? '<memory>'
   const template = options.template === true
+  const { modelSource = 'server' } = options
+  if (!isModelSource(modelSource)) throw new TypeError('Invalid model source; expected server or browser')
   const out = []
   const severity = (level) => (template && level === 'high' ? 'warn' : level)
   const push = (level, rule, message) => {
@@ -92,7 +126,7 @@ export function lintProductionConfig(env, options = {}) {
   const adminToken = pick(env, 'AI_ASSISTANT_ADMIN_TOKEN')
   const allowedOrigins = pick(env, 'AI_ASSISTANT_ALLOWED_ORIGINS')
 
-  if (isMissingOrExampleSecret(apiKey, ['sk-your-key'])) {
+  if ((modelSource === 'server' || !isBlank(apiKey)) && isMissingOrExampleSecret(apiKey, ['sk-your-key'])) {
     push('high', 'missing-api-key', 'AI_ASSISTANT_API_KEY 为空或仍是示例值，生产无法安全调用模型供应商')
   }
 
@@ -254,6 +288,18 @@ function isTemplateFile(file) {
     normalized.endsWith('docker-compose.yml') ||
     normalized.endsWith('helm/ai-assistant/values.yaml')
   )
+}
+
+function isModelSource(value) {
+  return value === 'server' || value === 'browser'
+}
+
+function readModelSource(args) {
+  if (args.some((arg) => arg.startsWith('--model-source='))) return undefined
+  const index = args.indexOf('--model-source')
+  if (index === -1) return 'server'
+  const value = args[index + 1]
+  return index === args.lastIndexOf('--model-source') && isModelSource(value) ? value : undefined
 }
 
 function getAllArgs(args, key) {

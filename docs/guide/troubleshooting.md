@@ -257,6 +257,10 @@ AI_ASSISTANT_ALLOWED_ORIGINS
 
 ## 12. 界面模型模式的生产配置检查报 missing-api-key
 
-当前 `scripts/production-config-lint.mjs` 仍按后台统一模型检查 `AI_ASSISTANT_API_KEY`。界面模型模式下，这项为空会报告 `missing-api-key`，`--strict` 会失败；`scripts/project-health-check.mjs --prod-config --strict` 也会受到影响。
+默认的 `scripts/production-config-lint.mjs` 以及 `scripts/project-health-check.mjs --prod-config --strict` 按后台统一模型检查，空的 `AI_ASSISTANT_API_KEY` 会报 `missing-api-key`。如果模型明确由助手界面配置、而不是由后台提供统一模型，请直接运行：
 
-此项是检查脚本尚未适配界面模型模式的限制，不是服务启动要求。不要填入虚假 Key 以通过检查；按 [生产上线检查清单](./production-checklist) 核对访问令牌、CORS 和其他检查结果，并完成真实模型对话验证。其他鉴权、跨域或资源配置错误仍需逐项处理。
+```bash
+node scripts/production-config-lint.mjs --strict --file .env --model-source browser
+```
+
+这个例外只针对空后台 Key，已配置的示例占位 Key 仍会失败。它不会开启转发，也不会验证浏览器模型、连通性或生产可用性。访问令牌、CORS、SSRF 防护和管理端的检查仍然有效。按 [生产上线检查清单](./production-checklist) 核对配置并完成真实模型对话验证，不用补一个虚假后台 Key。
