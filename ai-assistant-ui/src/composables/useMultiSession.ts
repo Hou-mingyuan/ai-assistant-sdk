@@ -1,9 +1,7 @@
 /** 多会话标签页管理：创建/切换/删除/分叉会话，localStorage 持久化。 */
 import { ref, onUnmounted, getCurrentInstance } from 'vue';
-import {
-  isAbortCancellationMessage,
-  type PersistableChatMessage,
-} from './useChatHistoryPersistence';
+import { persistableChatHistory, type PersistableChatMessage } from './useChatHistoryPersistence';
+import { isDatabaseQuestion } from './privateDatabaseHistory';
 
 export interface SessionEntry {
   id: string;
@@ -49,15 +47,14 @@ export function useMultiSession(storageKey = STORAGE_KEY) {
   }
 
   function cleanMessages(messages: unknown[]): SessionMessage[] {
-    return messages
-      .filter(isValidSessionMessage)
-      .filter((msg) => !(msg.role === 'assistant' && isAbortCancellationMessage(msg.content)));
+    return persistableChatHistory(messages.filter(isValidSessionMessage));
   }
 
   function cleanSessions(input: SessionEntry[]): SessionEntry[] {
     return input
       .map((session) => ({
         ...session,
+        title: isDatabaseQuestion(session.title ?? '') ? '' : session.title,
         messages: cleanMessages(session.messages),
       }))
       .slice(0, MAX_SESSIONS);
@@ -70,7 +67,22 @@ export function useMultiSession(storageKey = STORAGE_KEY) {
       if (raw) {
         const parsed = JSON.parse(raw);
         if (Array.isArray(parsed)) {
-          sessions.value = cleanSessions(parsed.filter(isValidSession));
+          const valid = parsed.filter(isValidSession);
+          sessions.value = cleanSessions(valid);
+          if (
+            sessions.value.length !== parsed.length ||
+            sessions.value.some(
+              (session, i) =>
+                session.title !== valid[i].title ||
+                session.messages.length !== valid[i].messages.length,
+            )
+          ) {
+            try {
+              localStorage.setItem(storageKey, JSON.stringify(sessions.value));
+            } catch {
+              /* Ignore unavailable storage; never restore the private entries. */
+            }
+          }
         }
       }
     } catch {

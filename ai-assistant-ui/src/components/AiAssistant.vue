@@ -418,6 +418,8 @@ import { useSendStream } from '../composables/useSendStream';
 import { useImagePasteAndDrop } from '../composables/useImagePasteAndDrop';
 import { useImageLightbox } from '../composables/useImageLightbox';
 import { usePromptHistory } from '../composables/usePromptHistory';
+import { isDatabaseQuestion } from '../composables/privateDatabaseHistory';
+import { useReplyAnnouncement } from '../composables/useReplyAnnouncement';
 import { useSlashCommands } from '../composables/useSlashCommands';
 import { useFormAutoFillUi } from '../composables/useFormAutoFillUi';
 import { useFabDrag } from '../composables/useFabDrag';
@@ -701,21 +703,41 @@ function removeTransientAssistantMessages() {
   }
 }
 
-const a11yReplyAnnouncement = ref('');
+const replyAnnouncement = useReplyAnnouncement();
+const a11yReplyAnnouncement = replyAnnouncement.text;
 const a11yStatusText = computed(() => (isOpen.value && loading.value ? t.value.replying : ''));
+let replyScopeAtStart = replyAnnouncement.scope();
 
-watch(loading, (now, prev) => {
-  if (prev === true && now === false) {
-    removeTransientAssistantMessages();
-    const last = messages.value[messages.value.length - 1];
-    if (last?.role === 'assistant' && last.content.trim()) {
-      a11yReplyAnnouncement.value = '';
-      void nextTick(() => {
-        a11yReplyAnnouncement.value = last.content.slice(0, 1000);
-      });
+watch(
+  [
+    multiSessions.activeSessionId,
+    hostBaseUrlRef,
+    hostAccessTokenRef,
+    effectiveBackendUrl,
+    effectiveBackendToken,
+    effectiveBaseUrl,
+    effectiveToken,
+    () => options.tenantId,
+  ],
+  replyAnnouncement.reset,
+  { flush: 'sync' },
+);
+
+watch(
+  loading,
+  (now, prev) => {
+    if (now) {
+      replyScopeAtStart = replyAnnouncement.scope();
+    } else if (prev === true) {
+      removeTransientAssistantMessages();
+      const last = messages.value[messages.value.length - 1];
+      if (last?.role === 'assistant' && last.content.trim()) {
+        replyAnnouncement.queue(last.content, replyScopeAtStart, () => messages.value[messages.value.length - 1] === last);
+      }
     }
-  }
-});
+  },
+  { flush: 'sync' },
+);
 
 watch(
   () => messages.value.length,
@@ -746,6 +768,7 @@ const {
   clearRenderCache,
   clearStoredHistory,
   scrollToBottom,
+  resetReplyAnnouncement: replyAnnouncement.reset,
 });
 
 /* Images, Lightbox & File Upload Q&A */
@@ -989,7 +1012,7 @@ const activeStreamWithFallback: typeof streamWithFallback = (
   if (isDirectMode.value) {
     if (
       (!payload.action || payload.action === 'chat') &&
-      /^\s*(?:\/db(?=\s|$)|查(?:测试库|数据库|库))/i.test(payload.text || '')
+      isDatabaseQuestion(payload.text || '')
     ) {
       throw new Error('查库需要连接小助手后端，请在模型配置中开启后端转发。');
     }
@@ -1025,6 +1048,7 @@ const {
   loading,
   sessionTitle,
   activeSessionId: multiSessions.activeSessionId,
+  getDatabaseScope: replyAnnouncement.scope,
   mode,
   targetLang,
   chatSystemPrompt,
@@ -1081,6 +1105,7 @@ watch(streamStartedAt, (v) => {
 const promptHistory = usePromptHistory({
   max: 50,
   storageKey: 'ai-assistant.prompt-history.v1',
+  shouldRemember: (prompt) => !isDatabaseQuestion(prompt),
 });
 
 function send() {
