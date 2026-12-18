@@ -732,7 +732,11 @@ watch(
       removeTransientAssistantMessages();
       const last = messages.value[messages.value.length - 1];
       if (last?.role === 'assistant' && last.content.trim()) {
-        replyAnnouncement.queue(last.content, replyScopeAtStart, () => messages.value[messages.value.length - 1] === last);
+        replyAnnouncement.queue(
+          last.content,
+          replyScopeAtStart,
+          () => messages.value[messages.value.length - 1] === last,
+        );
       }
     }
   },
@@ -1010,10 +1014,7 @@ const activeStreamWithFallback: typeof streamWithFallback = (
     );
   }
   if (isDirectMode.value) {
-    if (
-      (!payload.action || payload.action === 'chat') &&
-      isDatabaseQuestion(payload.text || '')
-    ) {
+    if ((!payload.action || payload.action === 'chat') && isDatabaseQuestion(payload.text || '')) {
       throw new Error('查库需要连接小助手后端，请在模型配置中开启后端转发。');
     }
     return streamDirectProviderChat(
