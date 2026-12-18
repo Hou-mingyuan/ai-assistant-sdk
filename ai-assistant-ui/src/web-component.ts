@@ -77,16 +77,19 @@ class AiAssistantElement extends HTMLElement {
   }
 
   private async _mountLazy() {
-    this._mountEl = document.createElement('div');
-    this._mountEl.setAttribute('data-ai-assistant-wc', '');
-    this.appendChild(this._mountEl);
+    const mountEl = document.createElement('div');
+    mountEl.setAttribute('data-ai-assistant-wc', '');
+    this._mountEl = mountEl;
+    this.appendChild(mountEl);
 
     const [{ createApp, reactive }, { default: AiAssistant }] = await Promise.all([
       import('vue'),
       import('./components/AiAssistant.vue'),
     ]);
 
-    if (!this.isConnected) return;
+    // A reconnect creates a different mount node even if the element itself is
+    // already connected again when these imports resolve.
+    if (!this.isConnected || this._mountEl !== mountEl) return;
 
     this._options = reactive({ ...DEFAULT_OPTIONS }) as AiAssistantOptions;
     this._syncOptions();
@@ -96,7 +99,7 @@ class AiAssistantElement extends HTMLElement {
     this._app.provide('ai-assistant-events', {
       emit: (name: string, detail?: unknown) => this._dispatch(name, detail),
     });
-    this._app.mount(this._mountEl);
+    this._app.mount(mountEl);
 
     this._dispatch('ready');
   }
