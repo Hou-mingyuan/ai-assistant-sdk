@@ -77,13 +77,18 @@ app.use(AiAssistant, {
 
 ## 4. Web Component 接入
 
-Web Component 适合 Vue 以外的页面或低代码平台：
+Web Component 适合 Vue 以外的页面或低代码平台。原生 HTML 不需要宿主先安装或加载 Vue。
+
+把[从源码构建](./quick-start)得到的 `ai-assistant-ui/dist/`（或同一个本地 `.tgz` 解包后的 `package/dist/`）完整映射到站点的 `/assets/ai-assistant/`。保留原来的文件名和相对位置：浏览器会从入口旁边加载同一份产物里的 JS 分块。仅复制 `ai-assistant-wc.mjs` 不能启动组件。
+
+请通过 HTTP(S) 静态服务打开页面，而不是 `file://`。`.mjs`、`.js` 应返回 JavaScript 类型，`style.css` 应返回 `text/css`。下面假设网关把同源 `/ai-assistant` 直接转发到独立服务；如果前后端不同源，改成最终 API 地址，并让后端允许当前前端源。`change-me` 是本地示例值，生产环境应由宿主传入短期访问令牌，不要把长期 Token 写进静态 HTML。
 
 ```html
-<script type="module" src="/assets/ai-assistant-wc.mjs"></script>
+<link rel="stylesheet" href="/assets/ai-assistant/style.css">
+<script type="module" src="/assets/ai-assistant/ai-assistant-wc.mjs"></script>
 
 <ai-assistant
-  base-url="http://localhost:8080/ai-assistant"
+  base-url="/ai-assistant"
   access-token="change-me"
   locale="zh"
   theme="light">

@@ -160,10 +160,11 @@ app.use(AiAssistant, {
 
 ## Web Component 配方
 
-Web Component 适合 React、Vue 2、Angular、原生 HTML 或低代码平台：
+Web Component 适合 React、Vue 2、Angular、原生 HTML 或低代码平台。原生 HTML 接入时，按[静态文件接入说明](./frontend-standalone#_4-web-component-接入)，把同一份完整 `dist/` 映射到 `/assets/ai-assistant/`，同时加载样式和入口。JS 分块必须保留在入口旁，不能只复制入口文件。
 
 ```html
-<script type="module" src="/assets/ai-assistant-wc.mjs"></script>
+<link rel="stylesheet" href="/assets/ai-assistant/style.css">
+<script type="module" src="/assets/ai-assistant/ai-assistant-wc.mjs"></script>
 
 <ai-assistant
   base-url="/ai-assistant"
@@ -173,6 +174,8 @@ Web Component 适合 React、Vue 2、Angular、原生 HTML 或低代码平台：
   show-model-picker="true">
 </ai-assistant>
 ```
+
+`change-me` 是本地示例值；生产页面由宿主传入短期访问令牌，不要写入长期 Token。
 
 常用属性和 Vue 配置基本一一对应，只是命名从 camelCase 变成 kebab-case，例如 `baseUrl` 对应 `base-url`，`accessToken` 对应 `access-token`。
 
