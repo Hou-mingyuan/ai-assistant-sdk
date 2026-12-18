@@ -599,6 +599,8 @@ export function enqueueConfirmedFile(file: File, idempotencyKey: string) {
 
 复验时先在 `ai-assistant-ui` 运行 `npm run build:publish` 和 `npm run smoke:package -- --prepare-knowledge`。将输出的 `ASSISTANT_TEST_KNOWLEDGE_SDK_SCRIPT` 设为当前测试进程的同名环境变量，在仓库根运行 `mvn -f ai-assistant-server/pom.xml -Dtest=KnowledgeLifecycleHttpTest test`。这项可选检查需要 Node.js 22 或更新版本，并保留独立消费者临时目录供核验。
 
+另可用实际安装包复验浏览器引文：在 `e2e` 安装锁定依赖（`npm ci`）和 Chromium（`npx playwright install chromium`），保留上述 `ASSISTANT_TEST_KNOWLEDGE_SDK_SCRIPT`，并设 `ASSISTANT_TEST_KNOWLEDGE_WIDGET=true`。从根目录运行 `mvn -f ai-assistant-server/pom.xml -Dtest=KnowledgeCitationWidgetHttpTest test`。它用本机 Starter 和合成文件索引验证 UTF‑16 原文高亮、审核期间替换资料后拒绝旧引文，以及浏览器不保存私有问答。模型生成和复核仅使用环回固定回包，不衡量真实模型准确率、时延或生产可用性。
+
 ### 验证 Vue 发布包的类型
 
 在 `ai-assistant-ui` 目录依次运行 `npm ci`、`npm run build:publish` 和 `npm run smoke:package`。
