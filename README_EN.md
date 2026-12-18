@@ -102,7 +102,7 @@ Open `http://localhost:8080/`, or run its real HTTP integration test:
 mvn -pl ai-assistant-demo -am test
 ```
 
-Add the Starter to your own Spring Boot 3 application:
+A Spring Boot 3 Servlet host needs `spring-boot-starter-web` and `WebClient` from `spring-boot-starter-webflux` or an equivalent dependency. The SDK Starter does not bring in either optional Web dependency. Use the Starter from a registry you have verified, or install the current source into your local Maven repository with `mvn -B -pl ai-assistant-server -am -DskipTests install`. These coordinates do not imply availability on Maven Central.
 
 ```xml
 <dependency>
@@ -140,10 +140,10 @@ An unreachable provider, rejected credential, or upstream rate limit is returned
 
 ## Vue 3 and Web Component
 
-Vue 3:
+Vue 3: [build a local package from the same commit](docs/guide/quick-start.md) and install the actual tarball in your host. This route does not assume a public npm release.
 
 ```bash
-npm install @ai-assistant/vue
+npm install "<checkout>/ai-assistant-ui/ai-assistant-vue-1.0.1.tgz"
 ```
 
 ```ts

@@ -171,7 +171,7 @@ java -jar ai-assistant-demo/target/ai-assistant-demo-1.0.1.jar
 mvn -pl ai-assistant-demo -am test
 ```
 
-在自己的 Spring Boot 3 应用中接入：
+在 Spring Boot 3 Servlet 宿主中接入时，显式添加 `spring-boot-starter-web` 和提供 `WebClient` 的 `spring-boot-starter-webflux`（或等效依赖）；Starter 不会自动带入它们。先确认组织仓库包含需要的版本，或在当前源码执行 `mvn -B -pl ai-assistant-server -am -DskipTests install` 安装到本机 Maven 仓库；依赖坐标不表示该包已经发布到 Maven Central。
 
 ```xml
 <dependency>
@@ -524,10 +524,10 @@ System.out.print(answer);
 
 ## Vue 3 与 Web Component
 
-Vue 3：
+Vue 3：按[同一提交的本地首问步骤](docs/guide/quick-start.md)构建 `.tgz`，再在宿主中安装实际打出的文件。不假设 `@ai-assistant/vue` 已发布到公共 npm。
 
 ```bash
-npm install @ai-assistant/vue
+npm install "<源码目录>/ai-assistant-ui/ai-assistant-vue-1.0.1.tgz"
 ```
 
 ```ts
