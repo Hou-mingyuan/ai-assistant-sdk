@@ -129,6 +129,148 @@
   line-height: 1.74;
   color: var(--dock-ink);
 }
+.ai-fluid .ai-kb-statement {
+  display: block;
+}
+.ai-fluid .ai-kb-statement + .ai-kb-statement {
+  margin-top: 8px;
+}
+.ai-fluid .ai-kb-closing {
+  white-space: nowrap;
+}
+.ai-fluid .ai-kb-answer .ai-kb-cite {
+  display: inline-flex;
+  vertical-align: 1px;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  min-height: 24px;
+  cursor: pointer;
+  margin-inline-start: 5px;
+  padding: 0 6px;
+  font: inherit;
+  font-size: 12px;
+  line-height: 1;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  color: var(--dock-accent);
+  background: color-mix(in srgb, var(--dock-accent) 9%, var(--dock-paper));
+  border: 1px solid color-mix(in srgb, var(--dock-accent) 12%, transparent);
+  border-radius: 8px;
+}
+.ai-fluid .ai-kb-answer .ai-kb-cite:hover {
+  border-color: var(--dock-accent);
+}
+.ai-fluid .ai-kb-answer .ai-kb-cite[aria-expanded='true'] {
+  color: var(--dock-paper);
+  background: var(--dock-accent);
+}
+.ai-fluid .ai-kb-answer .ai-kb-cite:focus-visible,
+.ai-fluid .ai-kb-quote-tools button:focus-visible {
+  outline: 2px solid var(--dock-accent);
+  outline-offset: 2px;
+}
+.ai-fluid .ai-kb-source[data-inspecting] {
+  border-color: color-mix(in srgb, var(--dock-accent) 48%, var(--dock-line));
+  overflow: clip;
+}
+.ai-fluid .ai-kb-source[data-inspecting] > summary {
+  /* The pinned toolbar takes over the file name and quote-specific location. */
+  display: none;
+}
+.ai-fluid .ai-kb-quote-tools,
+.ai-fluid .ai-kb-quote-tools div,
+.ai-fluid .ai-kb-quote-tools button {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--dock-muted);
+  font-size: 12px;
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+}
+.ai-fluid .ai-kb-quote-tools {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  padding: 4px 9px;
+  background: var(--dock-soft);
+  border-bottom: 1px solid var(--dock-line);
+}
+.ai-fluid .ai-kb-active-source {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  text-align: right;
+  padding-inline: 5px;
+  gap: 2px;
+}
+.ai-fluid .ai-kb-active-source span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ai-fluid .ai-kb-active-source span:first-child {
+  color: var(--dock-ink);
+  font-weight: 550;
+}
+.ai-fluid .ai-kb-active-source:not(:last-child) {
+  text-align: center;
+}
+.ai-fluid .ai-kb-quote-tools button {
+  color: var(--dock-accent);
+  border: 0;
+  background: transparent;
+  min-height: 30px;
+  min-width: 30px;
+  justify-content: center;
+  cursor: pointer;
+  border-radius: 9px;
+  font-family: inherit;
+  font-weight: 550;
+  padding: 3px;
+}
+.ai-fluid .ai-kb-quote-tools button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.ai-fluid .ai-kb-quote-tools button:enabled:hover {
+  background: var(--dock-soft);
+}
+.ai-fluid .ai-kb-source[data-inspecting] .ai-kb-excerpt mark:not([data-current]) {
+  color: inherit;
+  background: color-mix(in srgb, var(--dock-accent) 9%, transparent);
+}
+.ai-fluid .ai-kb-source .ai-kb-excerpt mark[data-current] {
+  background: color-mix(in srgb, #ffc34a 38%, var(--dock-paper));
+  box-shadow: inset 0 -1px #c5801e;
+  outline: none;
+  line-height: inherit;
+}
+@media (pointer: coarse) {
+  .ai-fluid .ai-kb-answer .ai-kb-cite {
+    min-height: 30px;
+    min-width: 30px;
+  }
+  .ai-fluid .ai-kb-quote-tools button {
+    min-height: 38px;
+    min-width: 38px;
+  }
+}
+@media (max-width: 400px) {
+  .ai-fluid .ai-kb-quote-tools .ai-kb-active-source:not(:last-child) {
+    flex: 1 0 100%;
+    order: -1;
+    flex-direction: row;
+    justify-content: space-between;
+    box-sizing: border-box;
+    margin-top: 4px;
+    gap: 10px;
+  }
+}
 .ai-fluid .ai-kb-source {
   background: var(--dock-paper);
   border-radius: 14px;

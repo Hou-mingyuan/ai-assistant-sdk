@@ -101,6 +101,7 @@ export async function checkWidget(base, collection) {
             "ROOM-210 上海住宿 680 元",
         );
         assert.equal(await get(".ai-kb-source mark").count(), 0);
+        assert.equal(await get(".ai-kb-answer .ai-kb-cite").count(), 0);
         assert.deepEqual(requests, [
             { collection, question, asOf: "2025-06-30" },
             {
