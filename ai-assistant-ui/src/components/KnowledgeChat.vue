@@ -10,7 +10,10 @@
       </div>
       <article v-for="(turn, index) in turns" :key="turn.id" class="ai-kb-turn">
         <div class="ai-kb-question">
-          {{ turn.question }}<small v-if="turn.asOf">{{ copy.date }} · {{ turn.asOf }}</small>
+          {{ turn.question
+          }}<small v-if="turn.asOf && turn.asOf !== turn.result.refinement?.asOf"
+            >{{ copy.date }} · {{ turn.asOf }}</small
+          >
         </div>
         <div
           class="ai-kb-state"
@@ -25,13 +28,19 @@
             :size="14"
           />
           {{ copy[turn.result.groundingStatus] }}
-          <time v-if="turn.result.refinement?.asOf">{{ turn.result.refinement.asOf }}</time>
+          <time
+            v-if="turn.result.refinement?.asOf"
+            :datetime="turn.result.refinement.asOf"
+            :title="copy.date"
+          >
+            {{ turn.result.refinement.asOf }}
+          </time>
         </div>
         <p class="ai-kb-answer">
           {{ turn.result.answer.slice(0, turn.result.refinement?.sourceListStart) }}
         </p>
         <KnowledgeSources :result="turn.result" :copy="copy" />
-        <div v-if="!pending" class="ai-kb-actions">
+        <div v-if="!pending && !suggestion && !editingParty" class="ai-kb-actions">
           <button type="button" @click="prepare(turn, false)">
             <AssistantIcon name="pen-line" :size="13" />{{ copy.edit }}
           </button>
@@ -48,7 +57,36 @@
     </div>
   </div>
 
-  <div class="ai-footer ai-kb-footer">
+  <div class="ai-footer ai-kb-footer" @keydown.esc="dismissEditor">
+    <div
+      v-if="suggestion"
+      class="ai-kb-suggestion"
+      role="group"
+      :aria-label="copy.followSuggestion"
+    >
+      <div class="ai-kb-suggestion-heading">
+        <AssistantIcon name="message-circle" :size="15" />
+        <strong>{{ copy.followSuggestion }}</strong>
+        <span :class="{ 'is-updated': changedDay }" :title="copy.date">{{
+          suggestion.asOf || copy.today
+        }}</span>
+      </div>
+      <p aria-live="polite">
+        <template v-if="changedParty"
+          >{{ suggestion.question.slice(0, changedParty.start) }}<mark>{{ changedParty.raw }}</mark
+          >{{ suggestion.question.slice(changedParty.end) }}</template
+        >
+        <template v-else>{{ suggestion.question }}</template>
+      </p>
+      <div class="ai-kb-suggestion-actions">
+        <button type="button" class="ai-kb-keep" @click="keepOriginal">
+          {{ copy.keepOriginal }}
+        </button>
+        <button ref="useDraft" type="button" class="ai-kb-use" @click="apply(suggestion)">
+          <AssistantIcon name="check" :size="14" />{{ copy.reviewDraft }}
+        </button>
+      </div>
+    </div>
     <div v-if="replacement" class="ai-kb-replace" role="group">
       <span>{{ copy.replace }}</span>
       <button
@@ -62,9 +100,11 @@
       </button>
       <button type="button" @click="apply(replacement)">{{ copy.use }}</button>
     </div>
-    <div v-if="notice || tooLong || missingDate" class="ai-kb-hint" role="status">
+    <div v-if="!suggestion && (notice || tooLong || missingDate)" class="ai-kb-hint" role="status">
       {{ tooLong ? copy.limit : missingDate ? copy.clarify : notice }}
-      <button v-if="retry && !tooLong" type="button" @click="ask">{{ copy.again }}</button>
+      <button v-if="retry && !tooLong && !editingParty" type="button" @click="ask">
+        {{ copy.again }}
+      </button>
     </div>
     <div class="ai-footer-input-row">
       <textarea
@@ -73,7 +113,7 @@
         class="ai-footer-textarea"
         :placeholder="copy.placeholder"
         :aria-label="copy.placeholder"
-        :readonly="pending"
+        :readonly="pending || editingParty"
         :aria-invalid="tooLong"
         rows="2"
         autocomplete="off"
@@ -81,9 +121,60 @@
         @paste.stop
         @input="edited"
       />
-      <div class="ai-kb-tools">
-        <label class="ai-kb-calendar" :class="{ required: missingDate }"
-          >{{ copy.date }}
+      <div
+        v-if="editingParty"
+        class="ai-kb-party-editor"
+        role="group"
+        :aria-label="copy.adjustPeople"
+      >
+        <div class="ai-kb-stepper">
+          <button
+            type="button"
+            :aria-label="copy.fewerPeople"
+            :disabled="!count || count <= 1"
+            @click="step(-1)"
+          >
+            −
+          </button>
+          <input
+            ref="numberInput"
+            v-model="countText"
+            type="text"
+            inputmode="numeric"
+            data-ai-fill-ignore
+            autocomplete="off"
+            :aria-label="copy.people"
+            :aria-invalid="!count"
+            @keydown="editKey"
+            @paste.stop
+            @input.stop
+          />
+          <button
+            type="button"
+            class="ai-kb-party-plus"
+            :aria-label="copy.morePeople"
+            :disabled="!count || count >= 9999"
+            @click="step(1)"
+          >
+            +
+          </button>
+        </div>
+        <button type="button" class="ai-kb-keep" @click="cancelParty">{{ copy.cancel }}</button>
+        <button
+          type="button"
+          class="ai-kb-party-apply"
+          :disabled="!updatedQuestion"
+          @click="commitParty"
+        >
+          {{ copy.apply }}
+        </button>
+        <small v-if="!updatedQuestion" role="status">{{
+          count ? copy.limit : copy.invalidPeople
+        }}</small>
+      </div>
+      <div v-show="!editingParty" class="ai-kb-tools">
+        <label class="ai-kb-calendar" :class="{ required: missingDate }">
+          <span>{{ copy.date }}</span>
           <input
             ref="calendar"
             v-model="asOf"
@@ -94,7 +185,7 @@
             max="9999-12-31"
             :disabled="pending"
             :aria-label="copy.date"
-            @input="edited"
+            @input="dateEdited"
           />
         </label>
         <button
@@ -105,10 +196,24 @@
           :title="copy.clearDate"
           @click="
             asOf = '';
-            edited();
+            clearFixedDay();
           "
         >
           <AssistantIcon name="x" :size="14" />
+        </button>
+        <button
+          v-if="party && !pending && !suggestion && !replacement"
+          ref="partyToggle"
+          class="ai-kb-party-toggle"
+          type="button"
+          :aria-label="copy.adjustPeople + ' · ' + party.size"
+          :title="copy.adjustPeople"
+          @click="openParty"
+        >
+          <AssistantIcon name="user" :size="14" />
+          <span>{{ copy.people }}</span
+          ><b>{{ party.size }}</b>
+          <AssistantIcon name="pencil" :size="12" />
         </button>
         <span v-if="question.length > 460">{{ question.length }}/512</span>
         <span class="ai-send-control">
@@ -128,7 +233,14 @@
             class="ai-send"
             :aria-label="sendLabel"
             :title="sendLabel"
-            :disabled="!question.trim() || missingDate || tooLong || !!replacement"
+            :disabled="
+              !question.trim() ||
+              missingDate ||
+              tooLong ||
+              !!replacement ||
+              !!suggestion ||
+              editingParty
+            "
             @click="ask"
           >
             <AssistantIcon name="arrow-up" :size="19" />
@@ -143,6 +255,13 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
 import { AiAssistantApiError, answerKnowledge, type KnowledgeAnswerResult } from '../utils/api';
+import {
+  findParty,
+  followUpDraft,
+  replaceParty,
+  partyValue,
+  type KnowledgeDraft as Draft,
+} from '../utils/knowledgeDraft';
 import type { KnowledgeLabels } from '../utils/knowledgeLabels';
 import AssistantIcon from './AssistantIcon.vue';
 import KnowledgeSources from './KnowledgeSources.vue';
@@ -156,7 +275,6 @@ const props = defineProps<{
   sendLabel: string;
   stopLabel: string;
 }>();
-type Draft = { question: string; asOf: string; requireDate?: boolean };
 type Turn = Draft & { id: number; result: KnowledgeAnswerResult };
 const viewport = ref<HTMLElement>();
 const input = ref<HTMLTextAreaElement>();
@@ -173,6 +291,47 @@ const announcement = ref('');
 const retry = ref(false);
 const active = shallowRef<AbortController | null>(null);
 const pending = computed(() => !!active.value);
+const useDraft = ref<HTMLButtonElement>();
+const partyToggle = ref<HTMLButtonElement>();
+const numberInput = ref<HTMLInputElement>();
+const countText = ref('');
+const count = computed(() => partyValue(countText.value));
+const party = computed(() => findParty(question.value));
+const editingParty = ref(false);
+const updatedQuestion = computed(() =>
+  party.value && count.value ? replaceParty(question.value, party.value, count.value) : null,
+);
+const keepShort = ref(false);
+const dayCleared = ref(false);
+const lastAnswer = computed(() => turns.value[turns.value.length - 1]?.result);
+const suggestion = computed(() => {
+  const last = lastAnswer.value;
+  if (
+    !last?.modelCalled ||
+    !last.refinement ||
+    keepShort.value ||
+    pending.value ||
+    editingParty.value ||
+    replacement.value ||
+    requireDate.value ||
+    tooLong.value ||
+    !['claims_model_checked', 'evidence_provided_unverified'].includes(last.groundingStatus)
+  )
+    return null;
+  const basis = last.refinement;
+  return followUpDraft(
+    question.value,
+    asOf.value,
+    dayCleared.value ? { ...basis, basis: 'DEFAULT' } : basis,
+  );
+});
+const changedParty = computed(() => {
+  const proposed = suggestion.value?.question;
+  return proposed && proposed !== lastAnswer.value?.refinement?.query ? findParty(proposed) : null;
+});
+const changedDay = computed(
+  () => !!suggestion.value?.asOf && suggestion.value.asOf !== lastAnswer.value?.refinement?.asOf,
+);
 let sequence = 0;
 
 function focus() {
@@ -183,13 +342,69 @@ function scroll() {
     if (viewport.value) viewport.value.scrollTop = viewport.value.scrollHeight;
   });
 }
+function keepOriginal() {
+  keepShort.value = true;
+  focus();
+}
+function dateEdited(event: Event) {
+  dayCleared.value = !(event.target as HTMLInputElement).value;
+  edited();
+}
+function clearFixedDay() {
+  dayCleared.value = true;
+  edited();
+}
+function openParty() {
+  if (!party.value || active.value) return;
+  countText.value = String(party.value.size);
+  editingParty.value = true;
+  void nextTick(() => {
+    numberInput.value?.focus();
+    numberInput.value?.select();
+  });
+}
+function step(delta: number) {
+  if (!count.value) return;
+  const next = count.value + delta;
+  if (next >= 1 && next <= 9999) countText.value = String(next);
+}
+function cancelParty() {
+  editingParty.value = false;
+  void nextTick(() => partyToggle.value?.focus({ preventScroll: true }));
+}
+function dismissEditor(event: KeyboardEvent) {
+  if (event.isComposing || event.keyCode === 229 || (!suggestion.value && !editingParty.value))
+    return;
+  event.preventDefault();
+  event.stopPropagation();
+  if (editingParty.value) cancelParty();
+  else keepOriginal();
+}
+function editKey(event: KeyboardEvent) {
+  if (event.isComposing || event.keyCode === 229) return;
+  if (!['ArrowUp', 'ArrowDown', 'Enter'].includes(event.key)) return;
+  event.preventDefault();
+  if (event.key === 'Enter') commitParty();
+  else step(event.key === 'ArrowUp' ? 1 : -1);
+}
+function commitParty() {
+  if (!editingParty.value || !updatedQuestion.value) return;
+  question.value = updatedQuestion.value;
+  edited();
+  keepShort.value = true;
+  focus();
+}
 function edited() {
+  editingParty.value = false;
+  keepShort.value = false;
   notice.value = '';
   retry.value = false;
   replacement.value = null;
 }
 function apply(draft: Draft) {
   edited();
+  dayCleared.value = false;
+  keepShort.value = true;
   question.value = draft.question;
   asOf.value = draft.asOf;
   requireDate.value = !!draft.requireDate;
@@ -233,6 +448,10 @@ function keydown(e: KeyboardEvent) {
   )
     return;
   e.preventDefault();
+  if (suggestion.value) {
+    useDraft.value?.focus();
+    return;
+  }
   void ask();
 }
 function cancel() {
@@ -273,7 +492,15 @@ function failed(error: unknown) {
 }
 
 async function ask() {
-  if (active.value || !question.value.trim() || tooLong.value || replacement.value) return;
+  if (
+    active.value ||
+    !question.value.trim() ||
+    tooLong.value ||
+    replacement.value ||
+    suggestion.value ||
+    editingParty.value
+  )
+    return;
   if (missingDate.value) {
     calendar.value?.focus();
     return;
@@ -286,6 +513,7 @@ async function ask() {
   const controller = new AbortController();
   active.value = controller;
   edited();
+  keepShort.value = true;
   announcement.value = '';
   scroll();
   const timeout = setTimeout(() => {
@@ -309,6 +537,8 @@ async function ask() {
     const turn = { ...draft, id: ++sequence, result };
     turns.value = [...turns.value.slice(-7), turn];
     question.value = '';
+    dayCleared.value = false;
+    keepShort.value = false;
     asOf.value = '';
     requireDate.value = false;
     announcement.value = props.copy[result.groundingStatus] + ' ' + result.answer.slice(0, 320);

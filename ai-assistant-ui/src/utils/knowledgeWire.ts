@@ -92,7 +92,7 @@ function isKnowledgeEvidence(value: unknown): value is KnowledgeEvidence {
   );
 }
 
-function isKnowledgeDate(value: unknown): value is string {
+export function isKnowledgeDate(value: unknown): value is string {
   if (typeof value !== 'string' || !/^(?!0000)[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(value))
     return false;
   const date = new Date(`${value}T00:00:00.000Z`);

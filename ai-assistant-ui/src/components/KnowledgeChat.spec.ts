@@ -79,6 +79,207 @@ afterEach(() => {
   localStorage.clear();
 });
 describe('knowledge chat', () => {
+  it('dismisses a suggestion with Escape and preserves the original short draft', async () => {
+    fetchMock.mockResolvedValueOnce(Response.json(checked));
+    const { wrapper, input, send } = open();
+    await input.setValue(rule);
+    await send();
+    await flushPromises();
+    await input.setValue('那3人呢？');
+    expect(wrapper.find('.ai-kb-suggestion').exists()).toBe(true);
+    await input.trigger('keydown', { key: 'Escape' });
+    await nextTick();
+    expect(input.element.value).toBe('那3人呢？');
+    expect(wrapper.find('.ai-kb-suggestion').exists()).toBe(false);
+    expect(document.activeElement).toBe(input.element);
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+  it('keeps IME composition from committing a suggestion or cancelling a count', async () => {
+    fetchMock.mockResolvedValueOnce(Response.json(checked));
+    const { wrapper, input, send } = open();
+    await input.setValue(rule);
+    await send();
+    await flushPromises();
+    await input.setValue('那3人呢？');
+    await input.trigger('keydown', { key: 'Enter', isComposing: true });
+    expect(wrapper.find('.ai-kb-suggestion').exists()).toBe(true);
+    await wrapper.get('.ai-kb-use').trigger('click');
+    await wrapper.get('.ai-kb-party-toggle').trigger('click');
+    await wrapper
+      .get('.ai-kb-stepper input')
+      .trigger('keydown', { key: 'Escape', isComposing: true });
+    expect(wrapper.find('.ai-kb-party-editor').exists()).toBe(true);
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+  it('shows the changed number, without reintroducing a manually cleared day', async () => {
+    fetchMock
+      .mockResolvedValueOnce(Response.json(checked))
+      .mockResolvedValueOnce(Response.json(checked));
+    const { wrapper, input, send, date } = open();
+    await input.setValue(rule);
+    await send();
+    await flushPromises();
+    await wrapper.findAll('.ai-kb-actions button').at(-1)!.trigger('click');
+    await wrapper.get('button[aria-label="清除日期"]').trigger('click');
+    await input.setValue(rule + '\n那3人呢');
+    const review = wrapper.get('.ai-kb-suggestion');
+    expect(review.get('mark').text()).toBe('3');
+    expect(review.text()).toContain(knowledgeLabels.zh.today);
+    await review.get('.ai-kb-use').trigger('click');
+    expect((date.element as HTMLInputElement).value).toBe('');
+    await send();
+    expect(JSON.parse(fetchMock.mock.calls[1]![1]!.body as string)).toEqual({
+      collection: 'travel',
+      question: '3人同行的住宿标准',
+    });
+  });
+  it('keeps a confirmed correction through a failure and retries only the reviewed request', async () => {
+    fetchMock
+      .mockResolvedValueOnce(Response.json(checked))
+      .mockRejectedValueOnce(new Error('private detail'))
+      .mockResolvedValueOnce(Response.json(checked));
+    const { wrapper, input, send, date } = open();
+    await input.setValue(rule);
+    await send();
+    await flushPromises();
+    await input.setValue('那3人呢？');
+    await wrapper.get('.ai-kb-use').trigger('click');
+    await send();
+    await flushPromises();
+    expect(input.element.value).toBe('3人同行的住宿标准');
+    expect((date.element as HTMLInputElement).value).toBe('2025-07-01');
+    expect(wrapper.text()).not.toContain('private detail');
+    await wrapper.get('.ai-kb-hint button').trigger('click');
+    await flushPromises();
+    expect(fetchMock.mock.calls[2]![1]!.body).toBe(fetchMock.mock.calls[1]![1]!.body);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+  it('never sends an unfinished count and ignores Enter during composition', async () => {
+    const { wrapper, input, send } = open();
+    await input.setValue(rule);
+    await wrapper.get('.ai-kb-party-toggle').trigger('click');
+    const editor = wrapper.get('.ai-kb-party-editor input');
+    await editor.setValue('2.5');
+    await editor.trigger('keydown', { key: 'Enter' });
+    await send();
+    expect(input.element.value).toBe(rule);
+    expect(wrapper.get('.ai-kb-party-apply').attributes('disabled')).toBeDefined();
+    await editor.setValue('3');
+    await editor.trigger('keydown', { key: 'Enter', isComposing: true });
+    expect(input.element.value).toBe(rule);
+    await editor.trigger('keydown', { key: 'Enter' });
+    expect(input.element.value).toBe('3人同行的住宿标准');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+  it.each([
+    ['那3个人呢？', '3人同行的住宿标准', '2025-07-01'],
+    ['改为 ４ 人', '4人同行的住宿标准', '2025-07-01'],
+    ['那2025-08-03呢？', rule, '2025-08-03'],
+    ['换成2025年8月3日', rule, '2025-08-03'],
+  ])(
+    'offers a local, editable correction for %s without automatically sending',
+    async (short, expected, day) => {
+      fetchMock
+        .mockResolvedValueOnce(Response.json(checked))
+        .mockResolvedValueOnce(Response.json(checked));
+      const { wrapper, input, date, send } = open();
+      await input.setValue(rule);
+      await send();
+      await flushPromises();
+      await input.setValue(short);
+      const review = wrapper.get('.ai-kb-suggestion');
+      expect(review.text()).toContain(expected);
+      expect(wrapper.find('.ai-kb-actions').exists()).toBe(false);
+      expect(review.text()).toContain(day);
+      expect(review.text()).not.toContain('680');
+      await input.trigger('keydown', { key: 'Enter' });
+      expect(fetchMock).toHaveBeenCalledOnce();
+      await review.get('.ai-kb-use').trigger('click');
+      expect(wrapper.find('.ai-kb-actions').exists()).toBe(true);
+      expect(input.element.value).toBe(expected);
+      expect((date.element as HTMLInputElement).value).toBe(day);
+      expect(fetchMock).toHaveBeenCalledOnce();
+      await send();
+      await flushPromises();
+      expect(JSON.parse(fetchMock.mock.calls[1]![1]!.body as string)).toEqual({
+        question: expected,
+        asOf: day,
+        collection: 'travel',
+      });
+      expect(JSON.stringify(localStorage)).not.toMatch(/680|住宿|出差/);
+    },
+  );
+  it('allows the short draft to be sent on its own, without inheriting a date', async () => {
+    fetchMock
+      .mockResolvedValueOnce(Response.json(checked))
+      .mockResolvedValueOnce(Response.json(checked));
+    const { wrapper, input, send } = open();
+    await input.setValue(rule);
+    await send();
+    await flushPromises();
+    await input.setValue('3人呢');
+    await wrapper.get('.ai-kb-suggestion .ai-kb-keep').trigger('click');
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(input.element.value).toBe('3人呢');
+    await send();
+    expect(JSON.parse(fetchMock.mock.calls[1]![1]!.body as string)).toEqual({
+      question: '3人呢',
+      collection: 'travel',
+    });
+  });
+  it('replaces a single count in the prefilled follow-up, with an explicit day change and no overwritten draft', async () => {
+    fetchMock.mockResolvedValueOnce(Response.json(checked));
+    const { wrapper, input, date, send } = open();
+    await input.setValue(rule);
+    await send();
+    await flushPromises();
+    await wrapper.findAll('.ai-kb-actions button').at(-1)!.trigger('click');
+    await input.setValue(rule + '\n改成3位');
+    await date.setValue('2025-09-11');
+    await wrapper.get('.ai-kb-suggestion .ai-kb-use').trigger('click');
+    expect(input.element.value).toBe('3人同行的住宿标准');
+    expect((date.element as HTMLInputElement).value).toBe('2025-09-11');
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+  it('updates the number locally, keeps the date requirement and restores focus when cancelled', async () => {
+    fetchMock.mockResolvedValueOnce(Response.json(clarification));
+    const { wrapper, input, send, date } = open();
+    await input.setValue('昨天到今天，' + rule);
+    await send();
+    await flushPromises();
+    const toggle = wrapper.get('.ai-kb-party-toggle');
+    await toggle.trigger('click');
+    await wrapper.get('.ai-kb-party-plus').trigger('click');
+    expect(input.element.value).toBe(rule);
+    await wrapper.get('.ai-kb-party-editor input').trigger('keydown', { key: 'Escape' });
+    expect(input.element.value).toBe(rule);
+    expect(document.activeElement).toBe(toggle.element);
+    await toggle.trigger('click');
+    await wrapper.get('.ai-kb-party-plus').trigger('click');
+    await wrapper.get('.ai-kb-party-apply').trigger('click');
+    expect(input.element.value).toBe('3人同行的住宿标准');
+    expect(wrapper.get('.ai-send').attributes('disabled')).toBeDefined();
+    expect((date.element as HTMLInputElement).value).toBe('');
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+  it('never treats a new topic as a short correction, or uses an earlier answer after denial', async () => {
+    fetchMock
+      .mockResolvedValueOnce(Response.json(checked))
+      .mockResolvedValueOnce(Response.json({}, { status: 403 }));
+    const { wrapper, input, send } = open();
+    await input.setValue(rule);
+    await send();
+    await flushPromises();
+    await input.setValue('新话题，3人的会议室');
+    expect(wrapper.find('.ai-kb-suggestion').exists()).toBe(false);
+    await send();
+    await flushPromises();
+    await input.setValue('3人呢？');
+    expect(wrapper.find('.ai-kb-suggestion').exists()).toBe(false);
+    expect(wrapper.text()).not.toContain('住宿');
+    expect(document.body.querySelector('.ai-kb-suggestion')).toBeNull();
+    expect(JSON.stringify(localStorage)).not.toContain('680');
+  });
   it('aborts private requests on unmount without retrying or showing late responses', async () => {
     let reply!: (value: Response) => void;
     fetchMock.mockReturnValueOnce(
