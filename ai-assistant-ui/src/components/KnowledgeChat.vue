@@ -36,9 +36,6 @@
             {{ turn.result.refinement.asOf }}
           </time>
         </div>
-        <p class="ai-kb-answer">
-          {{ turn.result.answer.slice(0, turn.result.refinement?.sourceListStart) }}
-        </p>
         <KnowledgeSources :result="turn.result" :copy="copy" />
         <div v-if="!pending && !suggestion && !editingParty" class="ai-kb-actions">
           <button type="button" @click="prepare(turn, false)">

@@ -107,7 +107,7 @@ try {
             if (stale) {
                 await page.locator('.ai-kb-hint button').waitFor();
                 assert.equal(await page.locator('.ai-kb-hint button').innerText(), '重试');
-                assert.equal(await page.locator('.ai-kb-state.checked, .ai-kb-source mark').count(), 0);
+                assert.equal(await page.locator('.ai-kb-state.checked, .ai-kb-source mark, .ai-kb-cite').count(), 0);
                 assert.equal(await page.locator('.ai-kb-turn').count(), 0);
                 assert.ok(!JSON.stringify(result).includes(quote));
                 for (const field of ['answer', 'claims', 'evidence', 'groundingStatus']) {
@@ -128,11 +128,32 @@ try {
                 assert.equal(start, Array.from(source.slice(0, start)).length + 1);
                 assert.equal(citation.quoteCharStart, evidence.charStart + start);
                 assert.equal(citation.quoteCharEnd, citation.quoteCharStart + quote.length);
-                await page.locator('.ai-kb-source summary').click();
+                const link = page.locator('.ai-kb-answer .ai-kb-cite');
+                assert.equal(await link.count(), 1);
+                assert.ok((await link.getAttribute('aria-label')).includes(evidence.sourceName));
+                await link.press('Enter');
+                const activeQuote = page.locator('.ai-kb-source mark[data-current]');
+                await activeQuote.waitFor();
+                assert.equal(await activeQuote.innerText(), quote);
+                assert.ok(await activeQuote.evaluate(el => el === document.activeElement));
                 assert.equal(await page.locator('.ai-kb-source mark').count(), 1);
                 assert.equal(await page.locator('.ai-kb-source mark').innerText(), quote);
                 assert.equal(await page.locator('.ai-kb-source p').innerText(), source);
+                assert.match(await page.locator('.ai-kb-active-source').innerText(), new RegExp('v' + version + '\\b'));
+                assert.equal(await page.locator('.ai-kb-source summary').isVisible(), false);
+                await page.keyboard.press('Escape');
+                assert.ok(await link.evaluate(el => el === document.activeElement));
+                assert.equal(await page.locator('.ai-kb-source[open]').count(), 0);
+                await page.setViewportSize({ width: 360, height: 740 });
+                await link.click();
+                await activeQuote.waitFor();
+                assert.ok(await page.locator('.ai-kb-body').evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+                await page.locator('.ai-kb-return').click();
+                assert.equal(await page.locator('.ai-kb-source[open]').count(), 0);
+                // The original manual disclosure remains available for context.
+                await page.locator('.ai-kb-source summary').click();
                 assert.match(await page.locator('.ai-kb-locator').innerText(), new RegExp('v' + version + '\\b'));
+                assert.equal(await page.locator('.ai-kb-source mark').innerText(), quote);
                 await page.locator('.ai-knowledge-toggle').click();
                 await page.locator('.ai-knowledge-toggle').click();
                 await page.locator('.ai-kb-footer textarea').waitFor();
