@@ -33,8 +33,7 @@ import org.springframework.web.server.ResponseStatusException;
 /** Authorized persistent retrieval with lexical search and an optional real embedding provider. */
 public class KnowledgeService {
     private static final ObjectMapper CONTEXT_MAPPER = new ObjectMapper();
-    private static final Pattern TERMS =
-            Pattern.compile("[a-z0-9]+(?:[-_./][a-z0-9]+)*|\\p{IsHan}+");
+    static final Pattern TERMS = Pattern.compile("[a-z0-9]+(?:[-_./][a-z0-9]+)*|\\p{IsHan}+");
     private static final Set<String> STOP_TERMS = Set.of("the", "is", "a", "an", "of", "to", "and");
     private static final String OMITTED_LIMITATIONS =
             "Additional source extraction limitations were omitted to bound the response";
@@ -706,6 +705,7 @@ public class KnowledgeService {
             int requestedLimit,
             KnowledgeApplicability applicability) {
         checkContextCancellation();
+        String key = KnowledgeDocumentLookup.requiredKey(query);
         if (!rerankingEnabled()) {
             return retrieve(
                     scope,
@@ -713,7 +713,8 @@ public class KnowledgeService {
                     query,
                     Math.min(properties.getMaxSearchResults(), Math.max(1, requestedLimit)),
                     null,
-                    applicability);
+                    applicability,
+                    key);
         }
         String selected = collection(collection);
         var candidates =
@@ -723,7 +724,8 @@ public class KnowledgeService {
                         query,
                         properties.getReranking().getCandidateLimit(),
                         null,
-                        applicability);
+                        applicability,
+                        key);
         java.util.Optional<String> revision;
         synchronized (this) {
             revision = store.revision(scope);
@@ -761,6 +763,17 @@ public class KnowledgeService {
             int limit,
             String requestedMode,
             KnowledgeApplicability applicability) {
+        return retrieve(scope, collection, query, limit, requestedMode, applicability, null);
+    }
+
+    private KnowledgeModels.SearchResult retrieve(
+            KnowledgeModels.Scope scope,
+            String collection,
+            String query,
+            int limit,
+            String requestedMode,
+            KnowledgeApplicability applicability,
+            String requiredKey) {
         checkContextCancellation();
         String selected = collection(collection);
         if (query == null || query.isBlank() || query.length() > 512)
@@ -782,6 +795,13 @@ public class KnowledgeService {
             checkContextCancellation();
             if (hybrid) {
                 int candidates = Math.max(20, limit * 4);
+                java.util.function.Predicate<KnowledgeModels.Evidence> exact =
+                        requiredKey == null
+                                ? evidence -> true
+                                : index(scope, selected)
+                                        .exactEvidence(
+                                                requiredKey,
+                                                doc -> applicability.applies(doc.policy()));
                 var vectors =
                         semantic.searchSnapshot(
                                 scope,
@@ -791,13 +811,16 @@ public class KnowledgeService {
                                 () -> documents(scope, selected),
                                 prepared -> refreshEmbeddings(scope, prepared),
                                 () -> store.revision(scope),
-                                evidence -> applicability.applies(evidence.policy()));
+                                evidence ->
+                                        applicability.applies(evidence.policy())
+                                                && exact.test(evidence));
                 var lexical =
                         index(scope, selected)
                                 .search(
                                         queryTerms,
                                         candidates,
-                                        document -> applicability.applies(document.policy()));
+                                        document -> applicability.applies(document.policy()),
+                                        requiredKey);
                 revision = vectors.revision();
                 retrieved =
                         checkedResult(
@@ -827,7 +850,8 @@ public class KnowledgeService {
                                                                 limit,
                                                                 document ->
                                                                         applicability.applies(
-                                                                                document.policy())),
+                                                                                document.policy()),
+                                                                requiredKey),
                                         LIMITATIONS),
                                 revision,
                                 applicability,
@@ -889,11 +913,12 @@ public class KnowledgeService {
             String collection,
             KnowledgeModels.SearchResult search,
             KnowledgeApplicability applicability) {
+        String key = KnowledgeDocumentLookup.lookupKey(search);
         if (getClass() != KnowledgeService.class
                 || !properties.isContextExpansionEnabled()
                 || !(store instanceof FileKnowledgeStore)
                 || declaredComparison(applicability)
-                || !KnowledgeDocumentLookup.candidate(search)) return java.util.Optional.empty();
+                || key == null) return java.util.Optional.empty();
         checkContextCancellation();
         String selected = collection(collection);
         var revision = store.revision(scope);
@@ -906,9 +931,7 @@ public class KnowledgeService {
             return java.util.Optional.empty();
         var match =
                 cached.index()
-                        .uniqueMention(
-                                search.query().strip(),
-                                document -> applicability.applies(document.policy()));
+                        .uniqueMention(key, document -> applicability.applies(document.policy()));
         checkContextCancellation();
         return match.flatMap(document -> KnowledgeDocumentLookup.fromDocument(search, document))
                 .map(
@@ -1043,7 +1066,7 @@ public class KnowledgeService {
         checkContextCancellation();
     }
 
-    private static void checkContextCancellation() {
+    static void checkContextCancellation() {
         var control = com.aiassistant.execution.TaskExecutionControl.current();
         if (control != null) control.check();
         if (Thread.currentThread().isInterrupted())

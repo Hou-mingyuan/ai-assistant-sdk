@@ -132,7 +132,7 @@ public final class KnowledgeContextSelector {
             int maxContextChars) {
         var lookup = questionLookup(search);
         var document =
-                finalLimit <= 0 || !KnowledgeDocumentLookup.candidate(lookup)
+                finalLimit <= 0 || KnowledgeDocumentLookup.lookupKey(lookup) == null
                         ? java.util.Optional.<KnowledgeService.DocumentMatch>empty()
                         : knowledge.documentContext(scope, collection, lookup, applicability);
         var selected =
@@ -155,11 +155,12 @@ public final class KnowledgeContextSelector {
                 });
     }
 
-    // Only the lookup key can omit a single attached question mark. Preserve the actual
-    // search, model question and original hits, including the strict key grammar in candidate().
+    // Use only the exact key for the bounded document lookup. Preserve the original
+    // question for the reranker and the model, as well as all actual retrieval scores.
     private static KnowledgeModels.SearchResult questionLookup(
             KnowledgeModels.SearchResult search) {
         String query = search.query();
+        if (KnowledgeDocumentLookup.questionKey(query) != null) return search;
         if (query == null
                 || query.length() < 2
                 || query.length() > 129
