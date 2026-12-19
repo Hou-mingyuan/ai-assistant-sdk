@@ -205,6 +205,33 @@ class KnowledgeDateAnswerAcceptanceTest {
         assertEquals(rule, rule.substring(citation.quoteCharStart(), citation.quoteCharEnd()));
     }
 
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "本月1日到15日",
+                "上周到这周",
+                "今年5月到7月",
+                "上海2025/07/01至2025/07/03",
+                "从昨天起到今天为止",
+                "上个月初到本月末"
+            })
+    void noRequestOrRetrievalBeforeAWindowIsReplacedByAConfirmedDay(String window) {
+        var f = fixture(true, true, "Asia/Hong_Kong");
+        f.ingest("stay.txt", "上海2人同行的住宿标准每晚680元。", new KnowledgePolicy("stay", "2025-07-01", null));
+        int embedded = f.embeddings.get();
+        var result =
+                f.answers.answer(OWNER, null, window + "，2人同行的住宿标准", 1, null, null, "2024-01-01");
+        assertEquals("date_clarification", result.groundingStatus());
+        assertFalse(result.modelCalled());
+        assertTrue(result.evidence().isEmpty());
+        assertNull(result.refinement().asOf());
+        assertTrue(result.refinement().query().contains("2人同行的住宿标准"));
+        assertEquals(0, f.retrievals.get());
+        assertEquals(embedded, f.embeddings.get());
+        assertTrue(f.ranked.isEmpty());
+        verifyNoInteractions(f.llm);
+    }
+
     @Test
     void structuredContradictionClarifiesButInvalidStructuredDateRemains400() {
         var f = fixture(false, false, "UTC");
