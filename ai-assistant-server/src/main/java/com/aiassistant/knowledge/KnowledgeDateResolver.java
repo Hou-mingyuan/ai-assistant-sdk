@@ -21,7 +21,7 @@ public final class KnowledgeDateResolver {
     private static final Pattern NUMERIC_DATE =
             Pattern.compile("[0-9０-９]{1,5}(?:[-/.年月][0-9０-９]{1,4})*(?:[年月日号-])?");
     private static final Pattern QUANTITY =
-            Pattern.compile("[0-9０-９]+(?:[.．-][0-9０-９]+)?\\s*[人名位晚天间元万亿%％]");
+            Pattern.compile("[0-9０-９]+(?:[.．-][0-9０-９]+)?\\s*(?:[个多余]\\s*人|[人名位晚天间元万亿%％])");
     private static final Pattern CHINESE_DATE =
             Pattern.compile("([0-9]{4})\\s*年\\s*([0-9]{1,2})\\s*月\\s*([0-9]{1,2})\\s*日");
     private static final String WEEKDAY = "(?:上|本|这|下)(?:周|星期)[一二三四五六日天]";
