@@ -3,6 +3,7 @@ package com.aiassistant.knowledge;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -71,6 +72,24 @@ final class KnowledgeLexicalIndex {
         return chars;
     }
 
+    /**
+     * Build the dense acceptance set from the same exact postings as the lexical path. No second
+     * full-text scan, and a candidate from a different version cannot match.
+     */
+    Predicate<KnowledgeModels.Evidence> exactEvidence(
+            String key, Predicate<KnowledgeModels.Document> eligibility) {
+        record Reference(String id, int version, String chunkId) {}
+        Set<Reference> allowed = new HashSet<>();
+        for (int ordinal : postings.getOrDefault(key, List.of())) {
+            KnowledgeService.checkContextCancellation();
+            var item = candidates.get(ordinal);
+            var doc = item.document();
+            if (eligibility.test(doc) && KnowledgeDocumentLookup.wholeToken(doc, item.chunk(), key))
+                allowed.add(new Reference(doc.id(), doc.version(), item.chunk().id()));
+        }
+        return e -> allowed.contains(new Reference(e.documentId(), e.version(), e.chunkId()));
+    }
+
     /** Inspect the entire posting before top-k truncation. Even a second mention is ambiguous. */
     Optional<KnowledgeModels.Document> uniqueMention(
             String key, Predicate<KnowledgeModels.Document> eligibility) {
@@ -92,6 +111,14 @@ final class KnowledgeLexicalIndex {
 
     List<KnowledgeModels.Evidence> search(
             Set<String> terms, int limit, Predicate<KnowledgeModels.Document> eligibility) {
+        return search(terms, limit, eligibility, null);
+    }
+
+    List<KnowledgeModels.Evidence> search(
+            Set<String> terms,
+            int limit,
+            Predicate<KnowledgeModels.Document> eligibility,
+            String requiredKey) {
         java.util.Objects.requireNonNull(eligibility, "Knowledge document eligibility is required");
         if (limit < 0)
             throw new IllegalArgumentException("Knowledge result limit must be non-negative");
@@ -101,7 +128,9 @@ final class KnowledgeLexicalIndex {
         for (String term : terms) {
             var posting = postings.get(term);
             if (posting == null) continue;
-            matches.addAll(posting);
+            // Topical terms still contribute to BM25 within the requested key's posting.
+            // Intersecting after top-k could drop the only exact hit in a crowded collection.
+            if (requiredKey == null || requiredKey.equals(term)) matches.addAll(posting);
             int df = posting.size();
             weights.add(
                     new WeightedTerm(
@@ -111,8 +140,12 @@ final class KnowledgeLexicalIndex {
         var best = new PriorityQueue<>(RANKING.reversed());
         int encounter = 0;
         for (int ordinal : matches) {
+            if (requiredKey != null) KnowledgeService.checkContextCancellation();
             var candidate = candidates.get(ordinal);
             if (!eligibility.test(candidate.document())) continue;
+            if (requiredKey != null
+                    && !KnowledgeDocumentLookup.wholeToken(
+                            candidate.document(), candidate.chunk(), requiredKey)) continue;
             double score = 0;
             for (var term : weights) {
                 int tf = candidate.frequencies().getOrDefault(term.text(), 0);

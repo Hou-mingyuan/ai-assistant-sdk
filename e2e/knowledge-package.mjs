@@ -56,6 +56,14 @@ assert.equal(answer.evidence[0].version, second.version);
 assert.equal(answer.evidence[0].text, hit.text);
 assert.equal(answer.refinement.query,'2人同行的上海住宿 ROOM-210');
 assert.equal(answer.refinement.asOf,'2025-07-01');
+// A related title must not substitute for a missing or partial identifier.
+for (const id of ['ROOM-211','ROOM-21','ROOM-210-PLUS']) {
+  const absent = await ask('截至2025-07-01，2人同行的上海住宿 ' + id);
+  assert.equal(absent.groundingStatus,'no_evidence');
+  assert.equal(absent.modelCalled,false);
+  assert.deepEqual(absent.evidence,[]);
+  assert.ok(!absent.answer.includes('680'));
+}
 if (process.argv[3]) {
   const {checkWidget}=await import(pathToFileURL(process.argv[3]).href);
   await checkWidget(base,collection);
