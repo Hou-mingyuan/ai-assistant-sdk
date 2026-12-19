@@ -229,6 +229,33 @@ describe('directOpenAi helpers', () => {
     }
   });
 
+  it.each([
+    new Error('cannot read C:/synthetic/private/attachment.txt'),
+    'cannot read C:/synthetic/private/attachment.txt',
+  ])('returns a safe, retryable result when text reading rejects (%s)', async (reason) => {
+    const file = new File(['synthetic'], 'notes.txt', { type: 'text/plain' });
+    Object.defineProperty(file, 'text', {
+      value: vi.fn().mockRejectedValueOnce(reason).mockResolvedValueOnce('synthetic'),
+    });
+    await expect(readTextFileForDirectQa(file)).resolves.toEqual({
+      ok: false,
+      error: '读取文件失败，请重新选择文件。',
+    });
+    const retried = await readTextFileForDirectQa(file);
+    expect(retried).toMatchObject({ ok: true, promptText: expect.stringContaining('synthetic') });
+  });
+
+  it('retains the existing cap of 48,000 text characters after a successful read', async () => {
+    const file = new File(['x'.repeat(48_000) + 'AFTER_LIMIT'], 'long.txt');
+    const result = await readTextFileForDirectQa(file, ' summarize ');
+    expect(result.ok).toBe(true);
+    if (!result.ok) throw new Error(result.error);
+    expect(result.promptText).toContain('问题：summarize');
+    expect(result.promptText).toContain('x'.repeat(48_000));
+    expect(result.promptText).toContain('已截断');
+    expect(result.promptText).not.toContain('AFTER_LIMIT');
+  });
+
   it('supports Anthropic Messages and Google Gemini protocols for endpoints, models, and streaming', async () => {
     expect(resolveProviderEndpoint('https://api.anthropic.com', 'anthropic', 'chat')).toBe(
       'https://api.anthropic.com/v1/messages',
