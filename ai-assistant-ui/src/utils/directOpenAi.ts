@@ -664,7 +664,12 @@ export async function readTextFileForDirectQa(
         '浏览器直连支持文本、Markdown、CSV/TSV、日志、JSON、XML、HTML、YAML；PDF/Word/Excel 请在设置中开启「通过 Spring Boot 后端安全转发」。',
     };
   }
-  const rawText = await file.text();
+  let rawText: string;
+  try {
+    rawText = await file.text();
+  } catch {
+    return { ok: false, error: '读取文件失败，请重新选择文件。' };
+  }
   const truncated =
     rawText.length > MAX_DIRECT_TEXT_FILE_CHARS
       ? `${rawText.slice(0, MAX_DIRECT_TEXT_FILE_CHARS)}\n\n...[已截断，仅展示前 ${MAX_DIRECT_TEXT_FILE_CHARS} 字符]`
