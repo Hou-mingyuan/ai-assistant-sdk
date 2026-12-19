@@ -160,6 +160,10 @@ class KnowledgeDateResolverTest {
                 "２人同行的住宿标准",
                 "3晚的住宿报销标准",
                 "1000人参会的住宿标准",
+                "1000个人参会的住宿标准",
+                "1000多人参会的住宿标准",
+                "1000余人参会的住宿标准",
+                "１０００ 个 人参会的住宿标准",
                 "1500元的报销限额",
                 "600.50元的住宿发票",
                 "2-3人出差如何报销",
@@ -172,6 +176,19 @@ class KnowledgeDateResolverTest {
         assertEquals(query, selected.query());
         assertFalse(selected.needsClarification());
         assertEquals("2025-07-01", selected.asOf());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"2026", "2026年", "2026-01-01"})
+    void realSecondDatesStillClarifyWithoutConsumingASeparatedHeadcount(String secondDate) {
+        var resolver = resolver();
+        var inherited = resolver.resolve("住宿标准", "2024-05-01", null);
+        var selected =
+                resolver.resolve("截至2025-07-01，" + secondDate + "，1000余人参会的住宿标准", null, inherited);
+        assertTrue(selected.needsClarification());
+        assertNull(selected.asOf());
+        assertEquals("1000余人参会的住宿标准", selected.query());
+        assertThrows(IllegalStateException.class, selected::applicability);
     }
 
     @Test
