@@ -114,6 +114,32 @@ export async function checkWidget(base, collection) {
         assert.equal(await input.inputValue(), "2人同行的上海住宿 ROOM-210\n");
         assert.equal(await date.inputValue(), "2025-07-01");
         assert.equal(requests.length, 2);
+        // A short follow-up must never reuse the previous explicit policy day
+        // when the user has entered a range. No evidence is shown for this turn.
+        const followUp = "上个月初到本月末，3位同行的上海住宿 ROOM-210";
+        await input.fill(followUp);
+        await input.press("Enter");
+        const third = get(".ai-kb-turn").nth(2);
+        await third.waitFor();
+        assert.equal(await third.locator(".ai-kb-source").count(), 0);
+        assert.equal(await date.inputValue(), "");
+        assert.equal(await input.inputValue(), "3位同行的上海住宿 ROOM-210");
+        assert.ok(await get(".ai-kb-footer .ai-send").isDisabled());
+        assert.deepEqual(requests[2], { collection, question: followUp, asOf: "2025-07-01" });
+        await input.press("Enter");
+        assert.equal(requests.length, 3);
+        await date.fill("2025-07-02");
+        assert.equal(requests.length, 3);
+        await get(".ai-kb-footer .ai-send").click();
+        const fourth = get(".ai-kb-turn").nth(3);
+        await fourth.locator(".ai-kb-source summary").click();
+        assert.equal(await fourth.locator(".ai-kb-source p").innerText(), "ROOM-210 上海住宿 680 元");
+        assert.deepEqual(requests[3], {
+            collection,
+            question: "3位同行的上海住宿 ROOM-210",
+            asOf: "2025-07-02",
+        });
+        assert.equal(requests.length, 4);
         assert.ok(
             await get(".ai-panel").evaluate(
                 (el) => el.scrollWidth <= el.clientWidth + 1,

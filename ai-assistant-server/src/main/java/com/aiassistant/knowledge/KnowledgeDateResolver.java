@@ -20,23 +20,76 @@ public final class KnowledgeDateResolver {
     private static final Pattern DEFAULT_DAY_REPLY = Pattern.compile("(?:恢复|改回)默认日期[。.!！]?");
     private static final Pattern NUMERIC_DATE =
             Pattern.compile("[0-9０-９]{1,5}(?:[-/.年月][0-9０-９]{1,4})*(?:[年月日号-])?");
+    private static final String COUNT = "[0-9０-９]+(?:[.．][0-9０-９]+)?";
     private static final Pattern QUANTITY =
-            Pattern.compile("[0-9０-９]+(?:[.．-][0-9０-９]+)?\\s*(?:[个多余]\\s*人|[人名位晚天间元万亿%％])");
+            Pattern.compile(
+                    COUNT
+                            + "(?:\\s*[-—–~～至到]\\s*"
+                            + COUNT
+                            + ")?\\s*"
+                            + "(?:[个多余]\\s*[人名位]|[人名位晚天间元万亿%％家张笔件个份]|公里)");
     private static final Pattern CHINESE_DATE =
             Pattern.compile("([0-9]{4})\\s*年\\s*([0-9]{1,2})\\s*月\\s*([0-9]{1,2})\\s*日");
     private static final String WEEKDAY = "(?:上|本|这|下)(?:周|星期)[一二三四五六日天]";
+    // These endpoints identify an interval, never a date to select silently. A standalone
+    // month/day inside a topic might still be a contract date or part of a document title.
+    private static final String DAY_NUMBER = "(?:[0-9０-９]{1,2}|[一二三四五六七八九十]{1,3})";
+    private static final String DAY_PART = DAY_NUMBER + "\\s*[日号]";
+    private static final String CALENDAR_YEAR = "(?:[0-9０-９]{4}\\s*年|今年|去年|前年|明年)";
+    private static final String MONTH_POSITION = "(?:初|底|末|上旬|中旬|下旬|第一天|最后一天)";
+    // In "七月1–3日" only the last day has a unit. Require that unit to avoid
+    // consuming a quantity in "7月1-3人出差".
+    private static final String DAY_IN_MONTH =
+            "(?:\\s*(?:"
+                    + DAY_PART
+                    + "|"
+                    + DAY_NUMBER
+                    + "(?=\\s*[-—–~～至到]\\s*"
+                    + DAY_PART
+                    + "))|"
+                    + MONTH_POSITION
+                    + ")?";
+    private static final String MONTH_PART =
+            "(?:" + CALENDAR_YEAR + "\\s*)?" + DAY_NUMBER + "\\s*月" + DAY_IN_MONTH;
+    private static final String PERIOD =
+            "(?:[上下]半年|(?:[上这下]个?|本)(?:季度|星期|周|月)" + DAY_IN_MONTH + ")";
+    private static final Pattern CALENDAR_END =
+            Pattern.compile(
+                    "(?:"
+                            + MONTH_PART
+                            + "|"
+                            + DAY_PART
+                            + "|"
+                            + PERIOD
+                            + "|"
+                            + CALENDAR_YEAR
+                            + "|月?"
+                            + MONTH_POSITION
+                            + "|周末)");
+    private static final Pattern PERIOD_BOUNDARY =
+            Pattern.compile("(?=$|[的，,；;。？?！!\\s]|住宿|餐补|报销(?!单)|出差|差旅|适用|执行)");
+    private static final Pattern RANGE_SUFFIX = Pattern.compile("(?:为止|止|结束|之间)");
+    private static final String TIME_OF_DAY = "(?:[T\\s]+[0-2]?[0-9]:[0-5][0-9](?::[0-5][0-9])?)";
+    private static final Pattern END_TIME = Pattern.compile(TIME_OF_DAY);
     private static final Pattern RANGE_START =
             Pattern.compile(
                     "(?<![A-Za-z0-9_])(?:(?:从|自|按照|按|截至|截止)\\s*)?(?:"
                             + String.join("|", RELATIVE_DAYS)
-                            + "|[0-9０-９]{4}-[0-9０-９]{1,2}-[0-9０-９]{1,2}|"
+                            + "|[0-9０-９]{4}[-/.][0-9０-９]{1,2}[-/.][0-9０-９]{1,2}|"
                             + CHINESE_DATE.pattern()
-                            + "|[0-9０-９]{1,2}月[0-9０-９]{1,2}[日号]|"
+                            + "|"
+                            + MONTH_PART
+                            + "|"
+                            + CALENDAR_YEAR
+                            + "|"
                             + WEEKDAY
-                            + "|(?<window>(?:最近|过去|未来|(?<![附接靠邻临])近)"
-                            + "(?:(?=[0-9０-９]{1,4}天[0-9０-９]{1,4}晚)"
+                            + "|(?<period>"
+                            + PERIOD
+                            + ")"
+                            + "|(?<window>(?:最近|过去|未来|(?<![附接靠邻临])近)\\s*"
+                            + "(?:(?=[0-9０-９]{1,4}\\s*天\\s*[0-9０-９]{1,4}\\s*晚)"
                             + "|(?:[0-9０-９]{1,4}|[一二两三四五六七八九十百]{1,5})"
-                            + "(?:天|周|个月)(?:以内|内)?))"
+                            + "\\s*(?:天|周|个月)(?:以内|内)?))"
                             + ")");
     private static final Pattern WEEKDAY_END =
             Pattern.compile("(?:" + WEEKDAY + "|(?:周|星期)[一二三四五六日天])");
@@ -54,7 +107,11 @@ public final class KnowledgeDateResolver {
             Pattern.compile("(?i)\\.(?:md|pdf|docx?|xlsx?|txt|csv|html?|json)(?:$|[^A-Za-z])");
     private static final Pattern RANGE =
             Pattern.compile(
-                    "^(?:的)?\\s*(?:(?<span>至|到|—|–|-|~|～|/)|以及|并且|而且|或者|还有|与|及|且|和|或|、|,|，)\\s*(?=[0-9０-９]|今|昨|前|明|去|现在|周|星期|上|本|这|下)");
+                    "^(?:"
+                            + TIME_OF_DAY
+                            + ")?(?:的)?\\s*(?:(?<span>(?:(?:开始|起)\\s*)?(?:一直\\s*)?(?:至|到|—|–|-|~|～|/))"
+                            + "|以及|并且|而且|或者|还有|与|及|且|和|或|、|,|，)\\s*"
+                            + "(?=[0-9０-９一二三四五六七八九十]|今|昨|前|明|去|现在|周|星期|上|本|这|下|月|中旬)");
     private static final Pattern SHORT_DAY =
             Pattern.compile("[0-9０-９]{1,2}(?=$|的|[\\s，,、；;：:。?？!！])");
     private final Clock clock;
@@ -298,7 +355,11 @@ public final class KnowledgeDateResolver {
         int next = range.end();
         boolean span = range.group("span") != null;
         int tokenEnd = temporalEnd(question, next, span);
-        return tokenEnd > next && (span || !filename(question, next, tokenEnd)) ? tokenEnd : end;
+        if (tokenEnd <= next || (!span && filename(question, next, tokenEnd))) return end;
+        var time = END_TIME.matcher(question).region(tokenEnd, question.length());
+        if (span && time.lookingAt()) tokenEnd = time.end();
+        var suffix = RANGE_SUFFIX.matcher(question).region(tokenEnd, question.length());
+        return span && suffix.lookingAt() ? suffix.end() : tokenEnd;
     }
 
     private static int temporalEnd(String question, int start, boolean span) {
@@ -309,6 +370,13 @@ public final class KnowledgeDateResolver {
             var weekday = WEEKDAY_END.matcher(tail);
             if (weekday.lookingAt()) return start + weekday.end();
         }
+        var calendar = CALENDAR_END.matcher(tail);
+        if (calendar.lookingAt()
+                && (span
+                        || PERIOD_BOUNDARY
+                                .matcher(tail)
+                                .region(calendar.end(), tail.length())
+                                .lookingAt())) return start + calendar.end();
         var chinese = CHINESE_DATE.matcher(tail);
         if (chinese.lookingAt()) {
             return start + chinese.end();
@@ -362,6 +430,8 @@ public final class KnowledgeDateResolver {
     }
 
     private static boolean filename(String question, int start, int end) {
+        if (question.lastIndexOf('《', start) > question.lastIndexOf('》', start)
+                && question.indexOf('》', end) >= 0) return true;
         String token = question.substring(start).split("[\\s，,；;：:。?？!！]", 2)[0];
         return FILE_SUFFIX.matcher(question.substring(end)).lookingAt()
                 || FILE_SUFFIX.matcher(token).find()
@@ -385,13 +455,21 @@ public final class KnowledgeDateResolver {
             int start = matcher.start();
             int end = joinedDateEnd(question, matcher.end());
             from = end;
-            if ((end == matcher.end() && matcher.group("window") == null)
+            if (start >= 2 && question.startsWith("每年", start - 2)) continue;
+            boolean period =
+                    matcher.group("period") != null
+                            && PERIOD_BOUNDARY
+                                    .matcher(question)
+                                    .region(end, question.length())
+                                    .lookingAt();
+            if ((end == matcher.end() && matcher.group("window") == null && !period)
                     || filename(question, start, end)) {
                 continue;
             }
             if (end < question.length() && question.charAt(end) == '的') {
                 end++;
             }
+            if (start > 0 && question.substring(0, start).matches("(?:请问|请|查询|查看)\\s*")) start = 0;
             // A partial numeric directive may have consumed just the first day and separator.
             if (covered(directives, start, end)) {
                 continue;
@@ -492,7 +570,7 @@ public final class KnowledgeDateResolver {
         }
         if (found != null
                 && found.invalid()
-                && candidate.substring(found.end()).matches("[A-Za-z0-9_:+-].*")) {
+                && candidate.substring(found.end()).matches("[A-Za-z0-9_:+.\\-]+")) {
             return new Directive(0, question.length(), null, null, true);
         }
         return null;

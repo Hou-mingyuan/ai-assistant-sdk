@@ -40,6 +40,14 @@ assert.equal(clarification.modelCalled,false);
 assert.equal(clarification.refinement.query,'住宿标准');
 assert.equal(clarification.refinement.basis,'CLARIFY');
 assert.deepEqual(clarification.evidence,[]);
+for (const window of ['本月1日到15日', '七月一日至三日', '今年5月到7月', '上周到这周']) {
+  const pending = await ask(window + '，2人3晚的上海住宿 ROOM-210', '2025-07-01');
+  assert.equal(pending.groundingStatus,'date_clarification');
+  assert.equal(pending.modelCalled,false);
+  assert.equal(pending.refinement.query,'2人3晚的上海住宿 ROOM-210');
+  assert.equal(pending.refinement.asOf ?? null, null);
+  assert.deepEqual(pending.evidence,[]);
+}
 const answer = await ask('截至2025-07-01，2人同行的上海住宿 ROOM-210');
 assert.equal(answer.groundingStatus,'evidence_provided_unverified');
 assert.equal(answer.modelCalled,true);
