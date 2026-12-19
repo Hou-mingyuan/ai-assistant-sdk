@@ -89,6 +89,8 @@ export function useAssistantKeyboard(opts: UseAssistantKeyboardOptions) {
     if (e.key !== 'Escape') return;
     const activeEl = document.activeElement as HTMLElement | null;
     if (activeEl?.dataset?.recallActive === 'true') return;
+    if (activeEl?.closest('.ai-kb-footer')?.querySelector('.ai-kb-party-editor, .ai-kb-suggestion'))
+      return;
     // Composer controls handle Escape before the panel.
     if (
       opts.panelRef.value?.querySelector(

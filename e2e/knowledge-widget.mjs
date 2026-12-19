@@ -140,6 +140,49 @@ export async function checkWidget(base, collection) {
             asOf: "2025-07-02",
         });
         assert.equal(requests.length, 4);
+        // These condition edits stay in the installed component until Send.
+        // Only the reviewed question is transmitted. No previous answer or citations.
+        await input.fill("那4人呢？");
+        const suggestion = get(".ai-kb-suggestion");
+        await suggestion.waitFor();
+        assert.equal(await suggestion.locator("mark").innerText(), "4");
+        assert.ok((await suggestion.innerText()).includes("2025-07-02"));
+        assert.ok(!(await suggestion.innerText()).includes("680"));
+        await input.press("Enter");
+        assert.equal(requests.length, 4);
+        await suggestion.locator(".ai-kb-use").press("Enter");
+        assert.equal(await input.inputValue(), "4位同行的上海住宿 ROOM-210");
+        assert.equal(await date.inputValue(), "2025-07-02");
+        const party = get(".ai-kb-party-toggle");
+        await party.click();
+        await get(".ai-kb-party-plus").click();
+        await page.keyboard.press("Escape");
+        assert.ok(await party.evaluate((button) => document.activeElement === button));
+        assert.equal(await input.inputValue(), "4位同行的上海住宿 ROOM-210");
+        await party.click();
+        const count = get(".ai-kb-party-editor input");
+        await count.fill("5");
+        await count.press("Enter");
+        assert.equal(requests.length, 4);
+        await input.press("Enter");
+        await get(".ai-kb-turn").nth(4).locator(".ai-kb-source").waitFor();
+        assert.deepEqual(requests[4], {
+            collection, question: "5位同行的上海住宿 ROOM-210", asOf: "2025-07-02",
+        });
+        await input.fill("换成2025年7月3日");
+        await suggestion.locator(".ai-kb-use").click();
+        assert.equal(await input.inputValue(), "5位同行的上海住宿 ROOM-210");
+        assert.equal(await date.inputValue(), "2025-07-03");
+        assert.equal(requests.length, 5);
+        await input.press("Enter");
+        await get(".ai-kb-turn").nth(5).locator(".ai-kb-source").waitFor();
+        assert.deepEqual(requests[5], {
+            collection, question: "5位同行的上海住宿 ROOM-210", asOf: "2025-07-03",
+        });
+        assert.equal(requests.length, 6);
+        assert.ok(await get(".ai-kb-footer").evaluate(
+            (el) => el.scrollWidth <= el.clientWidth + 1,
+        ));
         assert.ok(
             await get(".ai-panel").evaluate(
                 (el) => el.scrollWidth <= el.clientWidth + 1,
