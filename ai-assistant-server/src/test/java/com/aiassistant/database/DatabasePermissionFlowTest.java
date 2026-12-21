@@ -34,6 +34,24 @@ class DatabasePermissionFlowTest {
     private final ResultSet answer = mock(ResultSet.class);
     private MockedStatic<DriverManager> driver;
     private DatabaseQuestions service;
+    private static final String MULTIPLIED =
+            """
+       {"from":"orders","joins":["fk1"],"select":[
+        {"column":"orders.amount","aggregate":"SUM","as":"订单金额"},
+        {"column":"payments.amount","aggregate":"SUM","as":"收款金额"}],
+        "filters":[{"column":"orders.id","op":">","value":10},{"column":"payments.amount","op":">","value":5}],
+        "order":[{"as":"订单金额","direction":"DESC"}],"limit":8}
+       """;
+    private static final String REPAIRED =
+            """
+       {"from":"orders","preAggregates":[{"relation":"fk1","type":"INNER","as":"p",
+        "select":[{"column":"payments.amount","aggregate":"SUM","as":"net"}],
+        "filters":[{"column":"payments.amount","op":">","value":5}]}],
+        "select":[{"column":"orders.amount","aggregate":"SUM","as":"订单金额"},
+                  {"column":"p.net","aggregate":"SUM","as":"收款金额"}],
+        "filters":[{"column":"orders.id","op":">","value":10}],
+        "order":[{"as":"订单金额","direction":"DESC"}],"limit":8}
+       """;
 
     @BeforeEach
     void openFixture() throws Exception {
@@ -149,6 +167,251 @@ class DatabasePermissionFlowTest {
         verify(query).setObject(2, "red", Types.OTHER);
         verify(query).executeQuery();
         assertTrue(calls.get() >= 5);
+    }
+
+    @Test
+    void correctionPreservesEachFilterAndDoesNotSendRowRestrictionsToThePlanner() throws Exception {
+        AtomicInteger attempts = new AtomicInteger();
+        var table =
+                service.answer(
+                        "查库：汇总两种金额",
+                        "red",
+                        null,
+                        (p, q) -> {
+                            assertPrivate(p);
+                            assertPrivate(q);
+                            if (attempts.incrementAndGet() == 1) return MULTIPLIED;
+                            assertTrue(q.contains("重复累计"));
+                            return REPAIRED;
+                        });
+        assertEquals(2, attempts.get());
+        assertTrue(table.contains("120.00"));
+        assertTrue(sql.get().contains(" JOIN (SELECT "));
+        assertFalse(sql.get().contains("alice"));
+        var params = List.of("alice", "red", "5", "alice", "red", "10");
+        for (int i = 0; i < params.size(); i++)
+            verify(query).setObject(i + 1, params.get(i), Types.OTHER);
+        verify(query, times(1)).executeQuery();
+    }
+
+    @Test
+    void anIncompleteRepairIsAQuestionNotAnAmountOrAThirdPlan() throws Exception {
+        for (String second :
+                List.of(
+                        MULTIPLIED,
+                        PLAN,
+                        REPAIRED.replace("INNER", "LEFT"),
+                        REPAIRED.replace("\"value\":5", "\"value\":7"),
+                        REPAIRED.replace("\"value\":10", "\"value\":1"),
+                        REPAIRED.replace("\"limit\":8", "\"limit\":9"),
+                        REPAIRED.replace("DESC", "ASC"),
+                        REPAIRED.replace(
+                                "payments.amount\",\"aggregate\":\"SUM",
+                                "payments.amount\",\"aggregate\":\"MAX"),
+                        REPAIRED.replace("orders.amount", "orders.id"),
+                        REPAIRED.replace("payments.amount", "payments.owner_id"),
+                        "{\"describe\":\"orders\"}",
+                        "not json",
+                        "",
+                        "{\"from\":\"orders\",\"from\":\"payments\"}")) {
+            AtomicInteger attempts = new AtomicInteger();
+            var clarification =
+                    service.answer(
+                            "查库：汇总两种金额",
+                            "red",
+                            null,
+                            (p, q) -> attempts.incrementAndGet() == 1 ? MULTIPLIED : second);
+            assertEquals(2, attempts.get());
+            assertTrue(clarification.contains("重复"), second);
+            assertFalse(
+                    clarification.contains("fk1")
+                            || clarification.contains("|")
+                            || clarification.contains("SELECT"));
+            assertPrivate(clarification);
+        }
+        assertNull(sql.get());
+        verify(query, never()).executeQuery();
+    }
+
+    @Test
+    void earlierValidationErrorsCannotDropRelationshipsOrFiltersOnRetry() throws Exception {
+        for (String first :
+                List.of(
+                        MULTIPLIED.replace("\"订单金额\"", "\"total\""),
+                        MULTIPLIED.replace("\"as\":\"订单金额\"", "\"distinct\":true,\"as\":\"订单金额\""),
+                        MULTIPLIED.replace("\"orders.amount\"", "\"orders.unknown\""),
+                        MULTIPLIED.replace("\"fk1\"", "\"fk_unknown\""),
+                        MULTIPLIED.replace("\"limit\":8", "\"having\":[{\"value\":6}]"),
+                        REPAIRED.replace("\"payments.amount\"", "\"payments.unknown\""))) {
+            var attempts = new AtomicInteger();
+            String result =
+                    service.answer(
+                            "查库：满足两个门槛的订单金额与实收",
+                            "red",
+                            null,
+                            (p, q) -> attempts.incrementAndGet() == 1 ? first : PLAN);
+            assertTrue(result.contains("重复"), first + " returned " + result);
+            assertTrue(attempts.get() <= 2);
+        }
+        assertNull(sql.get());
+        verify(query, never()).executeQuery();
+    }
+
+    @Test
+    void malformedOriginalFiltersNeverBecomeAnUnfilteredRetry() throws Exception {
+        var json = new com.fasterxml.jackson.databind.ObjectMapper();
+        for (String invalid :
+                List.of(
+                        "\"只统计本月\"",
+                        "null",
+                        "{}",
+                        "[\"昨天\"]",
+                        "[false]",
+                        "[{}]",
+                        "[{\"column\":\"payments.owner_id\",\"op\":\"=\",\"value\":\"other\"}]",
+                        "[{\"column\":\"orders.id\",\"op\":\"=\",\"value\":1},null]")) {
+            var first = (com.fasterxml.jackson.databind.node.ObjectNode) json.readTree(MULTIPLIED);
+            first.set("filters", json.readTree(invalid));
+            var next = (com.fasterxml.jackson.databind.node.ObjectNode) json.readTree(REPAIRED);
+            next.remove("filters");
+            ((com.fasterxml.jackson.databind.node.ObjectNode) next.at("/preAggregates/0"))
+                    .remove("filters");
+            var attempts = new AtomicInteger();
+            var answer =
+                    service.answer(
+                            "查库：只统计本月",
+                            "red",
+                            null,
+                            (p, q) ->
+                                    attempts.incrementAndGet() == 1
+                                            ? first.toString()
+                                            : next.toString());
+            assertTrue(answer.contains("重复"));
+            assertEquals(1, attempts.get());
+        }
+        verify(query, never()).executeQuery();
+    }
+
+    @Test
+    void decimalThresholdsKeepEveryCentBeforeAndAfterARepair() throws Exception {
+        var attempts = new AtomicInteger();
+        var response =
+                service.answer(
+                        "查库：只要超过指定金额的订单和收款",
+                        "red",
+                        null,
+                        (p, q) ->
+                                (attempts.incrementAndGet() == 1 ? MULTIPLIED : REPAIRED)
+                                        .replace("\"value\":5", "\"value\":9007199254740992.01")
+                                        .replace("\"value\":10", "\"value\":100.0"));
+        assertEquals(2, attempts.get());
+        assertTrue(response.contains("120.00"));
+        verify(query).setObject(3, "9007199254740992.01", Types.OTHER);
+        verify(query).setObject(6, "100", Types.OTHER);
+        verify(query).executeQuery();
+    }
+
+    @Test
+    void refusesAPennyDifferenceEvenForLargeValues() throws Exception {
+        var attempts = new AtomicInteger();
+        var response =
+                service.answer(
+                        "查库：仅汇总门槛以上的金额",
+                        "red",
+                        null,
+                        (p, q) ->
+                                attempts.incrementAndGet() == 1
+                                        ? MULTIPLIED.replace(
+                                                "\"value\":5", "\"value\":9007199254740992.01")
+                                        : REPAIRED.replace(
+                                                "\"value\":5", "\"value\":9007199254740992.02"));
+        assertEquals(2, attempts.get());
+        assertTrue(response.contains("重复"));
+        verify(query, never()).executeQuery();
+    }
+
+    @Test
+    void unknownConditionsCannotDisappearFromARepair() throws Exception {
+        for (String first :
+                List.of(
+                        MULTIPLIED.replace(
+                                "\"limit\":8", "\"limit\":8,\"having\":[{\"value\":12}]"),
+                        MULTIPLIED.replace(
+                                "\"limit\":8",
+                                "\"limit\":8,\"additionalFilters\":{\"year\":2025}"))) {
+            var attempts = new AtomicInteger();
+            String result =
+                    service.answer(
+                            "查库：只统计筛选范围",
+                            "red",
+                            null,
+                            (p, q) -> attempts.incrementAndGet() == 1 ? first : REPAIRED);
+            assertTrue(result.contains("重复"));
+        }
+        verify(query, never()).executeQuery();
+    }
+
+    @Test
+    void keepsTheExistenceRequirementEvenWithoutChildFilters() throws Exception {
+        var first =
+                MULTIPLIED.replace(
+                        ",{\"column\":\"payments.amount\",\"op\":\">\",\"value\":5}", "");
+        var corrected =
+                REPAIRED.replace(
+                        "\"filters\":[{\"column\":\"payments.amount\",\"op\":\">\",\"value\":5}]",
+                        "\"filters\":[]");
+        for (String next :
+                List.of(
+                        corrected.replace("INNER", "LEFT"),
+                        corrected.replace("\"type\":\"INNER\",", ""))) {
+            var attempts = new AtomicInteger();
+            var result =
+                    service.answer(
+                            "查库：只有收款的订单",
+                            "red",
+                            null,
+                            (p, q) -> attempts.incrementAndGet() == 1 ? first : next);
+            assertEquals(2, attempts.get());
+            assertTrue(result.contains("重复"));
+        }
+        verify(query, never()).executeQuery();
+    }
+
+    @Test
+    void anUnspecifiedCountCannotBeReinterpretedOnRetry() throws Exception {
+        var ambiguous =
+                MULTIPLIED.replace(
+                        "\"orders.amount\",\"aggregate\":\"SUM\"", "\"*\",\"aggregate\":\"COUNT\"");
+        var attempts = new AtomicInteger();
+        var response =
+                service.answer(
+                        "查库：总共有几条",
+                        "red",
+                        null,
+                        (p, q) -> attempts.incrementAndGet() == 1 ? ambiguous : PLAN);
+        assertEquals(1, attempts.get());
+        assertTrue(response.contains("重复"));
+        verify(query, never()).executeQuery();
+    }
+
+    @Test
+    void revocationDuringCorrectionStopsBeforeTheQuery() throws Exception {
+        var attempts = new AtomicInteger();
+        assertThrows(
+                SecurityException.class,
+                () ->
+                        service.answer(
+                                "查库：汇总两种金额",
+                                "red",
+                                null,
+                                (p, q) -> {
+                                    if (attempts.incrementAndGet() == 1) return MULTIPLIED;
+                                    revoked.set(true);
+                                    return REPAIRED;
+                                }));
+        assertEquals(2, attempts.get());
+        assertNull(sql.get());
+        verify(query, never()).executeQuery();
     }
 
     @Test

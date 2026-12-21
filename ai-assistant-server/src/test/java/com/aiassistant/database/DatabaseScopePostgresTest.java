@@ -84,6 +84,49 @@ class DatabaseScopePostgresTest {
            """,
                 "0");
         statements.add("ROLLBACK;");
+        statements.add("RESET ROLE;");
+        try (var stream = getClass().getResourceAsStream("/database/isolated-totals.sql")) {
+            assertNotNull(stream);
+            statements.add(new String(stream.readAllBytes(), StandardCharsets.UTF_8));
+        }
+        statements.add("SET ROLE sample_scope_reader;");
+        statements.add("BEGIN READ ONLY;");
+        statements.add("SET LOCAL search_path TO pg_catalog;");
+        var scoped = ScopedTotalsTest.catalog("alice");
+        var totals = ScopedTotalsTest.TOTALS;
+        // Two orders have the same amount. The first has two items and three
+        // signed receipts. The other two parents have no accessible children.
+        checkTotals(scoped, totals, "270.00|240.00|205.00|3|4");
+        checkTotals(
+                scoped,
+                totals.replace("\"as\":\"lines\"", "\"type\":\"INNER\",\"as\":\"lines\""),
+                "240.00|240.00|205.00|3|2");
+        checkTotals(
+                scoped,
+                totals.replace(
+                        "\"orders.id\",\"op\":\">\",\"value\":0",
+                        "\"orders.id\",\"op\":\"=\",\"value\":1"),
+                "120.00|120.00|85.00|2|1");
+        checkTotals(
+                scoped,
+                totals.replace(
+                        "\"orders.id\",\"op\":\">\",\"value\":0",
+                        "\"orders.id\",\"op\":\"=\",\"value\":5"),
+                "30.00|NULL|0|0|1");
+        checkTotals(ScopedTotalsTest.catalog("nobody"), totals, "NULL|NULL|0|0|0");
+        checkTotals(
+                ScopedTotalsTest.catalog("nobody"),
+                totals.replace(
+                        "\"lines.n\",\"aggregate\":\"SUM\",\"zeroIfNull\":true",
+                        "\"lines.n\",\"aggregate\":\"SUM\""),
+                "NULL|NULL|0|0|0");
+        check(
+                scoped,
+                """
+           {"from":"orders","joins":["fk1","fk2"],"select":[{"column":"orders.id","aggregate":"COUNT","distinct":true,"as":"n"}]}
+           """,
+                "2");
+        statements.add("ROLLBACK;");
         Path input = Files.write(work.resolve("cases.sql"), statements, StandardCharsets.UTF_8);
         var output = execute("postgres", input, "--single", "-D", data.toString(), "postgres");
         assertFalse(output.contains("ERROR:") || output.contains("FATAL:"), output);
@@ -98,6 +141,22 @@ class DatabaseScopePostgresTest {
         var select = plan(json, catalog);
         // These fixed fixtures contain exactly one projection and no '?' in identifiers.
         String sql = select.sql().replaceFirst(" AS \"[a-z_]+\" FROM ", " AS " + name + " FROM ");
+        executeCase(name, select, sql, amount);
+    }
+
+    private void checkTotals(PgCatalog catalog, String json, String amounts) throws Exception {
+        String name = "totals_" + (++next);
+        var select = plan(json, catalog);
+        String sql =
+                "SELECT COALESCE(\"订单金额\"::text,'NULL') || '|' || COALESCE(\"明细金额\"::text,'NULL') || '|' || \"净收款\" || '|' || \"明细数\" || '|' || \"订单数\" AS "
+                        + name
+                        + " FROM ("
+                        + select.sql()
+                        + ") q";
+        executeCase(name, select, sql, amounts);
+    }
+
+    private void executeCase(String name, SelectPlan select, String sql, String amount) {
         for (int i = 1; i <= select.parameters().size(); i++)
             sql = sql.replaceFirst("\\?", java.util.regex.Matcher.quoteReplacement("$" + i));
         assertFalse(sql.contains("?"));
