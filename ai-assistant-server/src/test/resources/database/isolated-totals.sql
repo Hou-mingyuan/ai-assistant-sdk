@@ -1,0 +1,14 @@
+BEGIN;
+CREATE TABLE scoped_orders.items(order_id int REFERENCES scoped_orders.orders(id), price numeric(12,2), qty integer, kind text, account text NOT NULL, workspace text NOT NULL, private_note text);
+INSERT INTO scoped_orders.orders VALUES(4,'red','alice',120,NULL),(5,'red','alice',30,NULL),(6,'red','alice',NULL,NULL);
+INSERT INTO scoped_orders.items VALUES(1,10,2,'product','alice','red',NULL),(1,100,1,'product','alice','red',NULL),(4,60,2,'product','alice','red',NULL),(4,17,1,'fee','alice','red',NULL);
+INSERT INTO scoped_orders.items VALUES(1,1000,1,'product','bob','red',NULL),(1,2000,1,'product','alice','blue',NULL),(2,4000,1,'product','alice','red',NULL),(3,8000,1,'product','alice','red',NULL);
+INSERT INTO scoped_orders.payments VALUES(6,1,'red','alice',20),(7,1,'red','alice',-15),(8,4,'red','alice',120),(9,4,'blue','alice',780),(10,5,'red','bob',630);
+GRANT SELECT ON scoped_orders.items TO sample_scope_reader;
+CREATE TABLE scoped_orders.older_items() INHERITS(scoped_orders.items);
+CREATE TABLE scoped_orders.older_payments() INHERITS(scoped_orders.payments);
+CREATE TABLE scoped_orders.older_orders() INHERITS(scoped_orders.orders);
+INSERT INTO scoped_orders.older_items VALUES(1,9999,1,'product','alice','red',NULL);
+INSERT INTO scoped_orders.older_payments VALUES(1,1,'red','alice',9999);
+INSERT INTO scoped_orders.older_orders VALUES(1,'red','alice',9999,NULL);
+COMMIT;

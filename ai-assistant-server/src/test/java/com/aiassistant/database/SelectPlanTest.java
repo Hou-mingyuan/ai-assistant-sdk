@@ -37,7 +37,7 @@ class SelectPlanTest {
                         "sales");
         assertEquals(
                 """
-            SELECT "owners"."name" AS "owner", SUM("items"."price") AS "total" FROM "sales"."owners" JOIN "sales"."items" ON "items"."owner" = "owners"."id" AND "items"."zone" = "owners"."zone" WHERE "owners"."name" = ? GROUP BY "owners"."name" ORDER BY "total" DESC LIMIT 100
+            SELECT "owners"."name" AS "owner", SUM("items"."price") AS "total" FROM ONLY "sales"."owners" JOIN ONLY "sales"."items" ON "items"."owner" = "owners"."id" AND "items"."zone" = "owners"."zone" WHERE "owners"."name" = ? GROUP BY "owners"."name" ORDER BY "total" DESC LIMIT 100
             """
                         .strip(),
                 result.sql());

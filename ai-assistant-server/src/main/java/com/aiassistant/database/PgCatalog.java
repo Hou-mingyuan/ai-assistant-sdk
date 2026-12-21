@@ -7,6 +7,13 @@ final class PgCatalog {
     final Map<String, Map<String, String>> tables = new LinkedHashMap<>();
     final Map<String, Relation> relations = new LinkedHashMap<>();
     private final Map<String, Map<String, String>> rowScopes = new HashMap<>();
+    private final Set<String> partitioned = new HashSet<>();
+
+    // An ordinary inheritance child has its own authorization and may duplicate a
+    // parent's primary key. Declarative partitions instead store the parent's rows.
+    String source(String schema, String table) {
+        return (partitioned.contains(table) ? "" : "ONLY ") + ident(schema) + "." + ident(table);
+    }
 
     Map<String, String> rowScope(String table) {
         return rowScopes.getOrDefault(table, Map.of());
@@ -33,6 +40,7 @@ final class PgCatalog {
                                 if (allowed.columns().contains(key)) selected.put(key, type);
                             });
                     visible.tables.put(name, Collections.unmodifiableMap(selected));
+                    if (partitioned.contains(name)) visible.partitioned.add(name);
                     visible.rowScopes.put(name, allowed.rowEquals());
                 });
         for (var relation : relations.values()) {
@@ -62,7 +70,7 @@ final class PgCatalog {
         PgCatalog catalog = new PgCatalog();
         String columns =
                 """
-            SELECT c.relname, a.attname, format_type(a.atttypid,a.atttypmod)
+            SELECT c.relname, a.attname, format_type(a.atttypid,a.atttypmod), c.relkind='p'
             FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
             JOIN pg_attribute a ON a.attrelid=c.oid
             WHERE n.nspname=? AND c.relkind IN ('r','p') AND a.attnum>0 AND NOT a.attisdropped
@@ -76,6 +84,7 @@ final class PgCatalog {
                 while (rs.next()) {
                     if (++count > 1200)
                         throw new IllegalArgumentException("可见字段超过 1200，请缩小只读账号的授权范围");
+                    if (rs.getBoolean(4)) catalog.partitioned.add(rs.getString(1));
                     catalog.tables
                             .computeIfAbsent(rs.getString(1), k -> new LinkedHashMap<>())
                             .put(rs.getString(2), rs.getString(3));
@@ -98,7 +107,7 @@ final class PgCatalog {
             try (var rs = st.executeQuery()) {
                 while (rs.next()) {
                     String child = rs.getString(2), parent = rs.getString(3);
-                    String id = child + "." + rs.getString(1);
+                    String id = child + "\0" + rs.getString(1);
                     catalog.relations.putIfAbsent(
                             id, new Relation(child, parent, new ArrayList<>()));
                     catalog.relations
