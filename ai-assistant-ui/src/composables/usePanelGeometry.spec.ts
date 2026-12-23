@@ -14,6 +14,8 @@ describe('defaultPanelHeightForViewport', () => {
   });
 
   it('still clamps to the available viewport height', () => {
+    expect(defaultPanelHeightForViewport(1280, 840, true)).toBe(680);
+    expect(defaultPanelHeightForViewport(1280, 540, true)).toBe(460);
     expect(defaultPanelHeightForViewport(768, 640)).toBe(560);
   });
 });

@@ -1,10 +1,7 @@
-import {
-  API_REDIRECT_BLOCKED,
-  AiAssistantApiError,
-  readJsonError,
-  throwForStreamErrorFrame,
-} from './apiErrors';
+import { API_REDIRECT_BLOCKED, AiAssistantApiError, readJsonError } from './apiErrors';
+import { readChatEvents } from './chatStreamReader';
 import { API_REDIRECT_MESSAGE, blockedRedirectResult, fetchBackend } from './backendFetch';
+import { isDatabaseQuestion } from '../composables/privateDatabaseHistory';
 export { AiAssistantApiError } from './apiErrors';
 import {
   isCapabilities,
@@ -139,21 +136,6 @@ function normalizeTenantId(tenantId?: string): string | undefined {
 
 function apiUrl(baseUrl: string, path: string): string {
   return `${baseUrl.replace(/\/+$/, '')}${path}`;
-}
-
-function parseSseDataEvent(event: string): string | undefined {
-  /* 服务端按 SSE 规范发 `data: <token>`，冒号后补**一个**分隔空格。按规范，消费端需剥掉 `data:`
-   * 之后的**第一个**前导空格（且仅一个）；token 自带的前导空格（如 ` id=`、` import`）此时会多一个
-   * 分隔空格（变成 `data:  id=`），剥一个后恰好原样还原。故用 `/^data:\s?/`（`\s?` 只吃这一个分隔
-   * 空格），既兼容原生 EventSource，又避免相邻 token 粘连（`<artifactid=`、`importReact`）。 */
-  const data = event
-    .split('\n')
-    .filter((line) => line.startsWith('data:'))
-    .map((line) => line.replace(/^data:\s?/, ''))
-    .join('\n');
-  if (!data) return undefined;
-  if (data === '[DONE]') return undefined;
-  return data;
 }
 
 function streamMetaFromHeaders(headers?: Headers): ChatRuntimeMeta | undefined {
@@ -379,6 +361,7 @@ export async function uploadFile(
   question?: string,
   model?: string,
   upstream?: UpstreamRequestConfig,
+  signal?: AbortSignal,
 ): Promise<FileUploadResponse> {
   const formData = new FormData();
   formData.append('file', file);
@@ -406,7 +389,10 @@ export async function uploadFile(
     method: 'POST',
     headers,
     body: formData,
-    signal: AbortSignal.timeout(FILE_UPLOAD_TIMEOUT_MS),
+    signal:
+      signal && typeof AbortSignal.any === 'function'
+        ? AbortSignal.any([signal, AbortSignal.timeout(FILE_UPLOAD_TIMEOUT_MS)])
+        : (signal ?? AbortSignal.timeout(FILE_UPLOAD_TIMEOUT_MS)),
   });
   if (!res) return blockedRedirectResult();
   if (!res.ok) {
@@ -519,38 +505,9 @@ export async function* streamChat(
   const reader = res.body?.getReader();
   if (!reader) throw new Error('Stream not available');
 
-  const decoder = new TextDecoder();
-  let buffer = '';
-
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) {
-        const trailing = parseSseDataEvent(buffer);
-        if (trailing) {
-          throwForStreamErrorFrame(trailing, meta?.requestId);
-          yield trailing;
-        }
-        break;
-      }
-
-      buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, '\n').replace(/\r/g, '\n');
-
-      let eventEnd = buffer.indexOf('\n\n');
-      while (eventEnd >= 0) {
-        const event = buffer.slice(0, eventEnd);
-        buffer = buffer.slice(eventEnd + 2);
-        const data = parseSseDataEvent(event);
-        if (data) {
-          throwForStreamErrorFrame(data, meta?.requestId);
-          yield data;
-        }
-        eventEnd = buffer.indexOf('\n\n');
-      }
-    }
-  } finally {
-    reader.cancel().catch(() => {});
-  }
+  const databaseTurn =
+    (payload.action ?? 'chat') === 'chat' && isDatabaseQuestion(payload.text ?? '');
+  yield* readChatEvents(reader, databaseTurn, meta?.requestId, signal);
 }
 
 export type KnowledgeCapabilities = JsonResponse<'/knowledge/capabilities', 'get'>;

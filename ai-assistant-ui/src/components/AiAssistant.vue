@@ -154,6 +154,7 @@
           v-if="!knowledgeOpen"
           ref="bodyRef"
           class="ai-body"
+          :inert="databaseEdit ? true : undefined"
           :class="{ 'ai-body-idle': !messages.length && !quickPrompts.length }"
           :aria-busy="loading"
           @click="handleBodyClick"
@@ -189,6 +190,8 @@
               :virtual-slice="virtualSliceForList"
               :on-measure-height="virtualScrollOption ? onVirtualMeasureHeight : undefined"
               :form-auto-fill-enabled="formAutoFillEnabled"
+              :can-revise="canReviseDatabase"
+              @revise-database="openDatabaseEdit"
               @show-all-older-messages="showAllOlderMessages"
               @confirm-edit="confirmEditAndResend"
               @cancel-edit="cancelEdit"
@@ -222,8 +225,17 @@
           />
         </Transition>
 
+        <DatabaseEditor
+          v-if="databaseEdit && !knowledgeOpen"
+          :key="databaseEdit.index"
+          :original="databaseEdit.question"
+          :limit="options.maxUserMessageChars"
+          :t="t"
+          @submit="submitDatabaseEdit"
+          @cancel="closeDatabaseEdit"
+        />
         <ChatInputArea
-          v-if="!knowledgeOpen"
+          v-if="!knowledgeOpen && !databaseEdit"
           ref="chatInputRef"
           v-model="input"
           :loading="loading"
@@ -266,7 +278,10 @@
         >
           <div v-if="loading" class="ai-prompts ai-prompts-waiting" aria-hidden="true" />
           <PromptStrip
-            v-else-if="(!messages.length && !quickPrompts.length) || canFollowUp"
+            v-else-if="
+              !isDatabaseQuestion(input) &&
+              ((!messages.length && !quickPrompts.length) || canFollowUp)
+            "
             :t="t"
             :follow-up="canFollowUp"
             @apply="applyStarterPrompt"
@@ -418,7 +433,9 @@ import { useSendStream } from '../composables/useSendStream';
 import { useImagePasteAndDrop } from '../composables/useImagePasteAndDrop';
 import { useImageLightbox } from '../composables/useImageLightbox';
 import { usePromptHistory } from '../composables/usePromptHistory';
-import { isDatabaseQuestion } from '../composables/privateDatabaseHistory';
+import { isDatabaseQuestion, withoutDatabaseTurns } from '../composables/privateDatabaseHistory';
+import { databaseQuestion } from '../utils/databaseResult';
+import DatabaseEditor from './DatabaseEditor.vue';
 import { useReplyAnnouncement } from '../composables/useReplyAnnouncement';
 import { useSlashCommands } from '../composables/useSlashCommands';
 import { useFormAutoFillUi } from '../composables/useFormAutoFillUi';
@@ -704,6 +721,13 @@ function removeTransientAssistantMessages() {
 }
 
 const replyAnnouncement = useReplyAnnouncement();
+const databaseEdit = ref<{
+  index: number;
+  question: string;
+  trigger: HTMLElement;
+  reply: Message;
+  scope: number;
+}>();
 const a11yReplyAnnouncement = replyAnnouncement.text;
 const a11yStatusText = computed(() => (isOpen.value && loading.value ? t.value.replying : ''));
 let replyScopeAtStart = replyAnnouncement.scope();
@@ -718,10 +742,30 @@ watch(
     effectiveBaseUrl,
     effectiveToken,
     () => options.tenantId,
+    () => options.knowledge?.scopeKey,
   ],
-  replyAnnouncement.reset,
+  clearPrivateResults,
   { flush: 'sync' },
 );
+function clearPrivateResults() {
+  replyAnnouncement.reset();
+  databaseEdit.value = undefined;
+  const publicMessages = withoutDatabaseTurns(messages.value);
+  for (const session of multiSessions.sessions.value) {
+    const clean = withoutDatabaseTurns(session.messages);
+    if (clean.length !== session.messages.length) session.messages = clean;
+  }
+  if (publicMessages.length !== messages.value.length) {
+    messages.value = publicMessages;
+    clearRenderCache();
+  }
+  if (isDatabaseQuestion(input.value)) input.value = '';
+}
+
+function onPageHide() {
+  leaveKnowledge();
+  clearPrivateResults();
+}
 
 watch(
   loading,
@@ -847,8 +891,14 @@ watch(selectedChatModel, (v) => {
   }
 });
 
-async function runDirectFileQuestion(file: File, trimmedQ: string) {
+async function runDirectFileQuestion(
+  file: File,
+  trimmedQ: string,
+  controller: AbortController,
+  current: () => boolean,
+) {
   const parsed = await readTextFileForDirectQa(file, trimmedQ || undefined);
+  if (!current()) return;
   if (!parsed.ok) {
     const content = `${t.value.errorPrefix}: ${parsed.error}`;
     messages.value.push({ role: 'assistant', content, timestamp: Date.now() });
@@ -859,9 +909,7 @@ async function runDirectFileQuestion(file: File, trimmedQ: string) {
   }
 
   messages.value.push({ role: 'assistant', content: '', timestamp: Date.now() });
-  const msgIdx = messages.value.length - 1;
-  const controller = new AbortController();
-  streamAbortController = controller;
+  const reply = messages.value[messages.value.length - 1];
   try {
     for await (const chunk of streamDirectProviderChat(
       activeProtocol.value,
@@ -876,15 +924,17 @@ async function runDirectFileQuestion(file: File, trimmedQ: string) {
       undefined,
       effortForModel(selectedChatModel.value),
     )) {
-      messages.value[msgIdx].content += chunk;
+      if (!current() || !messages.value.includes(reply)) return;
+      reply.content += chunk;
       scrollToBottom(false);
     }
-    if (messages.value[msgIdx].content) {
-      emit('response', messages.value[msgIdx].content);
+    if (current() && messages.value.includes(reply) && reply.content) {
+      emit('response', reply.content);
     }
   } finally {
-    if (streamAbortController === controller) {
-      streamAbortController = null;
+    if (!current()) {
+      const index = messages.value.indexOf(reply);
+      if (index >= 0) messages.value.splice(index, 1);
     }
   }
 }
@@ -893,6 +943,7 @@ const originalFiles = new WeakMap<Message, File>();
 
 async function submitPendingFileQuestion(file: File, questionText: string, replayIndex?: number) {
   if (loading.value || (!effectiveBaseUrl.value && !isRelayViaBackend.value)) return;
+  const scope = replyAnnouncement.scope();
   const trimmedQ = questionText.trim();
   const sizeKb = (file.size / 1024).toFixed(1);
   const displayUserText = trimmedQ
@@ -918,11 +969,16 @@ async function submitPendingFileQuestion(file: File, questionText: string, repla
   multiSessions.updateActiveTitle(sessionTitle.value);
   loading.value = true;
   scrollToBottom(true);
-  emit('send', { action: 'summarize', text: displayUserText });
+  const controller = new AbortController();
+  streamAbortController = controller;
+  const current = () => !controller.signal.aborted && scope === replyAnnouncement.scope();
+  const stopWatch = watch(replyAnnouncement.scope, () => controller.abort(), { flush: 'sync' });
 
   try {
+    emit('send', { action: 'summarize', text: displayUserText });
+    if (!current()) return;
     if (isDirectMode.value && !isRelayViaBackend.value) {
-      await runDirectFileQuestion(file, trimmedQ);
+      await runDirectFileQuestion(file, trimmedQ, controller, current);
       return;
     }
     const targetUrl = isRelayViaBackend.value ? effectiveBackendUrl.value : effectiveBaseUrl.value;
@@ -948,7 +1004,9 @@ async function submitPendingFileQuestion(file: File, questionText: string, repla
       trimmedQ || undefined,
       relayModel || undefined,
       relayUpstream,
+      controller.signal,
     );
+    if (!current()) return;
     const content = res.success ? res.result! : `${t.value.errorPrefix}: ${res.error}`;
     messages.value.push({ role: 'assistant', content, timestamp: Date.now() });
     scrollToBottom(true);
@@ -959,13 +1017,7 @@ async function submitPendingFileQuestion(file: File, questionText: string, repla
       emit('error', res.error || 'Unknown error');
     }
   } catch (e: unknown) {
-    if (e instanceof Error && e.name === 'AbortError') {
-      const lastMsg = messages.value[messages.value.length - 1];
-      if (lastMsg && lastMsg.role === 'assistant' && !lastMsg.content) {
-        messages.value.pop();
-      }
-      return;
-    }
+    if (!current() || (e instanceof Error && e.name === 'AbortError')) return;
     const message = e instanceof Error ? e.message : String(e);
     const errText = `${t.value.errorPrefix}: ${message}`;
     const lastMsg = messages.value[messages.value.length - 1];
@@ -982,6 +1034,8 @@ async function submitPendingFileQuestion(file: File, questionText: string, repla
     reportAssistantError('file-upload', message);
     emit('error', message || 'Unknown error');
   } finally {
+    stopWatch();
+    if (streamAbortController === controller) streamAbortController = null;
     loading.value = false;
     scrollToBottom(false);
   }
@@ -1040,6 +1094,7 @@ let streamingTickHandle: ReturnType<typeof setInterval> | null = null;
 const {
   send: sendChatRaw,
   resend: resendChatRaw,
+  reviseDatabase,
   streamStartedAt,
   sanitizeAssistantContent,
   hasVisibleAssistantContent,
@@ -1112,6 +1167,10 @@ const promptHistory = usePromptHistory({
 function send() {
   const prompt = input.value;
   const trimmed = prompt.trim();
+  if (isDatabaseQuestion(trimmed) && (pendingFile.value || pendingImageDataList.value.length)) {
+    showStatusToast(t.value.database?.removeAttachments ?? 'Remove attachments before querying.');
+    return;
+  }
   if (!pendingFile.value && formAutoFillEnabled.value && /^\/fill(?:\s|$)/i.test(trimmed)) {
     input.value = '';
     const inlinePayload = trimmed.replace(/^\/fill\b[\s:：]*/i, '').trim();
@@ -1129,6 +1188,68 @@ function send() {
 
 function isActiveStreamingAssistant(globalIdx: number, msg: Message): boolean {
   return loading.value && msg.role === 'assistant' && globalIdx === messages.value.length - 1;
+}
+
+function canReviseDatabase(index: number) {
+  return (
+    !loading.value &&
+    editingMsgIdx.value === null &&
+    messages.value[index]?.role === 'assistant' &&
+    messages.value[index]?.meta?.historyScope === 'database' &&
+    !!databaseQuestion(messages.value[index - 1])
+  );
+}
+function openDatabaseEdit(index: number, event: MouseEvent) {
+  if (
+    databaseEdit.value ||
+    !canReviseDatabase(index) ||
+    !(event.currentTarget instanceof HTMLElement)
+  )
+    return;
+  databaseEdit.value = {
+    index,
+    question: databaseQuestion(messages.value[index - 1]),
+    trigger: event.currentTarget,
+    reply: messages.value[index],
+    scope: replyAnnouncement.scope(),
+  };
+}
+watch(
+  [() => replyAnnouncement.scope(), () => messages.value[databaseEdit.value?.index ?? -1], loading],
+  () => {
+    const edit = databaseEdit.value;
+    if (
+      edit &&
+      (edit.scope !== replyAnnouncement.scope() ||
+        messages.value[edit.index] !== edit.reply ||
+        loading.value)
+    )
+      databaseEdit.value = undefined;
+  },
+  { flush: 'sync' },
+);
+function closeDatabaseEdit() {
+  const trigger = databaseEdit.value?.trigger;
+  databaseEdit.value = undefined;
+  void nextTick(() => {
+    if (trigger?.isConnected) trigger.focus({ preventScroll: true });
+    else chatInputRef.value?.focusInput();
+  });
+}
+function submitDatabaseEdit(text: string) {
+  const edit = databaseEdit.value;
+  if (
+    !edit ||
+    loading.value ||
+    !isDatabaseQuestion(text) ||
+    edit.scope !== replyAnnouncement.scope() ||
+    messages.value[edit.index] !== edit.reply ||
+    databaseQuestion(messages.value[edit.index - 1]) !== edit.question
+  )
+    return;
+  databaseEdit.value = undefined;
+  void reviseDatabase(text);
+  void nextTick(() => chatInputRef.value?.focusInput());
 }
 
 const { renderBubble, isTransientAbortAssistantMessage } = useBubbleRenderer({
@@ -1309,6 +1430,7 @@ const canFollowUp = computed(() => {
   return (
     !!last &&
     last.role === 'assistant' &&
+    last.meta?.historyScope !== 'database' &&
     !!last.content?.trim() &&
     !isErrorMessage(last) &&
     !isTransientAbortAssistantMessage(last)
@@ -1321,6 +1443,7 @@ watch(input, (draft) => {
 });
 function applyStarterPrompt(text: string) {
   const draft = input.value;
+  if (isDatabaseQuestion(draft)) return;
   const rest =
     lastStarter && (draft === lastStarter || draft.startsWith(lastStarter + '\n'))
       ? draft.slice(lastStarter.length + 1)
@@ -1393,6 +1516,9 @@ const panelMemory = usePanelMemory(
 const fitHeight = usePanelFit(panelRef);
 const panelGeo = usePanelGeometry({
   contentHeight: () => (edgeDockSettingsOpen.value ? undefined : fitHeight.value),
+  reviewingResults: () =>
+    !knowledgeOpen.value &&
+    messages.value[messages.value.length - 1]?.meta?.historyScope === 'database',
   fabLeft,
   fabTop,
   fabSize: FAB_SIZE,
@@ -1504,6 +1630,7 @@ watch(
 );
 
 function leaveKnowledge() {
+  databaseEdit.value = undefined;
   knowledgeOpen.value = false;
   knowledgeEpoch.value++;
 }
@@ -1513,6 +1640,7 @@ function toggleKnowledge() {
     leaveKnowledge();
     void nextTick(() => chatInputRef.value?.focusInput());
   } else if (options.knowledge && !loading.value && !dragActive.value) {
+    databaseEdit.value = undefined;
     edgeDockSettingsOpen.value = false;
     sessionsDrawerOpen.value = false;
     knowledgeOpen.value = true;
@@ -1657,7 +1785,7 @@ onMounted(() => {
     }
   });
   window.addEventListener('resize', onWinResize);
-  window.addEventListener('pagehide', leaveKnowledge);
+  window.addEventListener('pagehide', onPageHide);
   window.addEventListener('keydown', onEscKeydown, true);
   document.addEventListener('mousedown', onDocPointerDown, true);
 });
@@ -1673,7 +1801,7 @@ onUnmounted(() => {
   streamAbortController = null;
   cleanupGeometry();
   window.removeEventListener('resize', onWinResize);
-  window.removeEventListener('pagehide', leaveKnowledge);
+  window.removeEventListener('pagehide', onPageHide);
   window.removeEventListener('keydown', onEscKeydown, true);
   document.removeEventListener('mousedown', onDocPointerDown, true);
 });
@@ -1694,3 +1822,4 @@ defineExpose({ isOpen, messages, clearMessages });
 <style src="./styles/99-enterprise-overhaul.css"></style>
 <style src="./styles/100-fluid.css"></style>
 <style src="./styles/101-knowledge.css"></style>
+<style src="./styles/102-database.css"></style>

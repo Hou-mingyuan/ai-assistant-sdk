@@ -26,6 +26,9 @@ import type { ChatPayload, ChatRuntimeMeta, UrlPreviewResult } from '../utils/ap
 import type { I18nMessages } from '../utils/i18n';
 import { type Message, extractThinking } from '../types/message';
 import { isDatabaseQuestion, withoutDatabaseTurns } from './privateDatabaseHistory';
+import { parseDatabaseTable } from '../utils/databaseResult';
+import { AiAssistantApiError } from '../utils/apiErrors';
+import { MAX_QUERY_FRAME } from '../utils/chatStreamReader';
 import {
   hasVisibleAssistantContent,
   isAssistantAbortError,
@@ -68,7 +71,7 @@ export interface UseSendStreamDeps {
   sessionTitle: Ref<string>;
   /** Active multi-session id, sent as `sessionId` for server-side memory. */
   activeSessionId: Ref<string>;
-  /** Identity and clear/reset generation for private replies. */
+  /** Identity and clear/reset generation shared by all replies in this view. */
   getDatabaseScope?: () => number;
   /** Current request action: translate / summarize / chat. */
   mode: Ref<'translate' | 'summarize' | 'chat'>;
@@ -186,7 +189,7 @@ export function useSendStream(deps: UseSendStreamDeps) {
    * sanitised content for downstream emit('response').
    */
   async function applyStreamToAssistantMessage(
-    msgIndex: number,
+    slot: Message,
     stream: AsyncIterable<string>,
     canApply: () => boolean,
   ): Promise<string> {
@@ -198,18 +201,10 @@ export function useSendStream(deps: UseSendStreamDeps) {
       raf = 0;
       if (!canApply()) return;
       lastFlushAt = performance.now();
-      const prev = deps.messages.value[msgIndex];
       const sanitized = sanitizeAssistantContent(pending, tNow());
       const { thinking, content } = extractThinking(sanitized);
-      deps.messages.value[msgIndex] = {
-        role: 'assistant',
-        content,
-        thinking: thinking || prev?.thinking,
-        timestamp: prev?.timestamp,
-        contentArchive: prev?.contentArchive,
-        feedback: prev?.feedback,
-        meta: prev?.meta,
-      };
+      slot.content = content;
+      if (thinking) slot.thinking = thinking;
       deps.scrollToBottom(false);
     }
     function scheduleFlush() {
@@ -243,16 +238,8 @@ export function useSendStream(deps: UseSendStreamDeps) {
       if (canApply()) {
         pending = sanitizeAssistantContent(pending, tNow());
         const { thinking, content } = extractThinking(pending);
-        const prevDone = deps.messages.value[msgIndex];
-        deps.messages.value[msgIndex] = {
-          role: 'assistant',
-          content,
-          thinking: thinking || prevDone?.thinking,
-          timestamp: prevDone?.timestamp,
-          contentArchive: prevDone?.contentArchive,
-          feedback: prevDone?.feedback,
-          meta: prevDone?.meta,
-        };
+        slot.content = content;
+        if (thinking) slot.thinking = thinking;
         deps.scrollToBottom(false);
         deps.trimMessagesForMemoryCap();
       }
@@ -301,6 +288,13 @@ export function useSendStream(deps: UseSendStreamDeps) {
     if (!text || deps.loading.value || !resolveBaseUrl()) return '';
     const ucap = deps.options.maxUserMessageChars;
     if (ucap !== undefined && ucap > 0 && text.length > ucap) {
+      if (isDatabaseQuestion(text)) {
+        deps.notify?.(
+          tNow().database?.tooLong.replace('{n}', String(ucap)) ??
+            tNow().inputOverLimitWarning.replace('{max}', String(ucap)),
+        );
+        return '';
+      }
       text = `${text.slice(0, ucap)}\n…`;
     }
     return text;
@@ -437,23 +431,30 @@ export function useSendStream(deps: UseSendStreamDeps) {
     return true;
   }
 
-  function prepareSendRequest(text: string, replayIndex?: number) {
+  function prepareSendRequest(text: string, replayIndex?: number, correction = false) {
     const replay = replayIndex === undefined ? undefined : deps.messages.value[replayIndex];
     const userEntry: Message = { role: 'user', content: text, timestamp: Date.now() };
+    const action =
+      replay?.request?.kind === 'chat'
+        ? (replay.request.payload.action ?? 'chat')
+        : deps.mode.value;
+    const databaseTurn = action === 'chat' && isDatabaseQuestion(text);
+    if (databaseTurn) userEntry.meta = { historyScope: 'database' };
     if (!replay) deps.messages.value.push(userEntry);
-    const userMsgIdx = deps.messages.value.length - 1;
 
-    if (!replay) attachDirectImageUrlsToUserEntry(userEntry, text);
-    if (!replay) deps.input.value = '';
+    if (!replay && !databaseTurn) attachDirectImageUrlsToUserEntry(userEntry, text);
+    if (!replay && !correction) deps.input.value = '';
     deps.loading.value = true;
     deps.scrollToBottom(true);
 
-    const imageDataListForPayload = replay
-      ? replay.request?.kind === 'chat'
-        ? (replay.request.payload.imageDataList ??
-          (replay.request.payload.imageData ? [replay.request.payload.imageData] : []))
-        : (replay.imageThumbs ?? (replay.imageThumb ? [replay.imageThumb] : []))
-      : deps.pendingImageDataList.value.filter(Boolean);
+    const imageDataListForPayload = correction
+      ? []
+      : replay
+        ? replay.request?.kind === 'chat'
+          ? (replay.request.payload.imageDataList ??
+            (replay.request.payload.imageData ? [replay.request.payload.imageData] : []))
+          : (replay.imageThumbs ?? (replay.imageThumb ? [replay.imageThumb] : []))
+        : deps.pendingImageDataList.value.filter(Boolean);
     const imageThumbsForMessage = deps.pendingImageThumbs.value.slice(
       0,
       imageDataListForPayload.length,
@@ -462,7 +463,7 @@ export function useSendStream(deps: UseSendStreamDeps) {
       userEntry.imageThumb = imageThumbsForMessage[0];
       userEntry.imageThumbs = imageThumbsForMessage;
     }
-    if (!replay) deps.clearPendingImage();
+    if (!replay && !correction) deps.clearPendingImage();
 
     const payload: ChatPayload =
       replay?.request?.kind === 'chat'
@@ -476,7 +477,6 @@ export function useSendStream(deps: UseSendStreamDeps) {
       payload.imageData = imageDataListForPayload[0];
       payload.imageDataList = imageDataListForPayload;
     }
-    const databaseTurn = (payload.action ?? 'chat') === 'chat' && isDatabaseQuestion(text);
     if (databaseTurn) {
       const scopedUser = replay ?? userEntry;
       scopedUser.meta = { ...scopedUser.meta, historyScope: 'database' };
@@ -505,8 +505,6 @@ export function useSendStream(deps: UseSendStreamDeps) {
       userEntry.request = { kind: 'chat', payload: original };
     }
 
-    deps.emitSend({ action: deps.mode.value, text });
-
     const requestStartedAt = Date.now();
     const requestModel =
       typeof payload.model === 'string' && payload.model.trim() ? payload.model.trim() : undefined;
@@ -524,13 +522,12 @@ export function useSendStream(deps: UseSendStreamDeps) {
     deps.messages.value.push(assistantMsg);
     const msgIndex = deps.messages.value.length - 1;
     deps.scrollToBottom(true);
-    return { payload, requestStartedAt, text, userMsgIdx, msgIndex, databaseTurn };
+    return { payload, requestStartedAt, msgIndex, databaseTurn };
   }
 
   function startUrlPreviewSideChannel(
     text: string,
-    userMsgIdx: number,
-    msgIndex: number,
+    getReplyIndex: () => number,
     getStreamDone: () => boolean,
     setPreviewImages: (imgs: string[]) => void,
   ) {
@@ -541,9 +538,8 @@ export function useSendStream(deps: UseSendStreamDeps) {
     deps
       .fetchUrlPreview(baseUrl, pageUrl, resolveAccessToken())
       .then((r) => {
-        /* 勿与 userEntry 做引用相等：Vue 会把消息项包成 Proxy，恒不等于原始对象，会导致整段预览永远不执行 */
-        const userSlot = deps.messages.value[userMsgIdx];
-        if (!userSlot || userSlot.role !== 'user') return;
+        const msgIndex = getReplyIndex();
+        if (msgIndex < 0) return;
         if (r.success === false) return;
         const imgs =
           r.imageUrls && r.imageUrls.length > 0 ? r.imageUrls : r.imageUrl ? [r.imageUrl] : [];
@@ -569,7 +565,11 @@ export function useSendStream(deps: UseSendStreamDeps) {
   ) {
     /* 流式正文为空时若先插图再被「无响应」覆盖，会丢掉预览图 */
     const visibleContent = deps.messages.value[msgIndex]?.content ?? fullContent;
-    if (!hasVisibleAssistantContent(visibleContent, tNow()) && !urlPreviewImgs.length) {
+    const hasContent =
+      deps.messages.value[msgIndex]?.meta?.historyScope === 'database'
+        ? !!visibleContent.trim()
+        : hasVisibleAssistantContent(visibleContent, tNow());
+    if (!hasContent && !urlPreviewImgs.length) {
       const prevSlot = deps.messages.value[msgIndex];
       const emptyResponse =
         prevSlot?.meta?.visionInputCount && prevSlot.meta.visionInputCount > 0
@@ -606,17 +606,18 @@ export function useSendStream(deps: UseSendStreamDeps) {
   function applyRuntimeMeta(msgIndex: number, meta: ChatRuntimeMeta) {
     const current = deps.messages.value[msgIndex];
     if (!current || current.role !== 'assistant') return;
-    deps.messages.value[msgIndex] = {
-      ...current,
-      meta: {
-        ...current.meta,
-        ...meta,
-      },
-    };
+    current.meta = { ...current.meta, ...meta, historyScope: current.meta?.historyScope };
   }
 
   function handleStreamError(e: unknown, msgIndex: number, requestStartedAt: number): boolean {
     if (isAssistantAbortError(e, deps.getStreamStoppedByUser())) {
+      const target = deps.messages.value[msgIndex];
+      if (target?.meta?.historyScope === 'database') {
+        target.content = tNow().database?.stopped ?? 'Query stopped.';
+        stampAssistantMeta(msgIndex, requestStartedAt);
+        deps.scrollToBottom(false);
+        return true;
+      }
       const currentContent = sanitizeAssistantContent(
         deps.messages.value[msgIndex]?.content || '',
         tNow(),
@@ -637,10 +638,12 @@ export function useSendStream(deps: UseSendStreamDeps) {
       deps.scrollToBottom(false);
       return true;
     }
-    const message = normalizeAssistantServiceError(
-      e instanceof Error ? e.message : String(e),
-      tNow(),
-    );
+    const message =
+      e instanceof AiAssistantApiError && e.errorCode === 'DATABASE_INCOMPLETE'
+        ? (tNow().database?.incomplete ?? e.message)
+        : e instanceof AiAssistantApiError && e.errorCode === 'DATABASE_TOO_LARGE'
+          ? (tNow().database?.oversized ?? e.message)
+          : normalizeAssistantServiceError(e instanceof Error ? e.message : String(e), tNow());
     const currentContent = deps.messages.value[msgIndex]?.content || '';
     if (!currentContent) {
       const prevSlot = deps.messages.value[msgIndex];
@@ -659,14 +662,23 @@ export function useSendStream(deps: UseSendStreamDeps) {
     return false;
   }
 
-  async function send(replayIndex?: number) {
+  async function send(replayIndex?: number, correction?: string) {
+    if (
+      correction !== undefined &&
+      (deps.mode.value !== 'chat' ||
+        !isDatabaseQuestion(correction) ||
+        deps.loading.value ||
+        !resolveBaseUrl() ||
+        replayIndex !== undefined)
+    )
+      return;
     const replay = replayIndex === undefined ? undefined : deps.messages.value[replayIndex];
     if (
       replayIndex !== undefined &&
       (!replay || replay.role !== 'user' || deps.loading.value || !resolveBaseUrl())
     )
       return;
-    const localText = deps.input.value.trim();
+    const localText = correction ?? deps.input.value.trim();
     if (
       !replay &&
       localText &&
@@ -680,59 +692,78 @@ export function useSendStream(deps: UseSendStreamDeps) {
       ? replay.request?.kind === 'chat'
         ? (replay.request.payload.text ?? '')
         : (replay.contentArchive ?? replay.content).replace(/^🖼️\s*/, '')
-      : normalizeUserTextForSend();
+      : (correction ?? normalizeUserTextForSend());
     if (!text) return;
+    if (replay && (replay.meta?.historyScope === 'database' || isDatabaseQuestion(text))) {
+      if (isDatabaseQuestion(text)) await send(undefined, text);
+      return;
+    }
+    if (
+      correction &&
+      deps.options.maxUserMessageChars &&
+      deps.options.maxUserMessageChars > 0 &&
+      correction.length > deps.options.maxUserMessageChars
+    ) {
+      deps.notify?.(
+        tNow().database?.tooLong.replace('{n}', String(deps.options.maxUserMessageChars)) ??
+          tNow().inputOverLimitWarning,
+      );
+      return;
+    }
+    const activeSessionAtStart = deps.activeSessionId.value;
+    const scopeAtStart = deps.getDatabaseScope?.();
     if (replayIndex !== undefined) {
       deps.messages.value.splice(replayIndex + 1);
       deps.clearRenderCache();
     }
-    const { payload, requestStartedAt, userMsgIdx, msgIndex, databaseTurn } = prepareSendRequest(
-      text,
-      replayIndex,
-    );
+    const {
+      payload,
+      requestStartedAt,
+      msgIndex: initialIndex,
+      databaseTurn,
+    } = prepareSendRequest(text, replayIndex, correction !== undefined);
+    let msgIndex = initialIndex;
+    const slot = deps.messages.value[msgIndex];
     let urlPreviewImgs: string[] = [];
     let streamDone = false;
 
-    if (!databaseTurn) {
-      startUrlPreviewSideChannel(
-        text,
-        userMsgIdx,
-        msgIndex,
-        () => streamDone,
-        (imgs) => {
-          urlPreviewImgs = imgs;
-        },
-      );
-    }
     deps.setStreamStoppedByUser(false);
     streamStartedAt.value = Date.now();
     firstTokenAt.value = null;
     const controller = new AbortController();
     deps.setStreamAbortController(controller);
-    const activeSessionAtStart = deps.activeSessionId.value;
-    const databaseScopeAtStart = deps.getDatabaseScope?.();
-    const inDatabaseScope = () =>
+    const inScope = () =>
       activeSessionAtStart === deps.activeSessionId.value &&
-      databaseScopeAtStart === deps.getDatabaseScope?.();
+      scopeAtStart === deps.getDatabaseScope?.();
     const canApply = () => {
-      if (!databaseTurn) return true;
-      const target = deps.messages.value[msgIndex];
-      return (
-        inDatabaseScope() &&
-        target?.meta?.historyScope === 'database' &&
-        target.timestamp === requestStartedAt
-      );
+      if (!inScope() || !slot || (databaseTurn && slot.meta?.historyScope !== 'database'))
+        return false;
+      if (deps.messages.value[msgIndex] !== slot) msgIndex = deps.messages.value.indexOf(slot);
+      return msgIndex >= 0;
     };
-    const stopScopeWatch = databaseTurn
-      ? watch(
-          inDatabaseScope,
-          (valid) => {
-            if (!valid) controller.abort();
-          },
-          { flush: 'sync' },
-        )
-      : undefined;
+    const stopScopeWatch = watch(
+      inScope,
+      (valid) => {
+        if (valid) return;
+        controller.abort();
+        const stale = deps.messages.value.indexOf(slot);
+        if (stale >= 0) deps.messages.value.splice(stale, 1);
+      },
+      { flush: 'sync' },
+    );
     try {
+      deps.emitSend({ action: deps.mode.value, text });
+      if (!canApply()) return;
+      if (!databaseTurn) {
+        startUrlPreviewSideChannel(
+          text,
+          () => (canApply() && !controller.signal.aborted ? msgIndex : -1),
+          () => streamDone,
+          (images) => {
+            urlPreviewImgs = images;
+          },
+        );
+      }
       const onMeta = (meta: ChatRuntimeMeta) => {
         if (canApply()) applyRuntimeMeta(msgIndex, meta);
       };
@@ -748,10 +779,14 @@ export function useSendStream(deps: UseSendStreamDeps) {
             deps.options.tenantId,
           )
         : deps.streamWithFallback(baseUrl, payload, accessToken, controller.signal, onMeta);
-      const fullContent = await applyStreamToAssistantMessage(msgIndex, stream, canApply);
+      const fullContent = databaseTurn
+        ? await receiveDatabaseReply(stream, canApply, controller.signal)
+        : await applyStreamToAssistantMessage(slot, stream, canApply);
       streamDone = true;
       if (canApply()) {
+        if (databaseTurn) deps.messages.value[msgIndex]!.content = fullContent;
         handleStreamSuccess(fullContent, text, msgIndex, requestStartedAt, urlPreviewImgs);
+        if (databaseTurn) deps.trimMessagesForMemoryCap();
       }
     } catch (e: unknown) {
       if (canApply() && handleStreamError(e, msgIndex, requestStartedAt)) return;
@@ -764,6 +799,28 @@ export function useSendStream(deps: UseSendStreamDeps) {
       deps.loading.value = false;
       deps.scrollToBottom(false);
     }
+  }
+
+  // The server emits a single read-only result. A late permission/error frame
+  // invalidates every row. Never expose partial data or interpret amounts as HTTP errors.
+  async function receiveDatabaseReply(
+    stream: AsyncIterable<string>,
+    canApply: () => boolean,
+    signal: AbortSignal,
+  ) {
+    let result = '';
+    for await (const chunk of stream) {
+      if (!canApply() || signal.aborted) break;
+      if (firstTokenAt.value == null && chunk.length) firstTokenAt.value = Date.now();
+      result += chunk;
+      const cap = deps.options.maxTotalCharsInMemory;
+      if (result.length > MAX_QUERY_FRAME || (cap && cap > 0 && result.length > cap))
+        throw new Error(tNow().database?.oversized ?? 'Query result too large.');
+    }
+    if (signal.aborted || !canApply()) throw new DOMException('Aborted', 'AbortError');
+    if (result.trimStart().startsWith('| ') && !parseDatabaseTable(result))
+      throw new Error(tNow().database?.incomplete ?? 'Incomplete query result.');
+    return result;
   }
 
   function withResponseTiming(meta: Message['meta'], requestStartedAt: number): Message['meta'] {
@@ -780,10 +837,7 @@ export function useSendStream(deps: UseSendStreamDeps) {
   function stampAssistantMeta(msgIndex: number, requestStartedAt: number) {
     const current = deps.messages.value[msgIndex];
     if (!current || current.role !== 'assistant') return;
-    deps.messages.value[msgIndex] = {
-      ...current,
-      meta: withResponseTiming(current.meta, requestStartedAt),
-    };
+    current.meta = withResponseTiming(current.meta, requestStartedAt);
   }
 
   function sanitizeForTemplate(message: string): string {
@@ -794,7 +848,8 @@ export function useSendStream(deps: UseSendStreamDeps) {
   }
 
   return {
-    send,
+    send: (replayIndex?: number) => send(replayIndex),
+    reviseDatabase: (question: string) => send(undefined, question),
     resend: (userIndex: number) => send(userIndex),
     streamStartedAt,
     firstTokenAt,

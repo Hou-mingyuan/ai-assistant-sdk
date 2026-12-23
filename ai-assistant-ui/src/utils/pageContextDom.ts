@@ -34,17 +34,24 @@ const ASSISTANT_STRIP_SELECTORS = [
   '.ai-assistant-wrapper',
   '[data-ai-assistant-auto-mount]',
   '.ai-assistant-fab',
+  '.ai-page-sel-bar',
 ];
 
 const DEFAULT_MAX_PER_BLOCK = 3000;
 const DEFAULT_MAX_TOTAL = 6000;
 
-function stripAssistantNodes(clone: Node): void {
-  if (clone instanceof Element) {
-    for (const sel of ASSISTANT_STRIP_SELECTORS) {
-      clone.querySelectorAll(sel).forEach((el) => el.remove());
-    }
-  }
+const assistantSelector = ASSISTANT_STRIP_SELECTORS.join(',');
+
+export function isInsideAssistant(el: Element): boolean {
+  return Boolean(el.closest(assistantSelector));
+}
+
+export function hostText(el: Element): string {
+  if (isInsideAssistant(el)) return '';
+  if (!el.querySelector(assistantSelector)) return el.textContent ?? '';
+  const clone = el.cloneNode(true) as Element;
+  clone.querySelectorAll(assistantSelector).forEach((node) => node.remove());
+  return clone.textContent ?? '';
 }
 
 function collapseWhitespace(text: string): string {
@@ -69,11 +76,11 @@ export function collectPageContextText(options: PageContextOptions): string {
 
   for (const block of options.blocks) {
     if (totalLen >= maxTotal) break;
-    const el = document.querySelector(block.selector);
+    const el = Array.from(document.querySelectorAll(block.selector)).find(
+      (node) => !isInsideAssistant(node),
+    );
     if (!el) continue;
-    const clone = el.cloneNode(true);
-    stripAssistantNodes(clone);
-    let text = collapseWhitespace((clone as Element).textContent ?? '');
+    let text = collapseWhitespace(hostText(el));
     if (!text) continue;
     if (text.length > maxPer) {
       text = text.slice(0, maxPer) + '…(truncated)';

@@ -1,0 +1,365 @@
+/* Query replies are plain data, independent of markdown cell formatting. */
+.ai-fluid .ai-db-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.ai-fluid .ai-db-result {
+  --db-tint: color-mix(in srgb, var(--dock-accent) 6%, var(--dock-paper));
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  border: 1px solid var(--dock-line);
+  border-radius: 18px;
+  background: var(--dock-paper);
+  color: var(--dock-ink);
+  font-size: 13px;
+  line-height: 1.5;
+  text-align: start;
+  overflow: hidden;
+  font-variant-numeric: tabular-nums;
+}
+.ai-fluid
+  :is(
+    .ai-db-top,
+    .ai-db-count,
+    .ai-db-modes,
+    .ai-db-pages,
+    .ai-db-search,
+    .ai-db-edit-title,
+    .ai-db-entry
+  ) {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.ai-fluid .ai-db-top {
+  justify-content: space-between;
+  padding: 10px 12px;
+  flex-wrap: wrap;
+}
+.ai-fluid .ai-db-count {
+  font-weight: 600;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.ai-fluid .ai-db-count svg,
+.ai-fluid .ai-db-edit-title svg {
+  color: var(--dock-accent);
+}
+.ai-fluid .ai-db-size {
+  color: var(--dock-muted);
+  font-size: 12px;
+  font-weight: 400;
+  margin-inline-start: 3px;
+}
+.ai-fluid .ai-db-modes {
+  background: var(--dock-soft);
+  padding: 3px;
+  border-radius: 11px;
+  gap: 1px;
+}
+.ai-fluid.ai-assistant-wrapper
+  .ai-panel
+  :is(.ai-db-result button, .ai-db-revise, .ai-db-edit button) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  margin: 0;
+  padding: 5px 9px;
+  min-height: 30px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--dock-muted);
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  line-height: 1.35;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.ai-fluid.ai-assistant-wrapper .ai-panel :is(.ai-db-result, .ai-db-edit) button:disabled {
+  opacity: 0.36;
+  cursor: default;
+}
+.ai-fluid.ai-assistant-wrapper .ai-panel .ai-db-modes button[aria-pressed='true'] {
+  color: var(--dock-ink);
+  background: var(--dock-paper);
+  box-shadow: 0 1px 4px #17264115;
+}
+.ai-fluid.ai-assistant-wrapper .ai-panel .ai-db-result button:hover:not(:disabled) {
+  color: var(--dock-accent);
+}
+.ai-fluid .ai-db-fields-scroll {
+  max-height: min(36vh, 285px);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.ai-fluid .ai-db-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0;
+  margin: 0;
+  padding: 0 14px 3px;
+}
+.ai-fluid .ai-db-fields > div {
+  border-top: 1px solid var(--dock-line);
+  padding: 12px 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ai-fluid .ai-db-fields > div:only-child,
+.ai-fluid .ai-db-span {
+  grid-column: 1/-1;
+}
+.ai-fluid .ai-db-fields dt {
+  margin: 0;
+  font-size: 12px;
+  color: var(--dock-muted);
+}
+.ai-fluid .ai-db-fields dd {
+  margin: 3px 0 0;
+  padding-inline-end: 6px;
+  font-weight: 560;
+  font-size: 15px;
+  white-space: pre-wrap;
+}
+.ai-fluid .ai-db-fields dd.ai-db-digits {
+  font-size: 20px;
+  letter-spacing: -0.025em;
+  line-height: 1.32;
+  font-weight: 610;
+}
+.ai-fluid .ai-db-grid {
+  max-height: min(35vh, 275px);
+  max-width: 100%;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--dock-line) transparent;
+}
+.ai-fluid .ai-db-grid:focus-visible,
+.ai-fluid .ai-db-fields-scroll:focus-visible {
+  outline: 2px solid var(--dock-accent);
+  outline-offset: -2px;
+}
+.ai-fluid .ai-db-grid table {
+  margin: 0;
+  min-width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font: inherit;
+  color: inherit;
+  text-align: start;
+}
+.ai-fluid .ai-db-grid :is(th, td) {
+  border: none;
+  border-top: 1px solid var(--dock-line);
+  background: var(--dock-paper);
+  padding: 10px 12px;
+  font-size: 13px;
+  text-align: start;
+  white-space: pre;
+  line-height: 1.5;
+  vertical-align: middle;
+}
+.ai-fluid .ai-db-grid :is(th, td).ai-db-digits {
+  text-align: end;
+}
+.ai-fluid .ai-db-grid th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  font-weight: 550;
+  font-size: 12px;
+  color: var(--dock-muted);
+  background: var(--dock-base);
+}
+.ai-fluid .ai-db-grid :is(th, td):first-child {
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 1;
+  box-shadow: 1px 0 var(--dock-line);
+  max-width: 135px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.ai-fluid .ai-db-grid th:first-child {
+  z-index: 3;
+}
+.ai-fluid .ai-db-grid td:first-child {
+  padding: 4px 6px;
+  min-width: 126px;
+}
+.ai-fluid .ai-db-grid.ai-db-more-right {
+  mask-image: linear-gradient(to left, transparent, black 20px);
+}
+.ai-fluid .ai-db-grid.ai-db-more-left :is(th, td):first-child {
+  box-shadow:
+    1px 0 var(--dock-line),
+    5px 0 10px -3px #1a304327;
+}
+.ai-fluid .ai-db-grid tr.ai-db-current td {
+  background: var(--db-tint);
+}
+.ai-fluid .ai-db-grid td:not(:first-child) {
+  white-space: pre-wrap;
+  min-width: 66px;
+  max-width: 260px;
+  overflow-wrap: anywhere;
+}
+.ai-fluid .ai-db-grid td.ai-db-digits:not(:first-child) {
+  max-width: none;
+  min-width: auto;
+  white-space: pre;
+}
+.ai-fluid .ai-db-grid tr:is(:hover, :focus-within) td {
+  background: var(--db-tint);
+}
+.ai-fluid.ai-assistant-wrapper .ai-panel .ai-db-result .ai-db-drill {
+  padding: 4px 5px;
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--dock-accent);
+  white-space: pre-wrap;
+  text-align: start;
+  min-width: 29px;
+  max-width: 132px;
+  overflow-wrap: anywhere;
+}
+.ai-fluid .ai-db-drill svg {
+  flex: none;
+}
+.ai-fluid .ai-db-drill span {
+  min-width: 0;
+  text-wrap: balance;
+}
+.ai-fluid .ai-db-pages {
+  justify-content: center;
+  gap: 16px;
+  padding: 3px 10px;
+  border-top: 1px solid var(--dock-line);
+  color: var(--dock-muted);
+  font-size: 12px;
+}
+.ai-fluid .ai-db-pages button:first-child svg {
+  transform: rotate(180deg);
+}
+.ai-fluid .ai-db-search {
+  background: var(--dock-base);
+  padding: 1px 9px;
+  margin: 0 12px 9px;
+  color: var(--dock-muted);
+  border: 1px solid var(--dock-line);
+  border-radius: 10px;
+  font-size: 12px;
+}
+.ai-fluid .ai-db-search input {
+  min-width: 0;
+  width: 100%;
+  flex: 1;
+  font: inherit;
+  font-size: 13px;
+  padding: 7px 0;
+  outline: none;
+  color: var(--dock-ink);
+  border: none;
+  background: transparent;
+}
+.ai-fluid .ai-db-search:focus-within {
+  border-color: var(--dock-accent);
+}
+.ai-fluid .ai-db-empty,
+.ai-fluid .ai-db-limit {
+  margin: 0;
+  color: var(--dock-muted);
+  text-align: center;
+  font-size: 12px;
+  padding: 10px;
+}
+.ai-fluid.ai-assistant-wrapper .ai-panel .ai-msg-footer .ai-db-revise {
+  color: var(--dock-accent);
+  background: var(--dock-soft);
+  padding-inline: 10px;
+  border-radius: 10px;
+  margin-inline-end: 6px;
+}
+.ai-fluid.ai-assistant-wrapper .ai-panel .ai-msg-footer .ai-db-revise:hover {
+  background: var(--dock-line);
+}
+.ai-fluid .ai-db-editor {
+  flex: none;
+  padding: 4px 13px calc(14px + env(safe-area-inset-bottom));
+  min-width: 0;
+}
+.ai-fluid .ai-db-edit {
+  color: var(--dock-ink);
+  background: var(--dock-paper);
+  border: 1.5px solid var(--dock-accent);
+  border-radius: 18px;
+  margin: 0;
+  padding: 8px 12px 12px;
+  flex: none;
+  min-width: 0;
+}
+.ai-fluid .ai-db-edit-title {
+  font-weight: 550;
+  font-size: 13px;
+}
+.ai-fluid.ai-assistant-wrapper .ai-panel .ai-db-edit-title .ai-db-cancel {
+  margin-inline-start: auto;
+}
+.ai-fluid .ai-db-entry {
+  align-items: flex-end;
+}
+.ai-fluid .ai-db-entry textarea {
+  font: inherit;
+  line-height: 1.5;
+  font-size: 15px;
+  flex: 1;
+  min-width: 0;
+  padding: 5px 0;
+  background: transparent;
+  color: var(--dock-ink);
+  border: none;
+  outline: none;
+  resize: none;
+}
+.ai-fluid.ai-assistant-wrapper .ai-panel .ai-db-entry .ai-db-submit {
+  background: var(--dock-ink);
+  color: var(--dock-paper);
+  min-height: 36px;
+  padding: 6px 12px;
+  border-radius: 22px;
+}
+.ai-fluid .ai-db-edit p {
+  margin: 5px 0 0;
+  color: var(--dock-muted);
+  font-size: 12px;
+}
+@media (max-width: 600px) {
+  .ai-fluid .ai-db-search input,
+  .ai-fluid .ai-db-entry textarea {
+    font-size: 16px;
+  }
+  .ai-fluid.ai-assistant-wrapper
+    .ai-panel
+    :is(.ai-db-result button, .ai-db-revise, .ai-db-edit button) {
+    min-height: 36px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ai-fluid .ai-db-fields,
+  .ai-fluid .ai-db-grid {
+    animation: ai-db-enter 0.18s ease-out;
+  }
+  @keyframes ai-db-enter {
+    from {
+      opacity: 0.4;
+      transform: translateY(3px);
+    }
+  }
+}

@@ -1,6 +1,7 @@
 import { computed, type ComputedRef, type Ref } from 'vue';
 import type { I18nMessages } from '../utils/i18n';
 import type { AiAssistantOptions } from '../index';
+import { isDatabaseQuestion } from './privateDatabaseHistory';
 
 /**
  * Input character-limit + send-availability UI logic extracted from
@@ -38,6 +39,8 @@ export function useInputConstraints(deps: UseInputConstraintsOptions) {
   const charLimitWarningText = computed(() => {
     if (!maxUserChars.value || !input.value) return '';
     if (input.value.length > maxUserChars.value) {
+      if (isDatabaseQuestion(input.value) && t.value.database)
+        return t.value.database.tooLong.replace('{n}', String(maxUserChars.value));
       return t.value.inputOverLimitWarning.replace('{max}', String(maxUserChars.value));
     }
     if (input.value.length > maxUserChars.value * 0.85) {

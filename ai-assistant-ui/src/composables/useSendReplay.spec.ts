@@ -160,7 +160,11 @@ describe('explicit database turns and ordinary SDK history', () => {
     h.setResponse('SYNTHETIC_SCOPED_PARTIAL');
     h.setPartialFailure(true);
     await h.send();
-    expect(h.messages.value.at(-1)?.content).toBe('SYNTHETIC_SCOPED_PARTIAL');
+    // A late denial can follow a valid-looking row. Neither the UI nor a
+    // subsequent request may retain or present the partial response.
+    expect(h.messages.value.at(-1)?.content).toBe('错误: synthetic interruption after streaming');
+    expect(h.messages.value.at(-1)?.meta?.historyScope).toBe('database');
+    expect(JSON.stringify(h.messages.value)).not.toContain('SYNTHETIC_SCOPED_PARTIAL');
     h.setPartialFailure(false);
     h.setResponse('普通回答');
     h.input.value = '请分析另一份公开内容';

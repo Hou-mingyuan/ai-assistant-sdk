@@ -1,4 +1,5 @@
 import { describe, expect, it, beforeEach } from 'vitest';
+import { collectPageContextText, collectSmartPageContext } from './pageContextDom';
 
 import {
   collectPageSnapshotMarkdown,
@@ -38,6 +39,38 @@ describe('collectPageSnapshotMarkdown', () => {
         <input aria-label="助手输入框" value="ignore me" />
       </div>
     `;
+  });
+
+  it('removes assistant content from ancestor fallbacks and keeps the live page untouched', () => {
+    document.body.innerHTML =
+      '<div>公开标题<div class="ai-assistant-wrapper"><div>隐藏合计</div></div></div>';
+    const snapshot = collectPageSnapshotMarkdown();
+    expect(snapshot).toContain('公开标题');
+    expect(snapshot).not.toContain('隐藏合计');
+    expect(document.body.textContent).toContain('隐藏合计');
+  });
+
+  it('skips private descendants even when a block selector points at the assistant itself', () => {
+    document.body.innerHTML =
+      '<div class="ai-assistant-wrapper"><table><tr><td>隐藏合计</td></tr></table></div><table><tr><td>公开部门</td></tr></table>';
+    for (const collect of [collectPageContextText, collectSmartPageContext]) {
+      for (const selector of ['table', 'body', 'td']) {
+        const text = collect({ blocks: [{ selector, label: '示例' }] });
+        expect(text).toContain('公开部门');
+        expect(text).not.toContain('隐藏合计');
+      }
+      expect(
+        collect({ blocks: [{ selector: '.ai-assistant-wrapper', label: '无' }] }),
+      ).not.toContain('隐藏合计');
+    }
+  });
+
+  it('omits nested private text in host summary and table cells', () => {
+    document.body.innerHTML =
+      '<main data-ai-page-summary><table><tr><td>表头</td></tr><tr><td>公开部门<div class="ai-assistant-wrapper"><table><tr><td>隐藏合计</td></tr></table></div></td></tr></table></main>';
+    const text = collectPageSnapshotMarkdown();
+    expect(text).toContain('公开部门');
+    expect(text).not.toContain('隐藏合计');
   });
 
   it('formats visible page text, form values, and actions', () => {

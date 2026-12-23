@@ -17,9 +17,13 @@ const TABLET_MAX_WIDTH = 820;
 const PANEL_VIEWPORT_MARGIN = 16;
 const DRAG_CLICK_PX = 8;
 
-export function defaultPanelHeightForViewport(viewportWidth: number, viewportHeight: number) {
+export function defaultPanelHeightForViewport(
+  viewportWidth: number,
+  viewportHeight: number,
+  reviewingResults = false,
+) {
   const preferredHeight =
-    viewportWidth >= TABLET_MIN_WIDTH && viewportWidth <= TABLET_MAX_WIDTH
+    reviewingResults || (viewportWidth >= TABLET_MIN_WIDTH && viewportWidth <= TABLET_MAX_WIDTH)
       ? TABLET_PANEL_H
       : PANEL_H;
   return Math.min(preferredHeight, Math.max(200, viewportHeight - 80));
@@ -38,6 +42,7 @@ export const RESIZE_ZONES: { edge: PanelResizeEdge; cls: string }[] = [
 
 export interface PanelGeometryDeps {
   contentHeight?: () => number | undefined;
+  reviewingResults?: () => boolean;
   fabLeft: Ref<number | null>;
   fabTop: Ref<number | null>;
   fabSize: number;
@@ -117,7 +122,10 @@ export function usePanelGeometry(deps: PanelGeometryDeps) {
     const { w: vw, h: vh } = getViewportCssSize();
     return panelExpanded.value
       ? Math.max(280, vh - 2 * PANEL_VIEWPORT_MARGIN)
-      : Math.min(defaultPanelHeightForViewport(vw, vh), deps.contentHeight?.() ?? Infinity);
+      : Math.min(
+          defaultPanelHeightForViewport(vw, vh, deps.reviewingResults?.()),
+          deps.contentHeight?.() ?? Infinity,
+        );
   }
 
   function togglePanelExpand() {

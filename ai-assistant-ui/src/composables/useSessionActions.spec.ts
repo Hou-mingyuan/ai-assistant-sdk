@@ -62,6 +62,32 @@ function setup(store = makeStore()) {
 }
 
 describe('useSessionActions', () => {
+  it('does not share the live reply array with other session tabs', () => {
+    const stored: Message[] = [{ role: 'user', content: '公开问题' }];
+    const store = makeStore({ getActiveSession: () => ({ messages: stored, title: '公开问题' }) });
+    const { actions, messages } = setup(store);
+    actions.switchToSession('s2');
+    messages.value.push(
+      { role: 'user', content: '查库：私有订单', meta: { historyScope: 'database' } },
+      { role: 'assistant', content: '私有回复', meta: { historyScope: 'database' } },
+    );
+    expect(stored).toHaveLength(1);
+    stored.push(
+      { role: 'user', content: '查库：旧订单' },
+      { role: 'assistant', content: '旧结果' },
+    );
+    actions.deleteSessionTab('s3');
+    expect(messages.value.map((m) => m.content)).toEqual([
+      '公开问题',
+      '查库：私有订单',
+      '私有回复',
+    ]);
+    actions.switchToSession('s4');
+    expect(messages.value.map((m) => m.content)).toEqual(['公开问题']);
+    expect(store.updateActiveMessages).toHaveBeenLastCalledWith([
+      { role: 'user', content: '公开问题' },
+    ]);
+  });
   it('saveCurrentSessionToMulti persists a deep clone and the title', () => {
     const { actions, store } = setup();
     actions.saveCurrentSessionToMulti();
@@ -103,8 +129,11 @@ describe('useSessionActions', () => {
 
   it('deleteSessionTab deletes and reloads the active session', () => {
     const { actions, store, messages } = setup();
-    actions.deleteSessionTab('sX');
-    expect(store.deleteSession).toHaveBeenCalledWith('sX');
+    vi.mocked(store.deleteSession).mockImplementationOnce(() => {
+      store.activeSessionId.value = 's2';
+    });
+    actions.deleteSessionTab('s1');
+    expect(store.deleteSession).toHaveBeenCalledWith('s1');
     expect(messages.value).toEqual([]);
   });
 

@@ -615,6 +615,50 @@ describe('streamChat', () => {
     expect(chunks).toEqual(['trailing']);
   });
 
+  it('holds back database rows until a clean end and preserves a split CRLF', async () => {
+    mockFetch.mockResolvedValueOnce(
+      streamResponse([
+        'data: | 金额 |\r',
+        '\ndata: | --- |\r',
+        '\ndata: | 503.01 |\r',
+        '\n\r',
+        '\n',
+        'data: [DONE]',
+      ]),
+    );
+    const chunks = [];
+    for await (const part of streamChat('/ai', { action: 'chat', text: '查库：金额' }))
+      chunks.push(part);
+    expect(chunks).toEqual(['| 金额 |\n| --- |\n| 503.01 |']);
+  });
+
+  it.each([
+    ['data: [DATABASE_PERMISSION_ERROR] access changed', 'DATABASE_PERMISSION_ERROR'],
+    ['data: [DATABASE_PERMISSION_ERROR] access changed\n\n', 'DATABASE_PERMISSION_ERROR'],
+    ['data: more rows', 'DATABASE_INCOMPLETE'],
+  ])('never yields the first record before a failed tail %s', async (tail, code) => {
+    mockFetch.mockResolvedValueOnce(
+      streamResponse(['data: | 429.00 |\n\n', tail], { 'X-Request-Id': 'unit-test' }),
+    );
+    const stream = streamChat('/ai', { action: 'chat', text: '/db total' });
+    await expect(stream.next()).rejects.toMatchObject({ errorCode: code, requestId: 'unit-test' });
+  });
+
+  it('rejects an oversized unclosed query frame', async () => {
+    mockFetch.mockResolvedValueOnce(streamResponse(['data: ' + 'x'.repeat(3000001)]));
+    await expect(
+      streamChat('/ai', { action: 'chat', text: '/db total' }).next(),
+    ).rejects.toMatchObject({ errorCode: 'DATABASE_TOO_LARGE' });
+  });
+
+  it('drops an aborted query even if the transport returns a complete result', async () => {
+    const ctrl = new AbortController();
+    mockFetch.mockResolvedValueOnce(streamResponse(['data: result\n\n']));
+    const stream = streamChat('/ai', { action: 'chat', text: '/db total' }, undefined, ctrl.signal);
+    ctrl.abort();
+    await expect(stream.next()).rejects.toMatchObject({ name: 'AbortError' });
+  });
+
   it('sends trimmed token header for streaming requests', async () => {
     mockFetch.mockResolvedValueOnce(streamResponse(['data: ok\n\n']));
 

@@ -64,8 +64,12 @@
             class="ai-user-image-thumb"
           />
         </div>
+        <div v-if="msg.meta?.historyScope === 'database'" class="ai-bubble ai-db-text">
+          {{ msg.content }}
+        </div>
         <!-- eslint-disable vue/no-v-html -- 渲染内容已由 useAiMarkdownRenderer 统一清洗 -->
         <div
+          v-else
           class="ai-bubble"
           v-html="renderBubble(msg.content, displayOffset + renderedStart + idx, false)"
         ></div>
@@ -75,7 +79,7 @@
             formatRelativeTime(msg.timestamp)
           }}</span>
           <button
-            v-if="!loading"
+            v-if="!loading && msg.meta?.historyScope !== 'database'"
             type="button"
             class="ai-msg-edit"
             :title="t.msgCtxEdit"
@@ -106,9 +110,14 @@
         </span>
 
         <div class="ai-assistant-card-main">
+          <DatabaseReply
+            v-if="msg.meta?.historyScope === 'database' && msg.content"
+            :content="msg.content"
+            :t="t"
+          />
           <!-- eslint-disable vue/no-v-html -- 渲染内容已由 useAiMarkdownRenderer 统一清洗 -->
           <div
-            v-if="
+            v-else-if="
               !(
                 isActiveStreaming(displayOffset + renderedStart + idx, msg) &&
                 !hasVisibleContent(msg.content)
@@ -155,6 +164,17 @@
       </div>
 
       <div v-if="!loading && (msg.content || msg.timestamp || msg.meta)" class="ai-msg-footer">
+        <button
+          v-if="
+            msg.meta?.historyScope === 'database' &&
+            canRevise?.(displayOffset + renderedStart + idx)
+          "
+          type="button"
+          class="ai-db-revise"
+          @click="emit('revise-database', displayOffset + renderedStart + idx, $event)"
+        >
+          <AssistantIcon name="sliders-horizontal" :size="14" />{{ t.database?.revise }}
+        </button>
         <template v-if="isErrorMessage(msg)">
           <div class="ai-msg-footer-meta">
             <button
@@ -223,7 +243,7 @@
               </span>
             </button>
             <button
-              v-if="formAutoFillEnabled"
+              v-if="formAutoFillEnabled && msg.meta?.historyScope !== 'database'"
               type="button"
               class="ai-msg-form-fill"
               :title="t.formFillAction || 'Fill form'"
@@ -234,6 +254,7 @@
               <span>{{ t.formFillAction || 'Fill form' }}</span>
             </button>
             <button
+              v-if="msg.meta?.historyScope !== 'database'"
               type="button"
               class="ai-msg-regenerate"
               :title="t.regenerate"
@@ -271,8 +292,10 @@ import type { Message } from '../types/message';
 import type { I18nMessages } from '../utils/i18n/types';
 import type { VirtualWindow } from '../composables/useMessageVirtualScroll';
 import AssistantIcon from './AssistantIcon.vue';
+import DatabaseReply from './DatabaseReply.vue';
 
 const props = defineProps({
+  canRevise: { type: Function as PropType<(index: number) => boolean>, default: undefined },
   messages: {
     type: Array as PropType<Message[]>,
     required: true,
@@ -368,6 +391,7 @@ const renderedMessages = computed(() => {
 });
 
 const emit = defineEmits<{
+  (e: 'revise-database', globalIdx: number, event: MouseEvent): void;
   (e: 'show-all-older-messages'): void;
   (e: 'confirm-edit', globalIdx: number): void;
   (e: 'cancel-edit'): void;

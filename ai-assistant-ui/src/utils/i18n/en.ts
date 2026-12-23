@@ -2,6 +2,30 @@ import type { I18nMessages } from './types';
 
 export const en: I18nMessages = {
   fileQuestionHint: 'Ask a question or leave blank for a summary',
+  database: {
+    removeAttachments: 'Remove attachments before querying the database.',
+    incomplete: 'The result was interrupted. Run the query again.',
+    stopped: 'Query stopped. No partial rows were kept.',
+    oversized: 'The result is too large to display. Narrow your query.',
+    title: 'Query results',
+    count: '{n} returned',
+    more: '100 rows returned. More may be available.',
+    details: 'Details',
+    table: 'Table',
+    find: 'Find in these results',
+    clear: 'Clear search',
+    matches: '{n} matches',
+    noMatches: 'No matches',
+    previous: 'Previous record',
+    next: 'Next record',
+    previousPage: 'Previous page',
+    nextPage: 'Next page',
+    revise: 'Revise query',
+    question: 'Edit database question',
+    cancel: 'Cancel',
+    submit: 'Run query',
+    tooLong: 'Shorten your question to {n} characters.',
+  },
   promptStrip: {
     start: [
       ['Summarize', 'Summarize the following, keeping key dates and figures.'],

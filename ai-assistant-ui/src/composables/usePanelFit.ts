@@ -21,11 +21,16 @@ export function usePanelFit(panel: Ref<HTMLElement | undefined>) {
         if (total) height.value = Math.max(total, clearance) + el.offsetHeight - el.clientHeight;
       };
       const sizes = new ResizeObserver(measure);
+      const structure = new MutationObserver(() => observe());
       const observe = () => {
         sizes.disconnect();
+        structure.disconnect();
+        structure.observe(el, { childList: true });
+        const footer = el.querySelector('.ai-footer');
+        if (footer) structure.observe(footer, { childList: true, subtree: true });
         blocks = Array.from(
           el.querySelectorAll<HTMLElement>(
-            ':scope > .ai-header, :scope > .ai-session-tabs, :scope > .ai-body > .ai-thread, :scope > .ai-status-toast, :scope > .ai-footer',
+            ':scope > .ai-header, :scope > .ai-session-tabs, :scope > .ai-body > .ai-thread, :scope > .ai-status-toast, :scope > .ai-footer, :scope > .ai-db-editor',
           ),
         );
         blocks.forEach((block) => sizes.observe(block));
@@ -33,10 +38,6 @@ export function usePanelFit(panel: Ref<HTMLElement | undefined>) {
         if (menu) sizes.observe(menu);
         measure();
       };
-      const structure = new MutationObserver(observe);
-      structure.observe(el, { childList: true });
-      const footer = el.querySelector('.ai-footer');
-      if (footer) structure.observe(footer, { childList: true, subtree: true });
       observe();
       cleanup(() => {
         structure.disconnect();
