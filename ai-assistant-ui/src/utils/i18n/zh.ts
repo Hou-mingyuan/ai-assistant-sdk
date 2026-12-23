@@ -2,6 +2,30 @@ import type { I18nMessages } from './types';
 
 export const zh: I18nMessages = {
   fileQuestionHint: '输入问题，留空则总结文件',
+  database: {
+    removeAttachments: '查库时不能附带文件或图片，请先移除附件。',
+    incomplete: '查询结果不完整，请重新查询。',
+    stopped: '查询已停止，未保留部分结果。',
+    oversized: '结果超过显示上限，请缩小查询范围。',
+    title: '查询结果',
+    count: '已返回 {n} 行',
+    more: '本次返回 100 行，可能还有更多。',
+    details: '明细',
+    table: '表格',
+    find: '在当前结果中查找',
+    clear: '清空查找',
+    matches: '找到 {n} 行',
+    noMatches: '没有匹配项',
+    previous: '上一条',
+    next: '下一条',
+    previousPage: '上一页',
+    nextPage: '下一页',
+    revise: '修改条件',
+    question: '修改查库问题',
+    cancel: '取消',
+    submit: '重新查询',
+    tooLong: '请缩短问题，最多 {n} 个字符。',
+  },
   promptStrip: {
     start: [
       ['提炼要点', '请提炼以下内容的要点，保留关键数字和日期。'],

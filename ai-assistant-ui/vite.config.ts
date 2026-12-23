@@ -36,6 +36,7 @@ export default defineConfig(({ command, mode }) => ({
         'src/composables/useStreamWithFallback.ts',
         'src/utils/api.ts',
         'src/utils/apiErrors.ts',
+        'src/utils/chatStreamReader.ts',
         'src/utils/knowledgeWire.ts',
         'src/utils/hljsRegistered.ts',
         'src/utils/urlEmbed.ts',

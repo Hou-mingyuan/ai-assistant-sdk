@@ -2,6 +2,30 @@ export type Locale = 'en' | 'zh' | 'ja' | 'ko';
 
 type PromptAction = [label: string, draft: string];
 export interface I18nMessages {
+  database?: {
+    removeAttachments: string;
+    incomplete: string;
+    stopped: string;
+    oversized: string;
+    title: string;
+    count: string;
+    more: string;
+    details: string;
+    table: string;
+    find: string;
+    clear: string;
+    matches: string;
+    noMatches: string;
+    previous: string;
+    next: string;
+    previousPage: string;
+    nextPage: string;
+    revise: string;
+    question: string;
+    cancel: string;
+    submit: string;
+    tooLong: string;
+  };
   greeting: string;
   fileQuestionHint?: string;
   promptStrip?: {

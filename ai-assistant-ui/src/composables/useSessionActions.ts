@@ -44,7 +44,9 @@ export function useSessionActions(deps: UseSessionActionsOptions) {
   } = deps;
 
   function saveCurrentSessionToMulti() {
-    multiSessions.updateActiveMessages(JSON.parse(JSON.stringify(messages.value)));
+    multiSessions.updateActiveMessages(
+      JSON.parse(JSON.stringify(persistableChatHistory(messages.value))),
+    );
     if (sessionTitle.value) multiSessions.updateActiveTitle(sessionTitle.value);
   }
 
@@ -63,7 +65,7 @@ export function useSessionActions(deps: UseSessionActionsOptions) {
     saveCurrentSessionToMulti();
     multiSessions.switchSession(id);
     const s = multiSessions.getActiveSession();
-    messages.value = s?.messages ?? [];
+    messages.value = persistableChatHistory(s?.messages ?? []);
     sessionTitle.value = s?.title ?? '';
     renderAllMessages.value = false;
     resetSearch();
@@ -95,9 +97,12 @@ export function useSessionActions(deps: UseSessionActionsOptions) {
   }
 
   function deleteSessionTab(id: string) {
+    const current = multiSessions.activeSessionId.value;
     multiSessions.deleteSession(id);
+    // Closing a background tab must not replace or cancel the current in-memory turn.
+    if (current === multiSessions.activeSessionId.value) return;
     const s = multiSessions.getActiveSession();
-    messages.value = s?.messages ?? [];
+    messages.value = persistableChatHistory(s?.messages ?? []);
     sessionTitle.value = s?.title ?? '';
     clearRenderCache();
   }
@@ -110,7 +115,7 @@ export function useSessionActions(deps: UseSessionActionsOptions) {
     saveCurrentSessionToMulti();
     const forked = multiSessions.forkFromMessage(multiSessions.activeSessionId.value, safeIndex);
     if (forked) {
-      messages.value = forked.messages as Message[];
+      messages.value = persistableChatHistory(forked.messages) as Message[];
       sessionTitle.value = forked.title;
       clearRenderCache();
     }

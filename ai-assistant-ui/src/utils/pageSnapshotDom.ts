@@ -5,6 +5,8 @@
  * so users can ask "当前页面有什么内容" and get a concrete local answer.
  */
 
+import { hostText, isInsideAssistant } from './pageContextDom';
+
 export interface PageSnapshotOptions {
   maxTextItems?: number;
   maxFormItems?: number;
@@ -21,13 +23,6 @@ const DEFAULT_MAX_TABLE_ITEMS = 6;
 const DEFAULT_MAX_TABLE_ROWS = 8;
 const DEFAULT_MAX_CHARS = 12000;
 
-const ASSISTANT_SELECTORS = [
-  '.ai-assistant-wrapper',
-  '[data-ai-assistant-auto-mount]',
-  '.ai-assistant-fab',
-  '.ai-page-sel-bar',
-];
-
 const SENSITIVE_RE =
   /password|passwd|pwd|token|secret|api[-_ ]?key|authorization|cookie|session|credential/i;
 
@@ -35,13 +30,8 @@ function collapseWhitespace(text: string): string {
   return text.replace(/\s+/g, ' ').trim();
 }
 
-function isInsideAssistant(el: Element): boolean {
-  return ASSISTANT_SELECTORS.some((selector) => Boolean(el.closest(selector)));
-}
-
 function visibleText(el: Element | null | undefined): string {
-  if (!el || isInsideAssistant(el)) return '';
-  return collapseWhitespace(el.textContent ?? '');
+  return el ? collapseWhitespace(hostText(el)) : '';
 }
 
 function firstNonEmpty(...values: Array<string | null | undefined>): string {
@@ -113,7 +103,10 @@ function escapeMarkdownCell(text: string): string {
 }
 
 function collectMainText(maxItems: number): string[] {
-  const root = document.querySelector('main, article, [role="main"]') ?? document.body;
+  const root =
+    Array.from(document.querySelectorAll('main, article, [role="main"]')).find(
+      (el) => !isInsideAssistant(el),
+    ) ?? document.body;
   const candidates = Array.from(
     root.querySelectorAll('h1,h2,h3,h4,p,li,th,td,[data-ai-page-summary]'),
   );
@@ -163,7 +156,7 @@ function collectActions(maxItems: number): string[] {
   const seen = new Set<string>();
   for (const action of actions) {
     const label = firstNonEmpty(
-      action.textContent,
+      visibleText(action),
       action.getAttribute('aria-label'),
       action.title,
     );
@@ -188,7 +181,7 @@ function collectTables(maxTables: number, maxRows: number): string[] {
       .filter((row) => !isInsideAssistant(row))
       .map((row) =>
         Array.from(row.querySelectorAll('th,td'))
-          .map((cell) => escapeMarkdownCell(cell.textContent ?? ''))
+          .map((cell) => escapeMarkdownCell(visibleText(cell)))
           .filter(Boolean),
       )
       .filter((cells) => cells.length > 0);
