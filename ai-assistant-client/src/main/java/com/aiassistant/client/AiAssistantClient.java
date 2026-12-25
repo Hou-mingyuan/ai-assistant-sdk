@@ -31,6 +31,9 @@ import java.util.regex.Pattern;
 public class AiAssistantClient {
 
     private static final Pattern SAFE_TENANT_ID = Pattern.compile("[a-zA-Z0-9_.:-]{1,64}");
+    private static final Pattern DATABASE_COMMAND =
+            Pattern.compile("(?iuU)^\\s*(?:/db(?=\\s|$)|查(?:测试库|数据库|库))");
+    private static final int MAX_QUERY_CHARS = 3_000_000;
 
     private final String baseUrl;
     private final String token;
@@ -52,19 +55,43 @@ public class AiAssistantClient {
         return new Builder();
     }
 
+    /**
+     * Create an in-memory conversation for one user and one task. The client itself stays
+     * stateless.
+     */
+    public ChatConversation newConversation() {
+        return new ChatConversation(this, ChatConversation.MAX_CHARS);
+    }
+
+    /** Lower the retained text budget for a host with a smaller context limit. */
+    public ChatConversation newConversation(int maxHistoryChars) {
+        return new ChatConversation(this, maxHistoryChars);
+    }
+
+    static boolean isDatabaseQuestion(String text) {
+        return text != null && DATABASE_COMMAND.matcher(text).find();
+    }
+
     public String chat(String text) throws Exception {
         return chat(text, null, null);
     }
 
     public String chat(String text, String systemPrompt, String model) throws Exception {
+        return readResult(post("/chat", chatBody(text, systemPrompt, model)));
+    }
+
+    static Map<String, Object> chatBody(String text, String systemPrompt, String model) {
         Map<String, Object> body = new java.util.HashMap<>();
         body.put("text", text);
         body.put("action", "chat");
         if (systemPrompt != null) body.put("systemPrompt", systemPrompt);
         if (model != null) body.put("model", model);
 
-        JsonNode resp = post("/chat", body);
-        return readResult(resp);
+        return body;
+    }
+
+    String completeTurn(Map<String, Object> body, ConversationRequest call) throws Exception {
+        return readResult(post("/chat", body, call));
     }
 
     public String translate(String text, String targetLang) throws Exception {
@@ -86,22 +113,20 @@ public class AiAssistantClient {
 
     public void chatStream(String text, String systemPrompt, String model, Consumer<String> onChunk)
             throws Exception {
+        streamTurn(chatBody(text, systemPrompt, model), onChunk, null);
+    }
+
+    void streamTurn(Map<String, Object> body, Consumer<String> onChunk, ConversationRequest call)
+            throws Exception {
         if (onChunk == null) {
             throw new IllegalArgumentException("onChunk is required");
         }
 
-        Map<String, Object> body = new java.util.HashMap<>();
-        body.put("text", text);
-        body.put("action", "chat");
-        if (systemPrompt != null) body.put("systemPrompt", systemPrompt);
-        if (model != null) body.put("model", model);
-
         HttpRequest request =
                 buildRequest("/stream", body).header("Accept", "text/event-stream").build();
 
-        HttpResponse<java.io.InputStream> response =
-                httpClient.send(request, HttpResponse.BodyHandlers.ofInputStream());
-        if (response.statusCode() >= 400) {
+        var response = send(request, HttpResponse.BodyHandlers.ofInputStream(), call);
+        if (response.statusCode() < 200 || response.statusCode() >= 300) {
             String errorBody;
             try (BufferedReader reader =
                     new BufferedReader(
@@ -111,33 +136,36 @@ public class AiAssistantClient {
             throw apiException(response.statusCode(), errorBody, response.headers());
         }
 
+        String id = requestId(response.headers());
+        // A database response is one result. A later error invalidates every earlier frame.
+        boolean query = isDatabaseQuestion((String) body.get("text"));
+        StringBuilder result = new StringBuilder();
+        Consumer<String> deliver = query ? result::append : onChunk;
         try (BufferedReader reader =
                 new BufferedReader(
                         new InputStreamReader(response.body(), StandardCharsets.UTF_8))) {
-            String line;
             StringBuilder eventData = new StringBuilder();
+            String line;
             while ((line = reader.readLine()) != null) {
+                if (call != null) call.check();
                 if (line.isEmpty()) {
-                    if (dispatchSseEvent(
-                            eventData,
-                            onChunk,
-                            response.headers().firstValue("X-Request-Id").orElse(null))) {
-                        break;
-                    }
-                    continue;
-                }
-                if (line.startsWith("data:")) {
+                    if (dispatchSseEvent(eventData, deliver, id) && !query) break;
+                } else if (line.startsWith("data:")) {
                     // A blank data line still contributes a newline, even at the start.
                     eventData.append(parseSseDataLine(line)).append('\n');
+                    if (query && (long) result.length() + eventData.length() > MAX_QUERY_CHARS + 1L)
+                        throw new ApiException(
+                                200, "DATABASE_TOO_LARGE", "Query result too large.", "", id);
                 }
             }
             if (!eventData.isEmpty()) {
-                dispatchSseEvent(
-                        eventData,
-                        onChunk,
-                        response.headers().firstValue("X-Request-Id").orElse(null));
+                // Dispatch to the private buffer first to retain a trailing typed error.
+                if (!dispatchSseEvent(eventData, deliver, id) && query)
+                    throw new ApiException(
+                            200, "DATABASE_INCOMPLETE", "Incomplete query result.", "", id);
             }
         }
+        if (query && !result.isEmpty()) onChunk.accept(result.toString());
     }
 
     public List<Map<String, Object>> listCapabilities() throws Exception {
@@ -153,10 +181,21 @@ public class AiAssistantClient {
     }
 
     private JsonNode post(String path, Object body) throws Exception {
+        return post(path, body, null);
+    }
+
+    private <T> HttpResponse<T> send(
+            HttpRequest request, HttpResponse.BodyHandler<T> handler, ConversationRequest call)
+            throws Exception {
+        return call == null
+                ? httpClient.send(request, handler)
+                : call.send(httpClient, request, handler);
+    }
+
+    private JsonNode post(String path, Object body, ConversationRequest call) throws Exception {
         HttpRequest request = buildRequest(path, body).build();
-        HttpResponse<String> response =
-                httpClient.send(request, HttpResponse.BodyHandlers.ofString());
-        if (response.statusCode() >= 400) {
+        HttpResponse<String> response = send(request, HttpResponse.BodyHandlers.ofString(), call);
+        if (response.statusCode() < 200 || response.statusCode() >= 300) {
             throw apiException(response.statusCode(), response.body(), response.headers());
         }
         JsonNode root = mapper.readTree(response.body());

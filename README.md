@@ -18,6 +18,20 @@
 
 这组变化需从当前源码构建，不代表 npm 已发布。此阶段本地通过 703 项前端测试、23 项 Chromium 交互测试和独立安装包严格 TypeScript 检查。交互测试使用模拟接口，尚未验证真实模型效果或手机真机键盘。
 
+### 追问时先核对上下文
+
+普通聊天中，先发“2 人去上海出差 4 天 3 晚，按 2025-07-01 的标准怎么算住宿费？”，再输入“那餐补呢？”。展开输入框下方的“引用最近 N 轮”，可在发送前核对实际附带的问答。按 Esc 收起，草稿会保留。原问题里的人数、日期和小数会原样传入历史，模型对条件的理解仍需核对。
+
+选择“单独提问”时，本轮不发送聊天历史或会话编号，后续问题也不会引用该轮。它仍显示在对话中，宿主配置的页面上下文与本轮附件仍按原规则处理。需要切换整个话题时，请使用“新对话”。重新生成或编辑后重发都沿用该问题的选择，不会捎上输入框中待发送的另一份文件。
+
+只引用当前会话中最近 6 轮完整的普通文字问答，合计最多 48,000 个 UTF-16 单元。超出时从最早的整轮开始省略。达不到一整轮时会提示补充条件。可用 `maxHistoryChars` 调低上限，设为 `0` 可同时关闭自动引用和会话编号。若服务端设了更小的历史预算，请同步降低客户端上限。输入超过 `maxUserMessageChars` 会阻止发送，避免末尾条件被截去。
+
+预览展示从客户端发往后端的文本。后端向模型提交前，会按当前服务的配置对历史逐条脱敏。浏览器直连模型时不会经过后端过滤。知识库审核使用的内部编号会避开易被误判为手机号的连续数字，真实内容仍按原规则脱敏和核验。
+
+查库、私有知识问答、附件问答、本地页面快照和失败或取消的回答不会自动进入普通对话历史。查库请用“修改条件”，知识问题请在知识库面板中继续追问。开发者可直接接入 [Java 与 Vue 的多轮 API](#java-与-vue-的多轮-api)。
+
+本阶段本地验证通过 1,149 项 Vue 测试、53 项 Chromium 测试和 8 项独立 Playground 测试。Java 全模块通过 2,527 项，4 项 Redis 跨副本测试因缺少 Docker 跳过。[多轮接入检查](e2e/conversation/README.md)在本地模型入口逐条比对 40 个请求，覆盖两种客户端与两种后端、普通和流式问答、历史脱敏、单独提问、超过六轮及清空。固定回复仅验证链路，无法据此判断真实模型是否答对。
+
 ## 小助手能做什么
 
 | 在业务页面里 | 用法 |
@@ -573,6 +587,41 @@ public class PolicyDates {
 
 这组改动需从当前源码构建。用相同的 376 项日期、制度和知识问答用例复跑，修改前 67 项失败，修改后全部通过。使用固定时钟、合成制度和模拟模型，未测真实供应商。中文时间表达按支持的语法识别，遇到缩写、专有名称或复杂条件，仍需核对澄清后的草稿。未发布新包。
 
+## Java 与 Vue 的多轮 API
+
+Java 客户端原有的 `chat` 和 `chatStream` 仍是独立请求。需要连续追问时，为每个用户和任务创建单独的 `ChatConversation`。历史只留在当前对象里，不依赖服务端会话，也不要让多个账号共享它。
+
+```java
+var client = com.aiassistant.client.AiAssistantClient.builder()
+    .baseUrl("http://127.0.0.1:8080/ai-assistant").build();
+try (var conversation = client.newConversation()) {
+    System.out.println(conversation.chat("上海出差 2 人 3 晚，整理一份差旅清单。"));
+    conversation.chatStream("那餐补呢？", System.out::print);
+    System.out.println(conversation.history().size());
+    conversation.clear();
+}
+```
+
+每个会话一次接受一个请求。另一个线程可调用 `cancel()` 停止当前调用并保留已完成问答，调用方会收到 `CancellationException`。调用 `clear()` 可取消并清空，`close()` 还会关闭会话对象。使用 `client.newConversation(8000)` 可降低字符预算。独立请求使用原来的 `client.chat(...)`。普通回答逐段交付，显式查库在流正常结束后一次交付。权限错误、半截查库事件和超大查库响应不会先把部分结果交给回调。
+
+Vue 自建界面可在组件 `setup()` 或 `<script setup>` 中选择记住问答。默认的 `useAiAssistant()` 保持单次调用。主入口与 `/core` 均支持以下方式。
+
+```ts
+import { useAiAssistant } from '@ai-assistant/vue/core'
+
+const assistant = useAiAssistant({ rememberChat: true })
+async function askAboutTravel() {
+  await assistant.chat('上海出差 2 人 3 晚，整理一份差旅清单。')
+  if (assistant.error.value) return
+  await assistant.stream('那餐补呢？')
+  if (assistant.error.value) return
+  console.log(assistant.history.value.length)
+  await assistant.chat('另一个问题', { separate: true })
+}
+```
+
+将停止按钮绑定到 `assistant.cancel`，新建对话时调用 `assistant.clearConversation()`。切换身份、离开页面或卸载组件时，当前实例清空问答。示例中的对话用于演示请求链路，未接入真实资料时请勿将生成内容当成报销依据。
+
 ## Java 客户端的流式回答
 
 使用 JDK 21 和本仓库构建的 `ai-assistant-client` 连接已启动的本机 Demo。把每次回调收到的内容按顺序拼接，保留段落开头、中间和末尾的换行。
@@ -588,7 +637,7 @@ System.out.print(answer);
 
 在可抛出 `Exception` 的方法中运行。包含空 `data:` 的事件可能回调空字符串，只有心跳注释的事件不会回调。不要对分片调用 `trim()` 或自行添加换行。
 
-本地运行 `mvn -f ai-assistant-client/pom.xml verify` 通过 17 项测试。确定性 Demo 下，Starter 示例和独立服务的流式拼接结果都与同一问题的同步回答逐字相同。该修复适用于当前源码构建，已发布的 Maven 包需另行核对。真实模型两次独立生成的文本可能不同。
+本地运行 `mvn -f ai-assistant-client/pom.xml verify` 通过 34 项测试。确定性 Demo 下，Starter 示例和独立服务的流式拼接结果都与同一问题的同步回答逐字相同。该修复适用于当前源码构建，已发布的 Maven 包需另行核对。真实模型两次独立生成的文本可能不同。
 
 ## Vue 3 与 Web Component
 

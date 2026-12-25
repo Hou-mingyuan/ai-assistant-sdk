@@ -76,6 +76,42 @@ async function open(text = question, extra: Record<string, unknown> = {}, onSend
 }
 
 describe('explicit private database replies', () => {
+  it('keeps the full unsent draft instead of losing the last date and headcount', async () => {
+    const { input, wrapper } = await open('', { maxUserMessageChars: 15 });
+    const prompt = '上海出差的住宿标准，截至2025-07-01，2人同行';
+    await input.setValue(prompt);
+    expect(wrapper.get('.ai-send').attributes('disabled')).toBeDefined();
+    await input.trigger('keydown', { key: 'Enter' });
+    await flushPromises();
+    expect(calls).toHaveLength(0);
+    expect((input.element as HTMLTextAreaElement).value).toBe(prompt);
+    await input.setValue('上海住宿2人同行');
+    await input.trigger('keydown', { key: 'Enter' });
+    await flushPromises();
+    expect(calls[0].text).toBe('上海住宿2人同行');
+  });
+  it('omits history and session memory if the host disables conversation context', async () => {
+    stream = () => sse('上海2人');
+    const { input, wrapper } = await open('上海住宿', { maxHistoryChars: 0 });
+    await input.setValue('那餐补呢？');
+    expect(wrapper.find('.ai-context').exists()).toBe(false);
+    await input.trigger('keydown', { key: 'Enter' });
+    await flushPromises();
+    for (const request of calls) {
+      expect(request).not.toHaveProperty('history');
+      expect(request).not.toHaveProperty('sessionId');
+    }
+    expect(wrapper.find('.ai-suggestion').exists()).toBe(false);
+  });
+  it('never offers the wrong answer as the target of a shortcut after asking separately', async () => {
+    stream = () => sse('先前的回答');
+    const { input, wrapper } = await open('上海住宿');
+    await input.setValue('另一份资料');
+    await wrapper.get('.ai-context-switch').trigger('click');
+    await input.trigger('keydown', { key: 'Enter' });
+    await flushPromises();
+    expect(wrapper.find('.ai-suggestion').exists()).toBe(false);
+  });
   it('starts a fresh conversation without prior prompts, draft or file after a change of tenant', async () => {
     stream = () => sse('北区账单');
     const { wrapper, input, options } = await open('北区账单问题');

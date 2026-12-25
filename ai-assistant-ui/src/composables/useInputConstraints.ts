@@ -36,9 +36,12 @@ export function useInputConstraints(deps: UseInputConstraintsOptions) {
     return input.value.length > maxUserChars.value * 0.85;
   });
 
+  const overLimit = computed(
+    () => maxUserChars.value > 0 && input.value.length > maxUserChars.value,
+  );
   const charLimitWarningText = computed(() => {
     if (!maxUserChars.value || !input.value) return '';
-    if (input.value.length > maxUserChars.value) {
+    if (overLimit.value) {
       if (isDatabaseQuestion(input.value) && t.value.database)
         return t.value.database.tooLong.replace('{n}', String(maxUserChars.value));
       return t.value.inputOverLimitWarning.replace('{max}', String(maxUserChars.value));
@@ -62,6 +65,7 @@ export function useInputConstraints(deps: UseInputConstraintsOptions) {
   });
 
   return {
+    overLimit,
     maxUserChars,
     charCountLabel,
     charCountNearLimit,

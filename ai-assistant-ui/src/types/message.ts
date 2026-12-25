@@ -448,6 +448,10 @@ export interface Message {
   meta?: {
     /** Explicit database turns are visible locally, never replayed as ordinary history. */
     historyScope?: 'database';
+    /** Local-only decision for resending the same question. */
+    historyChoice?: 'include' | 'separate';
+    /** Verified visible text length before adding any URL previews. Set only on success. */
+    answerChars?: number;
     model?: string;
     requestedModel?: string;
     effectiveModel?: string;

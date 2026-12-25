@@ -1,21 +1,76 @@
 /** Host-managed chat, file and translation actions with one in-flight request per instance. */
-import { ref, inject, onMounted, onScopeDispose, watch } from 'vue';
+import { ref, inject, onMounted, onScopeDispose, watch, shallowRef, readonly } from 'vue';
 import type { AiAssistantOptions } from '../types/options';
 import type { ChatPayload, ChatResult, FileUploadResponse } from '../utils/api';
 import { postChat, streamChat, uploadFile as uploadFileApi } from '../utils/api';
+import { historyPayload, selectHistory, type HistoryPair } from './chatContext';
+import { isDatabaseQuestion } from './privateDatabaseHistory';
 
-export interface StreamOptions {
+export interface ConversationOptions {
+  /** Remember up to six successful ordinary text exchanges in this instance only. */
+  rememberChat?: boolean;
+}
+
+export interface ChatTurnOptions {
+  /** Omit prior messages and exclude this exchange from future history. */
+  separate?: boolean;
+}
+
+export interface StreamOptions extends ChatTurnOptions {
   action?: 'translate' | 'summarize' | 'chat';
   targetLang?: string;
 }
 
-export function useAiAssistant() {
+function useLocalHistory(
+  rememberChat: boolean,
+  options: AiAssistantOptions,
+  current: (signal: AbortSignal) => boolean,
+) {
+  const history = shallowRef<HistoryPair[]>([]);
+  function prepare(payload: ChatPayload, separate?: boolean) {
+    const question = payload.text;
+    if (
+      !rememberChat ||
+      separate ||
+      payload.action !== 'chat' ||
+      !question?.trim() ||
+      isDatabaseQuestion(question)
+    )
+      return;
+    if (history.value.length) payload.history = historyPayload({ pairs: history.value });
+    return (signal: AbortSignal, answer: string) => {
+      if (!current(signal) || !answer.trim()) return;
+      history.value = selectHistory(
+        [{ question, answer }, ...history.value.slice().reverse()],
+        options.maxHistoryChars,
+      ).pairs;
+    };
+  }
+
+  watch(
+    () => options.maxHistoryChars,
+    (limit) => {
+      history.value = selectHistory(history.value.slice().reverse(), limit).pairs;
+    },
+    { flush: 'sync' },
+  );
+
+  return { history, prepare };
+}
+
+export function useAiAssistant({ rememberChat = false }: ConversationOptions = {}) {
   const options = inject<AiAssistantOptions>('ai-assistant-options', {});
   const loading = ref(false);
   const result = ref('');
   const error = ref('');
   let active: AbortController | undefined;
   let disposed = false;
+
+  const { history, prepare } = useLocalHistory(
+    rememberChat,
+    options,
+    (signal) => active?.signal === signal,
+  );
 
   function reset() {
     const previous = active;
@@ -31,6 +86,12 @@ export function useAiAssistant() {
     if (active) reset();
   }
 
+  /** Start over without retaining any answer or in-flight result from this conversation. */
+  function clearConversation() {
+    history.value = [];
+    reset();
+  }
+
   // Invalidate synchronously, including a switch away and back in the same tick.
   watch(
     [
@@ -40,16 +101,16 @@ export function useAiAssistant() {
       () => options.scopeKey,
       () => options.knowledge?.scopeKey,
     ],
-    reset,
+    clearConversation,
     { flush: 'sync' },
   );
   onMounted(() => {
-    if (typeof window !== 'undefined') window.addEventListener('pagehide', reset);
+    if (typeof window !== 'undefined') window.addEventListener('pagehide', clearConversation);
   });
   onScopeDispose(() => {
     disposed = true;
-    if (typeof window !== 'undefined') window.removeEventListener('pagehide', reset);
-    reset();
+    if (typeof window !== 'undefined') window.removeEventListener('pagehide', clearConversation);
+    clearConversation();
   });
 
   async function run(task: (signal: AbortSignal) => Promise<void>) {
@@ -78,8 +139,9 @@ export function useAiAssistant() {
     else error.value = res.error || fallback;
   }
 
-  function callAction(payload: ChatPayload, fallback: string) {
+  function callAction(payload: ChatPayload, fallback: string, opts?: ChatTurnOptions) {
     return run(async (signal) => {
+      const remember = prepare(payload, opts?.separate);
       const res = await postChat(
         options.baseUrl ?? '/ai-assistant',
         payload,
@@ -88,6 +150,7 @@ export function useAiAssistant() {
         signal,
       );
       publish(signal, res, fallback);
+      if (res.success && typeof res.result === 'string') remember?.(signal, res.result);
     });
   }
 
@@ -95,22 +158,28 @@ export function useAiAssistant() {
     callAction({ action: 'translate', text, targetLang }, 'Translation failed');
   const summarize = (text: string) =>
     callAction({ action: 'summarize', text }, 'Summarization failed');
-  const chat = (text: string) => callAction({ action: 'chat', text }, 'Chat failed');
+  const chat = (text: string, opts?: ChatTurnOptions) =>
+    callAction({ action: 'chat', text }, 'Chat failed', opts);
 
   function stream(text: string, opts: StreamOptions = {}) {
     const { action = 'chat', targetLang = 'zh' } = opts;
     return run(async (signal) => {
+      const payload = { action, text, targetLang };
+      const remember = prepare(payload, opts.separate);
+      let answer = '';
       for await (const chunk of streamChat(
         options.baseUrl ?? '/ai-assistant',
-        { action, text, targetLang },
+        payload,
         options.accessToken,
         signal,
         undefined,
         options.tenantId,
       )) {
         if (active?.signal !== signal) break;
-        result.value += chunk;
+        answer += chunk;
+        result.value = answer;
       }
+      remember?.(signal, answer);
     });
   }
 
@@ -132,5 +201,17 @@ export function useAiAssistant() {
     });
   }
 
-  return { loading, result, error, translate, summarize, chat, stream, upload, cancel };
+  return {
+    loading,
+    result,
+    error,
+    history: readonly(history),
+    translate,
+    summarize,
+    chat,
+    stream,
+    upload,
+    cancel,
+    clearConversation,
+  };
 }

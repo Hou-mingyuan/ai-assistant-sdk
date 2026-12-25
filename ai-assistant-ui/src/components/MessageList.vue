@@ -34,7 +34,7 @@
             class="ai-edit-textarea"
             rows="3"
             @input="onEditInput($event)"
-            @keydown.enter.exact.prevent="emit('confirm-edit', displayOffset + renderedStart + idx)"
+            @keydown.enter.exact="onEditEnter($event, displayOffset + renderedStart + idx)"
             @keydown.escape="emit('cancel-edit')"
           ></textarea>
           <div class="ai-edit-actions">
@@ -403,6 +403,12 @@ const emit = defineEmits<{
   (e: 'regenerate-at', globalIdx: number): void;
   (e: 'retry-last-error', globalIdx: number): void;
 }>();
+
+function onEditEnter(event: KeyboardEvent, index: number) {
+  if (event.isComposing || event.keyCode === 229) return;
+  event.preventDefault();
+  emit('confirm-edit', index);
+}
 
 function onEditInput(event: Event) {
   const target = event.target as HTMLTextAreaElement | null;

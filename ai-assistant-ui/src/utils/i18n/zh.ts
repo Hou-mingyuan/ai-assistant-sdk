@@ -1,6 +1,8 @@
 import type { I18nMessages } from './types';
 
 export const zh: I18nMessages = {
+  reselectFile: '原文件已不在当前页面，请重新选择文件后发送。',
+  editCommand: '请在底部输入框发起新指令，原问题已保留。',
   fileQuestionHint: '输入问题，留空则总结文件',
   database: {
     removeAttachments: '查库时不能附带文件或图片，请先移除附件。',
@@ -123,7 +125,7 @@ export const zh: I18nMessages = {
   modelImageRiskWarning: '当前模型「{model}」可能不支持图片理解，建议切换视觉模型后再发送。',
   modelSwitchToVision: '切换视觉模型',
   inputNearLimitWarning: '输入内容接近 {max} 字限制，建议精简后再发送。',
-  inputOverLimitWarning: '输入内容已超过 {max} 字限制，发送时会自动截断。',
+  inputOverLimitWarning: '已超过 {max} 字。请缩短后发送，草稿已保留。',
   sendUnavailableNoBackend: '请先配置后端地址，连接成功后再发送。',
   copyFailed: '复制失败',
   useDefaultBaseUrl: '填入 /ai-assistant',

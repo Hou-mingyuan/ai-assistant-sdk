@@ -2,6 +2,8 @@ import type { I18nMessages } from './types';
 import { en } from './en';
 
 export const ko: I18nMessages = {
+  reselectFile: '원본 파일을 다시 선택해 주세요.',
+  editCommand: '새 메시지에서 이 명령을 사용해 주세요.',
   ...en,
   fileQuestionHint: '질문을 입력하거나 비워 두면 요약합니다',
   database: {
@@ -125,7 +127,7 @@ export const ko: I18nMessages = {
   modelSwitchToVision: '비전 모델로 전환',
   inputNearLimitWarning:
     '입력 내용이 {max}자 제한에 가까워졌습니다. 보내기 전에 줄이는 것을 권장합니다.',
-  inputOverLimitWarning: '입력 내용이 {max}자 제한을 초과했습니다. 보낼 때 자동으로 잘립니다.',
+  inputOverLimitWarning: '{max}자를 초과했습니다. 초안을 줄인 후 전송해 주세요.',
   sendUnavailableNoBackend: '보내기 전에 백엔드 URL을 설정하세요.',
   copyFailed: '복사 실패',
   useDefaultBaseUrl: '/ai-assistant 사용',

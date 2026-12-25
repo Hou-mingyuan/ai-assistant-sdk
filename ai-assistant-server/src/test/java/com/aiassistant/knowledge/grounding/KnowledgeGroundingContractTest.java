@@ -32,6 +32,41 @@ class KnowledgeGroundingContractTest {
             List.of(evidence(SOURCE_TEXT, 37));
 
     @Test
+    void generatedClaimIdsSurviveTheDefaultInputAndOutputFilters() throws Exception {
+        var filter = new com.aiassistant.security.ContentFilter(true, true);
+        var digits = java.util.UUID.fromString("f41bb120-d7cb-4483-8cd2-a13800000000");
+        var safe = java.util.UUID.fromString("fe9b6485-6ae3-4f37-a48d-26337cfbd7c2");
+        Proposal current;
+        try (var ids = org.mockito.Mockito.mockStatic(java.util.UUID.class)) {
+            ids.when(java.util.UUID::randomUUID).thenReturn(digits, safe);
+            current = proposal();
+        }
+        String context =
+                KnowledgeGroundingContract.verificationContext(
+                        "核对报销", current, EVIDENCE, null, settings());
+        var filtered = JSON.readTree(filter.filterInput(context).text());
+        var submitted = filtered.at("/proposal/claims/0/id").asText();
+        var verdict = reviewNode(current, "supported");
+        ((ObjectNode) verdict.at("/claims/0")).put("id", submitted);
+        var assessment =
+                KnowledgeGroundingContract.parseAssessment(
+                        filter.filterOutput(verdict.toString()), current, settings());
+        assertEquals("supported", assessment.verdict());
+        assertEquals(current.claims().getFirst().id(), submitted);
+        assertEquals("[手机号已脱敏]", filter.filterInput("13800000000").text());
+    }
+
+    @Test
+    void anUnusableClaimIdSourceFailsClosedRatherThanLooping() {
+        var digits = java.util.UUID.fromString("f41bb120-d7cb-4483-8cd2-13800000000d");
+        try (var ids = org.mockito.Mockito.mockStatic(java.util.UUID.class)) {
+            ids.when(java.util.UUID::randomUUID).thenReturn(digits);
+            bad(KnowledgeGroundingContractTest::proposal);
+            ids.verify(java.util.UUID::randomUUID, org.mockito.Mockito.times(8));
+        }
+    }
+
+    @Test
     void exactQuotesUseAbsoluteUtf16CoordinatesAndFirstOccurrence() {
         var proposal = proposal();
         var claim = proposal.claims().getFirst();

@@ -11,6 +11,7 @@ export interface UseAssistantKeyboardOptions {
   edgeDockSettingsOpen?: Ref<boolean>;
   formAutoFillDialogOpen?: Ref<boolean>;
   onCloseFormAutoFillDialog?: () => void;
+  closeContextPreview?: () => boolean;
   clearMessages: () => void;
   startNewSession: () => void;
 }
@@ -120,6 +121,11 @@ export function useAssistantKeyboard(opts: UseAssistantKeyboardOptions) {
     if (opts.sessionsDrawerOpen.value) {
       e.preventDefault();
       opts.sessionsDrawerOpen.value = false;
+      return;
+    }
+    if (opts.closeContextPreview?.()) {
+      e.preventDefault();
+      e.stopPropagation();
       return;
     }
     if (opts.isOpen.value && opts.panelExpanded.value) {

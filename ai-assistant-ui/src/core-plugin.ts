@@ -55,6 +55,12 @@ export const AiAssistantPlugin = {
       get formAutoFill() {
         return options.formAutoFill;
       },
+      get maxHistoryChars() {
+        return options.maxHistoryChars;
+      },
+      get maxUserMessageChars() {
+        return options.maxUserMessageChars ?? defaultOptions.maxUserMessageChars;
+      },
     };
     app.provide('ai-assistant-options', merged);
     app.component('AiAssistant', AiAssistant);

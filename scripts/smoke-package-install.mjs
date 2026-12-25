@@ -80,6 +80,16 @@ const account: AiAssistantOptions = { tenantId: 'east', scopeKey: 'login-1' };
 const abortable: Promise<ChatResult> = postChat('/ai-assistant', chat, undefined, account.tenantId, new AbortController().signal);
 const cancelMain: () => void = useAiAssistant().cancel;
 const cancelCore: () => void = useCore().cancel;
+const conversation = useCore({rememberChat: true});
+conversation.chat('那上个月呢？', {separate: false});
+conversation.stream('请精简上一个回答');
+const latest: string | undefined = conversation.history.value.at(-1)?.answer;
+conversation.clearConversation();
+useAiAssistant({rememberChat:true}).stream('独立提问', {separate:true});
+// @ts-expect-error History snapshots are not a caller-writable message array.
+conversation.history.value.push({question:'fake',answer:'fake'});
+// @ts-expect-error Host must use a boolean to enable local memory.
+useCore({rememberChat:'yes'});
 // @ts-expect-error Request cancellation accepts AbortSignal, not a boolean.
 postChat('/ai-assistant', chat, undefined, 'east', true);
 streamChat('/ai-assistant', chat);
