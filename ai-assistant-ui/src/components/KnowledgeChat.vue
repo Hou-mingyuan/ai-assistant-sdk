@@ -65,15 +65,14 @@
         <AssistantIcon name="message-circle" :size="15" />
         <strong>{{ copy.followSuggestion }}</strong>
         <span :class="{ 'is-updated': changedDay }" :title="copy.date">{{
-          suggestion.asOf || copy.today
+          suggestion.currentYear ? copy.newThisYear : suggestion.asOf || copy.today
         }}</span>
       </div>
       <p aria-live="polite">
-        <template v-if="changedParty"
-          >{{ suggestion.question.slice(0, changedParty.start) }}<mark>{{ changedParty.raw }}</mark
-          >{{ suggestion.question.slice(changedParty.end) }}</template
-        >
-        <template v-else>{{ suggestion.question }}</template>
+        <template v-for="(part, index) in preview" :key="index">
+          <mark v-if="part.changed">{{ part.text }}</mark
+          ><template v-else>{{ part.text }}</template>
+        </template>
       </p>
       <div class="ai-kb-suggestion-actions">
         <button type="button" class="ai-kb-keep" @click="keepOriginal">
@@ -328,12 +327,25 @@ const suggestion = computed(() => {
     dayCleared.value ? { ...basis, basis: 'DEFAULT' } : basis,
   );
 });
-const changedParty = computed(() => {
-  const proposed = suggestion.value?.question;
-  return proposed && proposed !== lastAnswer.value?.refinement?.query ? findParty(proposed) : null;
+const preview = computed(() => {
+  const draft = suggestion.value;
+  if (!draft) return [];
+  const parts: { text: string; changed: boolean }[] = [];
+  let offset = 0;
+  for (const change of draft.changes || []) {
+    if (offset < change.start)
+      parts.push({ text: draft.question.slice(offset, change.start), changed: false });
+    parts.push({ text: draft.question.slice(change.start, change.end), changed: true });
+    offset = change.end;
+  }
+  if (offset < draft.question.length)
+    parts.push({ text: draft.question.slice(offset), changed: false });
+  return parts;
 });
 const changedDay = computed(
-  () => !!suggestion.value?.asOf && suggestion.value.asOf !== lastAnswer.value?.refinement?.asOf,
+  () =>
+    suggestion.value?.currentYear ||
+    (!!suggestion.value?.asOf && suggestion.value.asOf !== lastAnswer.value?.refinement?.asOf),
 );
 let sequence = 0;
 

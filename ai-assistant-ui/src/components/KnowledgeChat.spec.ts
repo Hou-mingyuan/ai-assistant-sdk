@@ -79,6 +79,114 @@ afterEach(() => {
   localStorage.clear();
 });
 describe('knowledge chat', () => {
+  it('reviews a travel expense, an audience and the current policy year before each new request', async () => {
+    const trip = '试用期员工去上海出差，2人同行3晚，住宿费能报多少？';
+    const food = trip.replace('住宿费', '餐补');
+    const staff = food.replace('试用期员工', '正式员工').replace('2人', '14人');
+    const { wrapper, input, date, send } = open();
+    for (const query of [trip, food, staff]) {
+      fetchMock.mockResolvedValueOnce(
+        Response.json({ ...checked, refinement: { ...checked.refinement, query } }),
+      );
+    }
+    fetchMock.mockResolvedValueOnce(
+      Response.json({
+        ...checked,
+        refinement: { ...checked.refinement, query: staff, basis: 'COHORT', effectiveYear: 2025 },
+      }),
+    );
+    await input.setValue(trip);
+    await date.setValue('2025-07-01');
+    await send();
+    await flushPromises();
+    const steps = [
+      { short: '那餐补呢？', question: food, marks: ['餐补'], day: '2025-07-01' },
+      {
+        short: '换成正式员工，14位同行',
+        question: staff,
+        marks: ['正式员工', '14'],
+        day: '2025-07-01',
+      },
+      {
+        short: '按今年的新制度',
+        question: '按今年的新制度，' + staff,
+        marks: ['按今年的新制度'],
+        day: '',
+      },
+    ];
+    for (const [index, { short, question, marks, day }] of steps.entries()) {
+      await input.setValue(short);
+      const suggestion = wrapper.get('.ai-kb-suggestion');
+      expect(suggestion.get('p').text()).toBe(question);
+      expect(suggestion.findAll('mark').map((node) => node.text())).toEqual(marks);
+      expect(suggestion.text()).toContain(day || props.copy.newThisYear);
+      expect(suggestion.text()).not.toContain('680');
+      expect(wrapper.get('.ai-send').attributes('disabled')).toBeDefined();
+      await input.trigger('keydown', { key: 'Enter', isComposing: true });
+      expect(document.activeElement).not.toBe(suggestion.get('.ai-kb-use').element);
+      await input.trigger('keydown', { key: 'Enter' });
+      expect(document.activeElement).toBe(suggestion.get('.ai-kb-use').element);
+      await suggestion.get('.ai-kb-use').trigger('click');
+      expect(input.element.value).toBe(question);
+      expect(date.element.value).toBe(day);
+      expect(fetchMock).toHaveBeenCalledTimes(1 + index);
+      await send();
+      await flushPromises();
+      expect(JSON.parse(fetchMock.mock.calls[index + 1][1].body)).toEqual({
+        collection: 'travel',
+        question,
+        ...(day ? { asOf: day } : {}),
+      });
+    }
+    await input.setValue('那住宿费呢？');
+    expect(wrapper.find('.ai-kb-suggestion').exists()).toBe(false);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(JSON.stringify(localStorage)).not.toMatch(/同行|正式员工|餐补/);
+  });
+
+  it('can reject a topic suggestion and never reuses a successful answer after no evidence', async () => {
+    const { wrapper, input, send, date } = open();
+    fetchMock.mockResolvedValueOnce(Response.json(checked)).mockResolvedValueOnce(
+      Response.json({
+        ...clarification,
+        groundingStatus: 'no_evidence',
+        answer: '没有依据',
+        refinement: { query: '那餐补呢？', basis: 'DEFAULT', asOf: '2025-08-01' },
+      }),
+    );
+    await input.setValue(rule);
+    await send();
+    await flushPromises();
+    await input.setValue('那餐补呢？');
+    await input.trigger('keydown', { key: 'Escape' });
+    expect(input.element.value).toBe('那餐补呢？');
+    expect(date.element.value).toBe('');
+    await send();
+    await flushPromises();
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({
+      collection: 'travel',
+      question: '那餐补呢？',
+    });
+    await input.setValue('那餐补呢？');
+    expect(wrapper.find('.ai-kb-suggestion').exists()).toBe(false);
+  });
+
+  it('preserves the chosen calendar and highlights only values that changed', async () => {
+    const { wrapper, input, send, date } = open();
+    fetchMock.mockResolvedValueOnce(Response.json(checked));
+    await input.setValue(rule);
+    await send();
+    await flushPromises();
+    await input.setValue('2人，餐补');
+    await date.setValue('2025-08-02');
+    const preview = wrapper.get('.ai-kb-suggestion');
+    expect(preview.findAll('mark').map((node) => node.text())).toEqual(['餐补']);
+    expect(preview.text()).toContain('2025-08-02');
+    await input.setValue('按今年的新制度');
+    expect(wrapper.find('.ai-kb-suggestion').exists()).toBe(false);
+    expect(date.element.value).toBe('2025-08-02');
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
   it('keeps only the last confirmed topic when a range-only reply needs a new day', async () => {
     const { wrapper, input, date, send } = open();
     fetchMock
