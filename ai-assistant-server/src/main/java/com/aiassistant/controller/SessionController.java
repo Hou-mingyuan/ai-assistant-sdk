@@ -2,26 +2,41 @@ package com.aiassistant.controller;
 
 import com.aiassistant.config.AiAssistantProperties;
 import com.aiassistant.model.SessionData;
+import com.aiassistant.security.ConversationOwner;
 import com.aiassistant.service.SessionStore;
+import com.aiassistant.service.SessionStoreUnavailableException;
+import com.aiassistant.spi.ConversationMemoryProvider;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import java.util.List;
 import java.util.Map;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
-/** 服务端会话持久化 REST CRUD：按用户（Token 或 IP）隔离会话列表。 内置内存存储，宿主可替换 {@link SessionStore} Bean 接入 DB。 */
+/** 保存的会话按服务端验证的租户和个人身份隔离。宿主可替换 {@link SessionStore}。 */
 @RestController
 @RequestMapping("${ai-assistant.context-path:/ai-assistant}/sessions")
 public class SessionController {
 
     private final SessionStore sessionStore;
-    private final AiAssistantProperties properties;
+    private ConversationMemoryProvider memory;
 
     public SessionController(SessionStore sessionStore, AiAssistantProperties properties) {
         this.sessionStore = sessionStore;
-        this.properties = properties;
+    }
+
+    @Autowired(required = false)
+    void bindMemory(ConversationMemoryProvider memory) {
+        this.memory = memory;
+    }
+
+    @ModelAttribute
+    void privateResponse(HttpServletResponse response) {
+        response.setHeader(HttpHeaders.CACHE_CONTROL, "private, no-store");
     }
 
     @GetMapping
@@ -37,7 +52,8 @@ public class SessionController {
     }
 
     @GetMapping("/{id}")
-    public ResponseEntity<SessionData> get(HttpServletRequest request, @PathVariable String id) {
+    public ResponseEntity<SessionData> get(
+            HttpServletRequest request, @PathVariable("id") String id) {
         SessionData s = sessionStore.get(resolveUserId(request), id);
         return s != null ? ResponseEntity.ok(s) : ResponseEntity.notFound().build();
     }
@@ -45,7 +61,7 @@ public class SessionController {
     @PutMapping("/{id}")
     public ResponseEntity<?> update(
             HttpServletRequest request,
-            @PathVariable String id,
+            @PathVariable("id") String id,
             @Valid @RequestBody SessionData body) {
         SessionData updated = sessionStore.update(resolveUserId(request), id, body);
         return updated != null
@@ -55,13 +71,24 @@ public class SessionController {
     }
 
     @DeleteMapping("/{id}")
-    public ResponseEntity<Void> delete(HttpServletRequest request, @PathVariable String id) {
-        boolean deleted = sessionStore.delete(resolveUserId(request), id);
+    public ResponseEntity<Void> delete(HttpServletRequest request, @PathVariable("id") String id) {
+        var owner = ConversationOwner.require(request);
+        String key = owner.storageKey();
+        if (memory != null && ConversationOwner.supportsMemory(id)) {
+            // An unknown saved-session ID must not act as a generic memory deletion request.
+            if (sessionStore.get(key, id) == null) return ResponseEntity.notFound().build();
+            try {
+                memory.removeForSessionDeletion(owner.memoryKey(id));
+            } catch (RuntimeException unavailable) {
+                throw new SessionStoreUnavailableException(
+                        "Conversation memory unavailable", unavailable);
+            }
+        }
+        boolean deleted = sessionStore.delete(key, id);
         return deleted ? ResponseEntity.noContent().build() : ResponseEntity.notFound().build();
     }
 
     private String resolveUserId(HttpServletRequest request) {
-        return com.aiassistant.util.ClientIdentity.resolve(
-                request, properties.getTrustedProxyHops());
+        return ConversationOwner.require(request).storageKey();
     }
 }

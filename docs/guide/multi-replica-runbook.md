@@ -24,11 +24,13 @@ helm test <release>
 | 能力 | Redis 就绪后 | Redis key 命名 | 类型 |
 | --- | --- | --- | --- |
 | 限流（滑动窗口） | ✅ 自动 | `ai-rl:{client}:{action}` | ZSET |
-| 会话存储 | ✅ 自动 | `ai-session:{userId}` | Hash |
-| 会话记忆 | ✅ 自动 | `ai:memory:{sessionId}:messages` / `:facts` | String（TTL 24h） |
+| 会话存储 | ✅ 自动 | `ai-session:{ownerKey}` | Hash |
+| 会话记忆 | ✅ 自动 | `ai:memory:{memoryKey}:messages` / `:facts` | String（TTL 24h） |
 | 配额 / 用量 | ✅ 自动 | `ai-usage:quota` / `ai-usage:u:{tenant}:{date}` / `ai-usage:r:{tenant}:{date}` / `ai-usage:tenants` / `ai-usage:g` | Hash / String / Set |
 
-四条 Redis 路径（限流 / 会话 / 记忆 / 配额）均为 **fail-open**：Redis 宕机时不抛错拖垮请求，而是优雅降级（限流/配额放行、会话读空、记忆读空、写不持久化），并按 30 秒节流打告警。生产仍需在 API 网关保留一道硬上限兜底。
+自动装配的 Redis 会话存储在后端不可用时返回 503，调用方应保留已有会话列表和草稿。直接使用旧的单参数 `RedisSessionStore` 构造函数时，仍沿用原有降级行为。宿主手动装配时可选 `new RedisSessionStore(redisTemplate, true)` 来报告错误。普通记忆读取失败时使用临时空记忆，明确删除已保存会话时则向调用方报告失败。限流和配额仍需由网关设置硬上限。
+
+HTTP 入口使用 `ConversationOwner` 从已认证租户和个人身份生成 `ownerKey`，再按会话编号生成 `memoryKey`。旧的令牌、IP 和原始会话编号不作为后备键。请统一升级所有副本，避免在同一用户流量中混用新旧键。手动迁移前必须核实归属。跨副本缓存失效与历史数据保留由宿主负责。
 
 ## 2. 依赖（让镜像 / 宿主含 Redis 支持）
 
@@ -144,27 +146,21 @@ redis-cli HGETALL 'ai-usage:quota'           # 配额
 redis-cli HGETALL "ai-usage:u:<tenant>:$(date +%F)"
 ```
 
-4. **跨副本验证**：副本 A `POST /sessions` 建会话 → 副本 B `GET /sessions` 能读到；连续超 `rate-limit` 的请求跨副本总量触发 429；同租户多副本总消耗不超过日配额。
+4. **跨副本验证**。同一已验证用户在副本 A 创建的会话应可在副本 B 读取。换用户或租户后，列表中不应出现原会话，按编号读取、更新或删除应返回 404。没有个人身份时应收到 401。再确认限流和配额在副本间共享。
+
+从源码根目录执行 `mvn -pl ai-assistant-server -am -Dtest=RedisCrossReplicaE2ETest -Dsurefire.failIfNoSpecifiedTests=false test`。默认使用 Redis 7 Testcontainers。无 Docker 的开发机也可将 `ASSISTANT_TEST_REDIS_BIN` 指向可信的 Redis 7 服务端可执行文件绝对路径。测试使用随机端口、临时口令和单独目录，只绑定本机回环地址，不复用已在运行的 Redis。两种运行时均不可用时会跳过这个测试类。
 5. **helm test**：`helm test <release>`，失败即说明镜像静默回退内存。
 
-## 7. 故障演练（验证 fail-open）
+## 7. 在隔离测试中演练存储故障
 
 ```bash
-# 1) 停 Redis
-kubectl scale deploy redis-master --replicas=0   # 或 docker stop redis
-# 2) 发 /chat：期望仍 200（不是 500）
-curl -X POST .../ai-assistant/chat -H "X-AI-Token: $TOKEN" -d '{"text":"hi"}'
-# 3) 日志出现节流 WARN：
-#    "Redis rate limiter unavailable, failing open"
-#    "Redis session store '...' failed, degrading gracefully"
-#    "Redis conversation memory '...' failed, degrading gracefully"
-# 4) 恢复 Redis
-kubectl scale deploy redis-master --replicas=1
-# 5) 再请求，redis-cli 重新看到 key 计数恢复
+mvn -pl ai-assistant-server -am \
+  "-Dtest=RedisSessionStoreTest,RedisConversationMemoryProviderTest,ConversationOwnerHttpTest" \
+  "-Dsurefire.failIfNoSpecifiedTests=false" test
 ```
 
 ::: tip
-Redis 宕机期间 fail-open 意味着限流/配额不再强制、会话/记忆读空、写不持久化。因此生产必须在 API 网关保留一道硬上限兜底。
+本组测试模拟存储异常，验证删除失败时保留原会话、恢复后可重试。无须停止正在运行的 Redis。另在隔离环境确认网关的兜底限流策略。请勿把服务中断显示成空列表。
 :::
 
 ## 8. 回滚

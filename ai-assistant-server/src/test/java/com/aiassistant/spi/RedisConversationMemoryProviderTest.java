@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -78,6 +79,7 @@ class RedisConversationMemoryProviderTest {
     void removeMemory_doesNotThrowWhenRedisFails() {
         when(redis.delete(anyString())).thenThrow(new RuntimeException("redis down"));
         assertDoesNotThrow(() -> provider.removeMemory("s1"));
+        assertThrows(RuntimeException.class, () -> provider.removeForSessionDeletion("s1"));
     }
 
     @Test

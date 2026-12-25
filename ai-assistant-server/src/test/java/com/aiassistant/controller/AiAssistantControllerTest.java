@@ -700,6 +700,8 @@ class AiAssistantControllerTest {
 
         ChatRequest req = new ChatRequest();
         req.setText("hello");
+        req.setSessionId("host-session");
+        httpReq.setUserPrincipal(() -> "signed-in-user");
         var chatResp = clientController.chat(req, httpReq);
         assertEquals(200, chatResp.getStatusCode().value());
         assertEquals("from-claude", chatResp.getBody().getResult());
@@ -709,6 +711,18 @@ class AiAssistantControllerTest {
         var streamResp = clientController.stream(req, httpReq);
         assertEquals(200, streamResp.getStatusCode().value());
         assertEquals(2, streamResp.getBody().collectList().block().size());
+        var events =
+                new SseStreamController(
+                        llmService,
+                        usageStats,
+                        props,
+                        new UpstreamConfigResolver(
+                                props, uri -> assertEquals(baseUrl, uri.toString())));
+        assertEquals(3, events.sse(req, httpReq).getBody().collectList().block().size());
+        verify(llmService)
+                .chatWithUpstream(anyString(), any(), any(), any(), any(), isNull(), any());
+        verify(llmService, times(2))
+                .chatStreamWithUpstream(anyString(), any(), any(), any(), any(), isNull(), any());
     }
 
     @Test

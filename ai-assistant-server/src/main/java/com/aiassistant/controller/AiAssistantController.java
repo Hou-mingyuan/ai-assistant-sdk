@@ -9,6 +9,7 @@ import com.aiassistant.model.ChatResponse;
 import com.aiassistant.model.ModelCapabilityRegistry;
 import com.aiassistant.model.ModelsListResponse;
 import com.aiassistant.model.UrlPreviewResponse;
+import com.aiassistant.security.ConversationOwner;
 import com.aiassistant.service.LlmService;
 import com.aiassistant.service.SearchSource;
 import com.aiassistant.service.UrlFetchService;
@@ -167,7 +168,7 @@ public class AiAssistantController {
                                             request.getSystemPrompt(),
                                             upstream,
                                             request.resolveImageDataList(),
-                                            request.getSessionId(),
+                                            null, // No host memory on a client relay.
                                             pageContext.value());
                         };
             } else {
@@ -189,7 +190,8 @@ public class AiAssistantController {
                                             request.getSystemPrompt(),
                                             request.getModel(),
                                             request.resolveImageDataList(),
-                                            request.getSessionId(),
+                                            ConversationOwner.optionalMemoryKey(
+                                                    httpRequest, request.getSessionId()),
                                             pageContext.value());
                         };
             }
@@ -311,7 +313,7 @@ public class AiAssistantController {
                                             request.getSystemPrompt(),
                                             upstream,
                                             request.resolveImageDataList(),
-                                            request.getSessionId(),
+                                            null, // No host memory on a client relay.
                                             pageContext.value());
                         };
             } else {
@@ -334,7 +336,8 @@ public class AiAssistantController {
                                             request.getSystemPrompt(),
                                             request.getModel(),
                                             request.resolveImageDataList(),
-                                            request.getSessionId(),
+                                            ConversationOwner.optionalMemoryKey(
+                                                    httpRequest, request.getSessionId()),
                                             pageContext.value());
                         };
             }

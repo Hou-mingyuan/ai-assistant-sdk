@@ -29,8 +29,14 @@ public class PromptComposer {
 
     public String composeChatSystemPrompt(
             String requestSystemPrompt, String sessionId, String userMessage, String pageContext) {
+        return composeWithMemory(requestSystemPrompt, openMemory(sessionId), pageContext);
+    }
+
+    /** Use the same memory handle for reading and completion, even after a stream thread switch. */
+    public String composeWithMemory(
+            String requestSystemPrompt, ConversationMemory memory, String pageContext) {
         String prompt = requestBuilder.resolveSystemPrompt(requestSystemPrompt);
-        prompt = enrichWithMemory(prompt, sessionId);
+        prompt = appendMemory(prompt, memory);
         prompt = enrichWithPageContext(prompt, pageContext);
         return prompt;
     }
@@ -43,20 +49,30 @@ public class PromptComposer {
     }
 
     public String enrichWithMemory(String systemPrompt, String sessionId) {
+        return appendMemory(systemPrompt, openMemory(sessionId));
+    }
+
+    public ConversationMemory openMemory(String sessionId) {
         if (memoryProvider == null || sessionId == null || sessionId.isBlank()) {
-            return systemPrompt;
+            return null;
         }
         try {
-            ConversationMemory memory = memoryProvider.getMemory(sessionId);
-            if (memory == null) {
-                return systemPrompt;
-            }
+            return memoryProvider.getMemory(sessionId);
+        } catch (Exception e) {
+            log.debug("Memory unavailable: {}", e.getClass().getSimpleName());
+            return null;
+        }
+    }
+
+    private String appendMemory(String systemPrompt, ConversationMemory memory) {
+        if (memory == null) return systemPrompt;
+        try {
             String memoryPrompt = memory.buildMemoryPrompt();
             if (memoryPrompt != null && !memoryPrompt.isBlank()) {
                 return systemPrompt + "\n\n" + memoryPrompt;
             }
         } catch (Exception e) {
-            log.debug("Memory enrichment skipped: {}", e.getMessage());
+            log.debug("Memory enrichment skipped: {}", e.getClass().getSimpleName());
         }
         return systemPrompt;
     }
