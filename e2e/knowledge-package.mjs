@@ -82,10 +82,51 @@ for (const id of ['ROOM-211','ROOM-21','ROOM-210-PLUS']) {
   assert.deepEqual(absent.evidence,[]);
   assert.ok(!absent.answer.includes('680'));
 }
+// One trip code covers two expense types, employee cohorts and policy years.
+// Derive the year from the server's business calendar, not the consumer's clock.
+const lodging='试用期员工去上海出差，2人同行3晚，住宿标准 TRIP-710';
+const meal=lodging.replace('住宿','餐补');
+const staff=meal.replace('试用期员工','正式员工').replace('2人','14人');
+const current='按今年的新制度，'+staff;
+const probe=await ask(current);
+assert.equal(probe.groundingStatus,'no_evidence');
+assert.equal(probe.refinement.basis,'COHORT');
+const year=probe.refinement.effectiveYear;
+assert.ok(Number.isInteger(year));
+const fixed=(year-1)+'-07-01';
+const start=year+'-01-01';
+const documents=[];
+async function addTravel(text,key,audience,effectiveFrom,effectiveUntil) {
+  const policy={key,audience,effectiveFrom,effectiveUntil};
+  const source=new File([text],key+'.txt',{type:'text/plain'});
+  const doc=await sdk.uploadKnowledgeDocument(base,source,{...options(),policy});
+  documents.push(doc);
+  return {text,id:doc.id};
+}
+const turns=[
+  {question:lodging,asOf:fixed,source:await addTravel('TRIP-710 试用期员工去上海出差，2人同行3晚，住宿标准为每晚680元。','hotel','probation',fixed)},
+  {question:meal,asOf:fixed,source:await addTravel('TRIP-710 伙食补助费为每天70元。','food','probation',fixed)},
+  {question:staff,asOf:fixed,source:await addTravel('TRIP-710 正式员工餐补为每天85元。','staff','permanent',fixed,start)},
+  {question:current,source:await addTravel('TRIP-710 正式员工餐补为每天95元。','staff','permanent',start)},
+];
+await addTravel('TRIP-711 试用期员工去上海出差，2人同行3晚，餐补标准为每天300元。','other','probation',fixed);
+for(const {question,asOf,source} of turns) {
+  const result=await ask(question,asOf);
+  assert.equal(result.groundingStatus,'evidence_provided_unverified');
+  assert.equal(result.refinement.query,asOf?question:staff);
+  if(asOf) assert.equal(result.refinement.asOf,asOf);
+  else assert.equal(result.refinement.effectiveYear,year);
+  assert.deepEqual(result.evidence.map(e=>({text:e.text,id:e.documentId})),[source]);
+}
+const absent=await ask(meal.replace('餐补','市内交通费'),fixed);
+assert.equal(absent.groundingStatus,'no_evidence');
+assert.equal(absent.modelCalled,false);
+assert.deepEqual(absent.evidence,[]);
 if (process.argv[3]) {
   const {checkWidget}=await import(pathToFileURL(process.argv[3]).href);
-  await checkWidget(base,collection);
+  await checkWidget(base,collection,turns);
 }
+for(const doc of documents) await sdk.deleteKnowledgeDocument(base,doc.id,collection,options());
 await sdk.deleteKnowledgeDocument(base, first.id, collection, options());
 const missing = await ask('ROOM-210','2025-07-01');
 assert.equal(missing.groundingStatus,'no_evidence');

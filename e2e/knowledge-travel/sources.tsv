@@ -1,0 +1,12 @@
+# id	policy	from	until (exclusive)	audience	synthetic passage
+stay-initial	stay	2024-01-01	2026-04-01	all	FIELD-417 苏州出差的住宿费上限为每人每晚310元。
+stay-current	stay	2026-04-01		all	FIELD-417 苏州出差的住宿费上限为每人每晚360元。
+meal-trainee-old	food	2024-01-01	2026-04-01	probation	FIELD-417 试用期员工的伙食补助为每人每天49元。
+meal-trainee	food	2026-04-01		probation	FIELD-417 试用期员工的伙食补助为每人每天59元。
+meal-staff-old	food	2024-01-01	2026-04-01	permanent	FIELD-417 正式员工出差餐费补贴标准为每人每天61元。
+meal-staff	food	2026-04-01		permanent	FIELD-417 正式员工出差餐费补贴标准为每人每天72元。
+receipts	receipts	2025-01-01		all	FIELD-417 商务餐费据实报销，每人每次不得超过125元。
+inner-city	city	2025-01-01		permanent	FIELD-417 正式员工在苏州市内交通费每人每天不超过45元。
+stipend	transit	2025-01-01		probation	FIELD-417 试用期员工出差交通补贴为每人每天40元。
+other-city	intercity	2026-06-01		permanent	FIELD-417 正式员工出差城际交通费每人每次不超过180元。
+details	about	2025-01-01		all	FIELD-417 苏州出差，3人同行2晚，参加培训后请在五天内交回工牌。

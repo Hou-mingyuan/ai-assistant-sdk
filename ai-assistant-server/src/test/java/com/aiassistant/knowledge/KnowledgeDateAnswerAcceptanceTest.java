@@ -330,6 +330,119 @@ class KnowledgeDateAnswerAcceptanceTest {
         assertEquals(503, failure.getStatusCode().value());
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void aMatchingTripCodeAndCityAloneNeverTurnLodgingIntoMealEvidence(boolean hybrid) {
+        var f = fixture(hybrid, true, "Asia/Hong_Kong");
+        f.ingest(
+                "rooms.txt",
+                "TRIP-710 试用期员工去上海出差，2人同行3晚，住宿费能报每晚680元。",
+                new KnowledgePolicy("rooms", "2025-07-01", null));
+        String question = "试用期员工去上海出差，2人同行3晚，餐补标准 TRIP-710";
+        assertFalse(
+                f.knowledge
+                        .search(OWNER, null, question, 1, null, "2025-07-01")
+                        .evidence()
+                        .isEmpty());
+        var answer = f.answers.answer(OWNER, null, question, 1, null, null, "2025-07-01");
+        assertEquals("no_evidence", answer.groundingStatus());
+        assertFalse(answer.modelCalled());
+        assertTrue(answer.evidence().isEmpty());
+        assertTrue(f.ranked.isEmpty());
+        verifyNoInteractions(f.llm);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void aTravelFollowUpChangesOnlyItsExpenseAudienceAndExplicitYear(boolean hybrid) {
+        var f = fixture(hybrid, true, "Asia/Hong_Kong");
+        var probation = KnowledgePolicy.Audience.PROBATION;
+        var permanent = KnowledgePolicy.Audience.PERMANENT;
+        String room = "TRIP-710 试用期员工去上海出差，2人同行3晚，住宿标准为每晚680元。";
+        String meal = "TRIP-710 伙食补助费为每天70元。";
+        String staff = "TRIP-710 正式员工餐补为每天85元。";
+        f.ingest("rooms.txt", room, new KnowledgePolicy("rooms", "2025-01-01", null, probation));
+        f.ingest("meal.txt", meal, new KnowledgePolicy("food", "2025-07-01", null, probation));
+        f.ingest("staff.txt", staff, new KnowledgePolicy("staff", "2025-01-01", null, permanent));
+        f.ingest(
+                "other.txt",
+                "TRIP-711 试用期员工去上海出差，2人同行3晚，餐补标准为每天300元。",
+                new KnowledgePolicy("other", "2025-01-01", null, probation));
+        f.ingest(
+                "past.txt",
+                "TRIP-710 试用期员工去上海出差，2人同行3晚，餐补标准为每天99元。",
+                new KnowledgePolicy("food", "2024-01-01", "2025-07-01", probation));
+        String lodging = "试用期员工去上海出差，2人同行3晚，住宿标准 TRIP-710";
+        String food = lodging.replace("住宿", "餐补");
+        String full = food.replace("试用期员工", "正式员工");
+        for (var turn :
+                List.of(
+                        List.of(lodging, room),
+                        List.of(food, meal),
+                        List.of(full, staff),
+                        List.of("按今年的新制度，" + food, meal))) {
+            String question = turn.get(0);
+            String expected = turn.get(1);
+            boolean year = question.startsWith("按");
+            f.contexts.clear();
+            var answer =
+                    f.answers.answer(
+                            OWNER, null, question, 1, null, null, year ? null : "2025-07-01");
+            assertEquals("claims_model_checked", answer.groundingStatus());
+            assertEquals(expected, answer.evidence().getFirst().text());
+            var citation = answer.claims().getFirst().citations().getFirst();
+            assertEquals(expected, citation.quote());
+            assertEquals(
+                    expected,
+                    expected.substring(citation.quoteCharStart(), citation.quoteCharEnd()));
+            assertEquals(2, f.contexts.size());
+            for (var context : f.contexts) {
+                assertEquals(year ? food : question, context.path("question").asText());
+                assertEquals("2025-07-01", context.path("asOf").asText());
+                assertEquals(year ? 2025 : 0, context.path("effectiveYear").asInt());
+                assertEquals(1, context.path("sources").size());
+                assertEquals(expected, context.at("/sources/0/text").asText());
+            }
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "住宿费每晚680元。",
+                "680元",
+                "住宿费每晚680元。伙食补助每天70元。",
+                "住宿费每晚680元，伙食补助每天70元。",
+                "伙食补助每天70元。"
+            })
+    void aWrongExpenseAmountCannotPassAnOverconfidentReview(String quote) {
+        var f = fixture(false, true, "Asia/Hong_Kong");
+        String source = quote.contains("，") ? "住宿费每晚680元，伙食补助每天70元。" : "住宿费每晚680元。伙食补助每天70元。";
+        f.ingest("trip.txt", source, new KnowledgePolicy("trip", "2025-01-01", null));
+        f.claim = "餐补为每天680元。";
+        f.quotation = quote;
+        var answer = f.answers.answer(OWNER, null, "试用期员工去上海出差，餐补能报多少？", 2, null, null);
+        assertEquals("insufficient_support", answer.groundingStatus());
+        assertTrue(answer.claims().isEmpty());
+        assertFalse(answer.answer().contains("680"));
+        assertEquals(1, answer.evidence().size());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"70元", "伙食补助每天70元。", "住宿费每晚680元。伙食补助每天70元。"})
+    void anExactMealAmountInAMixedParagraphKeepsItsRealSourceOffsets(String quote) {
+        var f = fixture(false, true, "Asia/Hong_Kong");
+        String source = "住宿费每晚680元。伙食补助每天70元。";
+        f.ingest("trip.txt", source, new KnowledgePolicy("trip", "2025-01-01", null));
+        f.claim = "餐补为每天70.00元。";
+        f.quotation = quote;
+        var answer = f.answers.answer(OWNER, null, "试用期员工去上海出差，餐补能报多少？", 2, null, null);
+        assertEquals("claims_model_checked", answer.groundingStatus());
+        assertEquals(f.claim, answer.claims().getFirst().text());
+        var citation = answer.claims().getFirst().citations().getFirst();
+        assertEquals(quote, source.substring(citation.quoteCharStart(), citation.quoteCharEnd()));
+    }
+
     private Fixture fixture(boolean hybrid, boolean grounded, String zone) {
         return new Fixture(hybrid, grounded, zone);
     }
@@ -339,6 +452,8 @@ class KnowledgeDateAnswerAcceptanceTest {
         final AtomicInteger embeddings = new AtomicInteger();
         final List<List<KnowledgeReranker.Candidate>> ranked = new ArrayList<>();
         final List<JsonNode> contexts = new ArrayList<>();
+        String claim;
+        String quotation;
         final MutableClock clock = new MutableClock();
         final KnowledgeDateResolver dates;
         final KnowledgeService knowledge;
@@ -444,11 +559,11 @@ class KnowledgeDateAnswerAcceptanceTest {
                                 var proposal = JSON.createObjectNode().put("status", "answered");
                                 proposal.putArray("claims")
                                         .addObject()
-                                        .put("text", quote)
+                                        .put("text", claim == null ? quote : claim)
                                         .putArray("citations")
                                         .addObject()
                                         .put("source", "来源1")
-                                        .put("quote", quote);
+                                        .put("quote", quotation == null ? quote : quotation);
                                 return proposal.toString();
                             });
         }

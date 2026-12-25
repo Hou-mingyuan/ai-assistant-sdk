@@ -131,6 +131,7 @@ describe('standalone, editable follow-up suggestions', () => {
     expect(followUpDraft(short, '', context)).toEqual({
       question: original.replace('2人', '3人'),
       asOf: '2025-07-01',
+      changes: [{ start: original.indexOf('2人'), end: original.indexOf('2人') + 1 }],
     });
   });
   it('uses the calendar chosen for this turn and does not fix a default date', () => {

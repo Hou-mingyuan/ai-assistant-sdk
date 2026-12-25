@@ -167,7 +167,11 @@ public final class KnowledgeGrounding {
                     return null;
                 });
         checkCancelled(task);
-        if (!"answered".equals(proposal.status()) || !"supported".equals(assessment.verdict())) {
+        if (!"answered".equals(proposal.status())
+                || !"supported".equals(assessment.verdict())
+                || (databaseResult == null
+                        && !KnowledgeTravelClaims.supported(
+                                question, evidence, proposal.claims()))) {
             return new Generation(
                     INSUFFICIENT,
                     "insufficient_support",

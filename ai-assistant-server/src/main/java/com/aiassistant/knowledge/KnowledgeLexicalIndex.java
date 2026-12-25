@@ -119,6 +119,15 @@ final class KnowledgeLexicalIndex {
             int limit,
             Predicate<KnowledgeModels.Document> eligibility,
             String requiredKey) {
+        return search(terms, limit, eligibility, requiredKey, KnowledgeTravelExpense.ANY);
+    }
+
+    List<KnowledgeModels.Evidence> search(
+            Set<String> terms,
+            int limit,
+            Predicate<KnowledgeModels.Document> eligibility,
+            String requiredKey,
+            KnowledgeTravelExpense expense) {
         java.util.Objects.requireNonNull(eligibility, "Knowledge document eligibility is required");
         if (limit < 0)
             throw new IllegalArgumentException("Knowledge result limit must be non-negative");
@@ -140,12 +149,15 @@ final class KnowledgeLexicalIndex {
         var best = new PriorityQueue<>(RANKING.reversed());
         int encounter = 0;
         for (int ordinal : matches) {
-            if (requiredKey != null) KnowledgeService.checkContextCancellation();
+            if (requiredKey != null || expense != KnowledgeTravelExpense.ANY) {
+                KnowledgeService.checkContextCancellation();
+            }
             var candidate = candidates.get(ordinal);
             if (!eligibility.test(candidate.document())) continue;
             if (requiredKey != null
                     && !KnowledgeDocumentLookup.wholeToken(
                             candidate.document(), candidate.chunk(), requiredKey)) continue;
+            if (!expense.matches(candidate.chunk().text(), candidate.chunk().heading())) continue;
             double score = 0;
             for (var term : weights) {
                 int tf = candidate.frequencies().getOrDefault(term.text(), 0);

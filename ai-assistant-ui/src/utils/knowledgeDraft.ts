@@ -1,5 +1,6 @@
 import type { KnowledgeAnswerResult } from './api';
 import { isKnowledgeDate } from './knowledgeWire';
+import { newPolicySubject, travelEdits, type DraftEdit } from './knowledgeTravel';
 
 type Refinement = KnowledgeAnswerResult['refinement'];
 type Party = { start: number; end: number; raw: string; size: number };
@@ -8,6 +9,8 @@ export type KnowledgeDraft = {
   asOf: string;
   requireDate?: boolean;
   fromPrevious?: boolean;
+  currentYear?: boolean;
+  changes?: { start: number; end: number }[];
 };
 
 function digits(text: string) {
@@ -72,7 +75,7 @@ export function replaceParty(text: string, party: Party, size: number): string |
   return next.length <= 512 ? next : null;
 }
 
-const followPrefix = /^(?:那(?:么)?[，,]?\s*)?(?:(?:改为|换成|改成|换到|调整为|按)\s*)?/;
+const followPrefix = /^(?:改为|换成|改成|改问|换到|调整为|按)\s*/;
 const followSuffix = /\s*(?:呢|如何|怎么样)?[？！?!。]*$/;
 const partyReply =
   /^([0-9０-９]{1,4}|[一二两三四五六七八九十]{1,3})\s*(?:个人|人|位|名)(?:同行|员工|同事)?$/;
@@ -94,6 +97,8 @@ export function followUpDraft(
   if (
     !context ||
     context.effectiveYear != null ||
+    context.basis === 'COHORT' ||
+    context.query.length > 512 ||
     context.basis === 'CLARIFY' ||
     !context.query.trim()
   )
@@ -102,17 +107,62 @@ export function followUpDraft(
   const appended = text.startsWith(base + '\n');
   const tail = (appended ? text.slice(base.length + 1) : text).trim();
   if (!tail || tail.length > 40 || /[\r\n]/.test(tail) || tail === base) return null;
-  const change = tail.replace(followPrefix, '').replace(followSuffix, '').trim();
-  const size = partyValue(partyReply.exec(change)?.[1] ?? '');
-  if (size) {
-    const previous = findParty(base);
-    if (!previous || previous.size === size) return null;
-    const question = replaceParty(base, previous, size);
-    if (!question) return null;
-    return { question, asOf: calendar || (context.basis === 'DEFAULT' ? '' : context.asOf || '') };
+  const prompt = tail
+    .replace(/^那(?:么)?[，,]?\s*/, '')
+    .replace(followSuffix, '')
+    .trim();
+  const fixed = calendar && !(appended && calendar === context.asOf);
+  if (/^按今年的?新制度$/.test(prompt)) {
+    if (fixed || !newPolicySubject(base) || prompt.length + 1 + base.length > 512) return null;
+    return {
+      question: prompt + '，' + base,
+      asOf: '',
+      currentYear: true,
+      changes: [{ start: 0, end: prompt.length }],
+    };
   }
-  const day = readDay(change);
-  if (!day || (calendar && calendar !== day && !(appended && calendar === context.asOf)))
-    return null;
-  return { question: base, asOf: day };
+  const parts = prompt.split(/[，,]/);
+  if (parts.length > 2) return null;
+  const edits: DraftEdit[] = [];
+  let day: string | null = null;
+  for (const part of parts) {
+    const change = part.trim().replace(followPrefix, '');
+    const date = readDay(change);
+    if (date) {
+      if (day || (fixed && calendar !== date)) return null;
+      day = date;
+      continue;
+    }
+    const size = partyValue(partyReply.exec(change)?.[1] ?? '');
+    if (size) {
+      const previous = findParty(base);
+      if (!previous) return null;
+      edits.push({
+        start: previous.start,
+        end: previous.end,
+        value: previous.size === size ? previous.raw : String(size),
+      });
+      continue;
+    }
+    const travel = travelEdits(base, change);
+    if (!travel) return null;
+    edits.push(...travel);
+  }
+  // Every part must resolve. Duplicate targets are ambiguous even when one of
+  // the instructions would leave the original value unchanged.
+  let question = '';
+  let cursor = 0;
+  const changes: NonNullable<KnowledgeDraft['changes']> = [];
+  for (const { start, end, value } of edits.sort((a, b) => a.start - b.start)) {
+    if (start < cursor) return null;
+    question += base.slice(cursor, start);
+    if (value !== base.slice(start, end))
+      changes.push({ start: question.length, end: question.length + value.length });
+    question += value;
+    cursor = end;
+  }
+  question += base.slice(cursor);
+  if ((!changes.length && !day) || question.length > 512) return null;
+  const asOf = day || calendar || (context.basis === 'DEFAULT' ? '' : context.asOf || '');
+  return changes.length ? { question, asOf, changes } : { question, asOf };
 }

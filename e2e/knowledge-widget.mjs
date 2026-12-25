@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-export async function checkWidget(base, collection) {
+export async function checkWidget(base, collection, travel) {
     const { origin } = new URL(base);
     assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/);
     assert.match(collection, /^kb-[a-f\d-]+$/);
@@ -215,6 +215,46 @@ export async function checkWidget(base, collection) {
         await get(".ai-kb-turn").last().locator(".ai-kb-source summary").waitFor();
         assert.deepEqual(requests[9], {collection, question: detailed, asOf:"2025-07-04"});
         assert.equal(requests.length, 10);
+        // Review the exact edits before posting. History is capped at eight turns.
+        const corrections = [
+            ["那餐补呢？", ["餐补"]],
+            ["换成正式员工，14位同行", ["正式员工", "14"]],
+            ["按今年的新制度", ["按今年的新制度"]],
+        ];
+        for (const [index, { question, asOf, source }] of travel.entries()) {
+            if (!index) {
+                await input.fill(question);
+                await date.fill(asOf);
+            } else {
+                const [short, changed] = corrections[index - 1];
+                await input.fill(short);
+                await suggestion.waitFor();
+                assert.equal(await suggestion.locator("p").innerText(), question);
+                assert.deepEqual(await suggestion.locator("mark").allTextContents(), changed);
+                assert.ok(!(await suggestion.innerText()).includes("680"));
+                await input.press("Enter");
+                assert.ok(await suggestion.locator(".ai-kb-use").evaluate((el) => document.activeElement === el));
+                await suggestion.locator(".ai-kb-use").click();
+                assert.equal(await input.inputValue(), question);
+                assert.equal(await date.inputValue(), asOf || "");
+            }
+            assert.equal(requests.length, 10 + index);
+            const response = page.waitForResponse((res) =>
+                new URL(res.url()).pathname === "/helper/knowledge/answer" && res.request().method() === "POST",
+            );
+            await input.press("Enter");
+            const result = await (await response).json();
+            assert.equal(result.groundingStatus, "evidence_provided_unverified");
+            assert.deepEqual(result.evidence.map((row) => row.documentId), [source.id]);
+            assert.deepEqual(requests[10 + index], {collection, question, ...(asOf ? {asOf} : {})});
+            const last = get(".ai-kb-turn").last();
+            await last.locator(".ai-kb-question").filter({hasText:question}).waitFor();
+            assert.equal(await last.locator(".ai-kb-source").count(), 1);
+            await last.locator(".ai-kb-source summary").click();
+            assert.equal(await last.locator(".ai-kb-source p").innerText(), source.text);
+            assert.equal(await input.inputValue(), "");
+        }
+        assert.equal(requests.length, 14);
         assert.ok(await get(".ai-kb-footer").evaluate(
             (el) => el.scrollWidth <= el.clientWidth + 1,
         ));
@@ -230,7 +270,7 @@ export async function checkWidget(base, collection) {
         assert.equal(await get(".ai-kb-turn").count(), 0);
         assert.equal(await input.inputValue(), "");
         assert.ok(
-            !/ROOM-210|680 元/.test(
+            !/ROOM-210|TRIP-710|680 元|伙食补助|正式员工/.test(
                 await page.evaluate(() => JSON.stringify(localStorage)),
             ),
         );

@@ -706,6 +706,7 @@ public class KnowledgeService {
             KnowledgeApplicability applicability) {
         checkContextCancellation();
         String key = KnowledgeDocumentLookup.requiredKey(query);
+        var expense = KnowledgeTravelExpense.forQuestion(query);
         if (!rerankingEnabled()) {
             return retrieve(
                     scope,
@@ -714,7 +715,8 @@ public class KnowledgeService {
                     Math.min(properties.getMaxSearchResults(), Math.max(1, requestedLimit)),
                     null,
                     applicability,
-                    key);
+                    key,
+                    expense);
         }
         String selected = collection(collection);
         var candidates =
@@ -725,7 +727,8 @@ public class KnowledgeService {
                         properties.getReranking().getCandidateLimit(),
                         null,
                         applicability,
-                        key);
+                        key,
+                        expense);
         java.util.Optional<String> revision;
         synchronized (this) {
             revision = store.revision(scope);
@@ -763,7 +766,15 @@ public class KnowledgeService {
             int limit,
             String requestedMode,
             KnowledgeApplicability applicability) {
-        return retrieve(scope, collection, query, limit, requestedMode, applicability, null);
+        return retrieve(
+                scope,
+                collection,
+                query,
+                limit,
+                requestedMode,
+                applicability,
+                null,
+                KnowledgeTravelExpense.ANY);
     }
 
     private KnowledgeModels.SearchResult retrieve(
@@ -773,7 +784,8 @@ public class KnowledgeService {
             int limit,
             String requestedMode,
             KnowledgeApplicability applicability,
-            String requiredKey) {
+            String requiredKey,
+            KnowledgeTravelExpense expense) {
         checkContextCancellation();
         String selected = collection(collection);
         if (query == null || query.isBlank() || query.length() > 512)
@@ -788,6 +800,7 @@ public class KnowledgeService {
                     HttpStatus.SERVICE_UNAVAILABLE,
                     "Knowledge hybrid retrieval requires an embedding provider");
         Set<String> queryTerms = terms(query);
+        expense.includeAliases(queryTerms);
         KnowledgeModels.SearchResult retrieved;
         java.util.Optional<String> revision = java.util.Optional.empty();
         // Notifications are host callbacks and must run outside store/index lifecycle monitors.
@@ -813,14 +826,17 @@ public class KnowledgeService {
                                 () -> store.revision(scope),
                                 evidence ->
                                         applicability.applies(evidence.policy())
-                                                && exact.test(evidence));
+                                                && exact.test(evidence)
+                                                && expense.matches(
+                                                        evidence.text(), evidence.heading()));
                 var lexical =
                         index(scope, selected)
                                 .search(
                                         queryTerms,
                                         candidates,
                                         document -> applicability.applies(document.policy()),
-                                        requiredKey);
+                                        requiredKey,
+                                        expense);
                 revision = vectors.revision();
                 retrieved =
                         checkedResult(
@@ -851,7 +867,8 @@ public class KnowledgeService {
                                                                 document ->
                                                                         applicability.applies(
                                                                                 document.policy()),
-                                                                requiredKey),
+                                                                requiredKey,
+                                                                expense),
                                         LIMITATIONS),
                                 revision,
                                 applicability,
