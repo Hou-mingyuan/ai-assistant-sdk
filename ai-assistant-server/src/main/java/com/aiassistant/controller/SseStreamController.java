@@ -4,6 +4,7 @@ import com.aiassistant.config.AiAssistantProperties;
 import com.aiassistant.database.DatabasePermissionException;
 import com.aiassistant.model.ChatInputLimits;
 import com.aiassistant.model.ChatRequest;
+import com.aiassistant.security.ConversationOwner;
 import com.aiassistant.service.LlmService;
 import com.aiassistant.stats.UsageStats;
 import jakarta.validation.Valid;
@@ -119,7 +120,7 @@ public class SseStreamController {
                                             request.getSystemPrompt(),
                                             upstream,
                                             request.resolveImageDataList(),
-                                            request.getSessionId(),
+                                            null, // No host memory on a client relay.
                                             request.getPageContext());
                         };
             } else {
@@ -142,7 +143,8 @@ public class SseStreamController {
                                             request.getSystemPrompt(),
                                             request.getModel(),
                                             request.resolveImageDataList(),
-                                            request.getSessionId(),
+                                            ConversationOwner.optionalMemoryKey(
+                                                    httpRequest, request.getSessionId()),
                                             request.getPageContext());
                         };
             }

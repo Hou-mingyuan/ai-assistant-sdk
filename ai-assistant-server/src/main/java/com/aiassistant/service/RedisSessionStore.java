@@ -39,11 +39,18 @@ public class RedisSessionStore implements SessionStore {
     private static final Duration SESSION_TTL = Duration.ofDays(30);
 
     private final StringRedisTemplate redis;
+    private final boolean reportUnavailable;
     private final ObjectMapper mapper;
     private final ThrottledWarnLogger warnLog = new ThrottledWarnLogger(log, 30_000);
 
     public RedisSessionStore(StringRedisTemplate redisTemplate) {
+        this(redisTemplate, false);
+    }
+
+    /** Use explicit failures for HTTP so an outage cannot masquerade as an empty account. */
+    public RedisSessionStore(StringRedisTemplate redisTemplate, boolean reportUnavailable) {
         this.redis = redisTemplate;
+        this.reportUnavailable = reportUnavailable;
         this.mapper = new ObjectMapper();
         this.mapper.registerModule(new JavaTimeModule());
     }
@@ -80,7 +87,7 @@ public class RedisSessionStore implements SessionStore {
             Object raw = redis.opsForHash().get(KEY_PREFIX + userId, sessionId);
             return raw != null ? fromJson(raw.toString()) : null;
         } catch (RuntimeException e) {
-            warnRedisFailure("get", e);
+            handleFailure("get", e);
             return null;
         }
     }
@@ -103,7 +110,7 @@ public class RedisSessionStore implements SessionStore {
                             Comparator.nullsLast(Comparator.reverseOrder())));
             return out;
         } catch (RuntimeException e) {
-            warnRedisFailure("list", e);
+            handleFailure("list", e);
             return List.of();
         }
     }
@@ -123,7 +130,7 @@ public class RedisSessionStore implements SessionStore {
             redis.expire(key, SESSION_TTL);
             return existing;
         } catch (RuntimeException e) {
-            warnRedisFailure("update", e);
+            handleFailure("update", e);
             return null;
         }
     }
@@ -134,15 +141,21 @@ public class RedisSessionStore implements SessionStore {
             Long removed = redis.opsForHash().delete(KEY_PREFIX + userId, sessionId);
             return removed != null && removed > 0;
         } catch (RuntimeException e) {
-            warnRedisFailure("delete", e);
+            handleFailure("delete", e);
             return false;
+        }
+    }
+
+    private void handleFailure(String operation, RuntimeException cause) {
+        warnRedisFailure(operation, cause);
+        if (reportUnavailable) {
+            throw new SessionStoreUnavailableException("Session store unavailable", cause);
         }
     }
 
     /** Throttled (see {@link ThrottledWarnLogger}) degradation warning to avoid log floods. */
     private void warnRedisFailure(String op, Exception e) {
-        warnLog.warn(
-                "Redis session store '{}' failed, degrading gracefully: {}", op, e.getMessage());
+        warnLog.warn("Redis session store '{}' failed: {}", op, e.getClass().getSimpleName());
     }
 
     private void evictOldest(String key, Map<Object, Object> all) {
@@ -173,7 +186,7 @@ public class RedisSessionStore implements SessionStore {
         try {
             return mapper.readValue(json, SessionData.class);
         } catch (Exception e) {
-            log.warn("Failed to deserialize SessionData: {}", e.getMessage());
+            log.warn("Failed to deserialize SessionData: {}", e.getClass().getSimpleName());
             return null;
         }
     }

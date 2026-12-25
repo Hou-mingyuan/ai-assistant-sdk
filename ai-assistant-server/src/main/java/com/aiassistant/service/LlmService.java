@@ -377,12 +377,11 @@ public class LlmService {
         int reserved = checkQuotaAndReserve();
         String tenantId = TenantContext.tenantId();
         try {
+            ConversationMemory memory =
+                    promptComposer.openMemory(
+                            DatabaseQuestions.matches(userMessage) ? null : sessionId);
             String prompt =
-                    promptComposer.composeChatSystemPrompt(
-                            requestSystemPrompt,
-                            DatabaseQuestions.matches(userMessage) ? null : sessionId,
-                            userMessage,
-                            pageContext);
+                    promptComposer.composeWithMemory(requestSystemPrompt, memory, pageContext);
             int estTokens = LlmRequestBuilder.estimateTokens(prompt, userMessage, history);
             String modelId = resolveModelWithRouter(requestModel, "chat", estTokens);
 
@@ -411,8 +410,7 @@ public class LlmService {
                             effectiveModelId,
                             imageDataList);
             result = runAfterInterceptors(ctx, result);
-            if (!DatabaseQuestions.matches(prepared))
-                recordToMemory(sessionId, userMessage, result);
+            if (!DatabaseQuestions.matches(prepared)) recordToMemory(memory, userMessage, result);
             return result;
         } finally {
             releaseQuota(tenantId, reserved);
@@ -553,12 +551,11 @@ public class LlmService {
         int reserved = checkQuotaAndReserve();
         String tenantId = TenantContext.tenantId();
         try {
+            ConversationMemory memory =
+                    promptComposer.openMemory(
+                            DatabaseQuestions.matches(userMessage) ? null : sessionId);
             String prompt =
-                    promptComposer.composeChatSystemPrompt(
-                            requestSystemPrompt,
-                            DatabaseQuestions.matches(userMessage) ? null : sessionId,
-                            userMessage,
-                            pageContext);
+                    promptComposer.composeWithMemory(requestSystemPrompt, memory, pageContext);
             int estTokens = LlmRequestBuilder.estimateTokens(prompt, userMessage, history);
             String modelId = resolveModelWithRouter(requestModel, "chat", estTokens);
 
@@ -577,8 +574,6 @@ public class LlmService {
                     ctx.withSystemPrompt(
                             appendRuntimeModelIdentity(ctx.systemPrompt(), effectiveModelId));
 
-            final String finalSessionId = sessionId;
-            final String originalMessage = userMessage;
             String prepared = prepareChatText(ctx.userMessage());
             Flux<String> flux =
                     callLlmStream(
@@ -589,18 +584,15 @@ public class LlmService {
                             effectiveModelId,
                             imageDataList);
 
-            if (!DatabaseQuestions.matches(prepared)
-                    && memoryProvider != null
-                    && finalSessionId != null
-                    && !finalSessionId.isBlank()) {
+            if (memory != null && !DatabaseQuestions.matches(prepared)) {
                 StringBuilder fullResponse = new StringBuilder();
                 flux =
                         flux.doOnNext(fullResponse::append)
                                 .doOnComplete(
                                         () ->
                                                 recordToMemory(
-                                                        finalSessionId,
-                                                        originalMessage,
+                                                        memory,
+                                                        userMessage,
                                                         fullResponse.toString()));
             }
             return flux.doFinally(signal -> releaseQuota(tenantId, reserved));
@@ -831,7 +823,7 @@ public class LlmService {
                     target,
                     null,
                     null,
-                    false,
+                    null,
                     maxOutputTokens);
         }
         int reserved = checkQuotaAndReserve();
@@ -1001,7 +993,7 @@ public class LlmService {
         String normalizedTargetLang = LlmRequestBuilder.normalizeTargetLanguage(targetLang);
         String systemPrompt = requestBuilder.translatePrompt(normalizedTargetLang);
         return executeBlockingWithUpstream(
-                systemPrompt, text, null, "translate", upstream, null, null, false);
+                systemPrompt, text, null, "translate", upstream, null, null, null);
     }
 
     /** 使用用户自带上游执行阻塞式摘要（适用于文档/文件解析后直接汇总）。 */
@@ -1015,7 +1007,7 @@ public class LlmService {
                 upstream,
                 null,
                 null,
-                false);
+                null);
     }
 
     /** 使用用户自带上游执行阻塞式对话/问答（保留历史记忆、链接扩展、PII 脱敏与多模态图片透传）。 */
@@ -1027,14 +1019,12 @@ public class LlmService {
             List<String> imageDataList,
             String sessionId,
             String pageContext) {
-        String prompt =
-                promptComposer.composeChatSystemPrompt(
-                        requestSystemPrompt,
-                        DatabaseQuestions.matches(userMessage) ? null : sessionId,
-                        userMessage,
-                        pageContext);
+        ConversationMemory memory =
+                promptComposer.openMemory(
+                        DatabaseQuestions.matches(userMessage) ? null : sessionId);
+        String prompt = promptComposer.composeWithMemory(requestSystemPrompt, memory, pageContext);
         return executeBlockingWithUpstream(
-                prompt, userMessage, history, "chat", upstream, imageDataList, sessionId, true);
+                prompt, userMessage, history, "chat", upstream, imageDataList, sessionId, memory);
     }
 
     /** 使用用户自带上游执行流式翻译。 */
@@ -1043,7 +1033,7 @@ public class LlmService {
         String normalizedTargetLang = LlmRequestBuilder.normalizeTargetLanguage(targetLang);
         String systemPrompt = requestBuilder.translatePrompt(normalizedTargetLang);
         return executeStreamingWithUpstream(
-                systemPrompt, text, null, "translate", upstream, null, null, false);
+                systemPrompt, text, null, "translate", upstream, null, null, null);
     }
 
     /** 使用用户自带上游执行流式摘要。 */
@@ -1057,7 +1047,7 @@ public class LlmService {
                 upstream,
                 null,
                 null,
-                false);
+                null);
     }
 
     /** 使用用户自带上游执行流式对话。 */
@@ -1069,14 +1059,12 @@ public class LlmService {
             List<String> imageDataList,
             String sessionId,
             String pageContext) {
-        String prompt =
-                promptComposer.composeChatSystemPrompt(
-                        requestSystemPrompt,
-                        DatabaseQuestions.matches(userMessage) ? null : sessionId,
-                        userMessage,
-                        pageContext);
+        ConversationMemory memory =
+                promptComposer.openMemory(
+                        DatabaseQuestions.matches(userMessage) ? null : sessionId);
+        String prompt = promptComposer.composeWithMemory(requestSystemPrompt, memory, pageContext);
         return executeStreamingWithUpstream(
-                prompt, userMessage, history, "chat", upstream, imageDataList, sessionId, true);
+                prompt, userMessage, history, "chat", upstream, imageDataList, sessionId, memory);
     }
 
     private String executeBlockingWithUpstream(
@@ -1087,7 +1075,7 @@ public class LlmService {
             com.aiassistant.service.llm.UpstreamTarget upstream,
             List<String> imageDataList,
             String sessionId,
-            boolean recordChatMemory) {
+            ConversationMemory memory) {
         return executeBlockingWithUpstream(
                 baseSystemPrompt,
                 userMessage,
@@ -1096,7 +1084,7 @@ public class LlmService {
                 upstream,
                 imageDataList,
                 sessionId,
-                recordChatMemory,
+                memory,
                 null);
     }
 
@@ -1108,7 +1096,7 @@ public class LlmService {
             UpstreamTarget upstream,
             List<String> imageDataList,
             String sessionId,
-            boolean recordChatMemory,
+            ConversationMemory memory,
             Integer knowledgeOutputLimit) {
         String tenantId = TenantContext.tenantId();
         int reserved = checkQuotaAndReserve();
@@ -1166,8 +1154,8 @@ public class LlmService {
             }
             String filtered = responsePostProcessor.filterSync(raw);
             String after = runAfterInterceptors(ctx, filtered);
-            if (recordChatMemory && !DatabaseQuestions.matches(ctx.userMessage())) {
-                recordToMemory(sessionId, userMessage, after);
+            if (memory != null && !DatabaseQuestions.matches(ctx.userMessage())) {
+                recordToMemory(memory, userMessage, after);
             }
             emitAuditEvent(
                     operation,
@@ -1199,7 +1187,7 @@ public class LlmService {
             com.aiassistant.service.llm.UpstreamTarget upstream,
             List<String> imageDataList,
             String sessionId,
-            boolean recordChatMemory) {
+            ConversationMemory memory) {
         String tenantId = TenantContext.tenantId();
         int reserved = checkQuotaAndReserve();
         long startedAt = System.currentTimeMillis();
@@ -1244,9 +1232,9 @@ public class LlmService {
                             .doOnComplete(
                                     () -> {
                                         String full = assembled.toString();
-                                        if (recordChatMemory
+                                        if (memory != null
                                                 && !DatabaseQuestions.matches(ctx.userMessage())) {
-                                            recordToMemory(sessionId, userMessage, full);
+                                            recordToMemory(memory, userMessage, full);
                                         }
                                         emitAuditEvent(
                                                 operation,
@@ -1375,14 +1363,22 @@ public class LlmService {
         }
     }
 
-    private void recordToMemory(String sessionId, String userMessage, String assistantMessage) {
-        if (memoryProvider == null || sessionId == null || sessionId.isBlank()) return;
+    private void recordToMemory(
+            ConversationMemory memory, String userMessage, String assistantMessage) {
+        if (memory == null) return;
         try {
-            ConversationMemory memory = memoryProvider.getMemory(sessionId);
-            memory.addUserMessage(userMessage);
-            memory.addAssistantMessage(assistantMessage);
+            // Filter both sides before either one reaches a memory provider. A host interceptor
+            // can add personal information after response filtering.
+            String user =
+                    contentFilter == null ? userMessage : contentFilter.filterOutput(userMessage);
+            String assistant =
+                    contentFilter == null
+                            ? assistantMessage
+                            : contentFilter.filterOutput(assistantMessage);
+            memory.addUserMessage(user);
+            memory.addAssistantMessage(assistant);
         } catch (Exception e) {
-            log.debug("Memory recording skipped: {}", e.getMessage());
+            log.debug("Memory recording skipped: {}", e.getClass().getSimpleName());
         }
     }
 

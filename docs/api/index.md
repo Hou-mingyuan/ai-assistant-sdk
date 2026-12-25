@@ -24,6 +24,24 @@
 - `PUT /ai-assistant/sessions/{id}` — 保存会话。
 - `DELETE /ai-assistant/sessions/{id}` — 删除会话。
 
+每个请求先经过宿主认证。单租户系统可使用 Servlet 的 `getUserPrincipal()`，用户名必须稳定、不可由请求参数任意指定。多租户系统可以让认证后的用户对象实现 `KnowledgeIdentityResolver.TenantPrincipal`，或在使用签名租户令牌时同时提供个人身份。普通请求头不能替代登录。仅有共享服务密钥的独立服务可以完成普通问答，但没有个人会话存取权限。
+
+在宿主需要读写同一份服务器记忆时，可以在认证完成后取得与 HTTP 控制器相同的键。
+
+```java
+import com.aiassistant.security.ConversationOwner;
+
+// request 是经过宿主认证的 HttpServletRequest
+var owner = ConversationOwner.require(request);
+var sessions = sessionStore.list(owner.storageKey());
+var memory = memoryProvider.getMemory(owner.memoryKey("trip-review"));
+```
+
+- `/chat`、`/stream` 和 `/sse` 在请求开始时绑定记忆。无有效身份、未指定 `sessionId` 或由客户端逐次选择上游时，服务不附加或保存个人记忆。请求中显式提供的 `history` 独立处理。启用隐私遮罩时，写入短期记忆前会再次处理用户消息和回复。
+- `/sessions` 的响应带有 `Cache-Control: private, no-store`。401 表示需要登录或服务凭据，403 表示身份信息无效或冲突。其他账号的编号与不存在的编号均返回 404。请在切换用户时丢弃旧列表、草稿和等待中的操作。
+- 删除已保存会话时，服务会先核对归属，通知 `ConversationMemoryProvider.removeForSessionDeletion` 清除同一编号的记忆。自定义持久化提供者应实现删除并传播失败，按需失效其他副本的本地缓存。内置提供者无法替宿主清除独立缓存、备份或日志。
+- 503 表示存储暂时不可用。请保留原视图和草稿，提示用户稍后再试。写入失败后应先核对当前状态，不自动重复创建。旧键没有可确认的归属时不得按新登录人读取。
+
 ## 运行状态
 
 - `GET /ai-assistant/health` — 轻量健康检查。

@@ -72,6 +72,23 @@ class RedisSessionStoreTest {
     }
 
     @Test
+    void httpStorageDistinguishesAnOutageFromEmptyOrMissingSessions() {
+        var http = new RedisSessionStore(redis, true);
+        when(hashOps.entries(anyString())).thenThrow(new RuntimeException("redis down"));
+        when(hashOps.get(anyString(), any())).thenThrow(new RuntimeException("redis down"));
+        when(hashOps.delete(anyString(), any())).thenThrow(new RuntimeException("redis down"));
+        assertThrows(SessionStoreUnavailableException.class, () -> http.list("user1"));
+        assertThrows(SessionStoreUnavailableException.class, () -> http.get("user1", "sid"));
+        assertThrows(
+                SessionStoreUnavailableException.class,
+                () -> http.update("user1", "sid", new SessionData()));
+        assertThrows(SessionStoreUnavailableException.class, () -> http.delete("user1", "sid"));
+        assertThrows(
+                SessionStoreUnavailableException.class,
+                () -> http.create("user1", new SessionData()));
+    }
+
+    @Test
     void get_failsOpenToNullWhenRedisThrows() {
         when(hashOps.get(anyString(), any())).thenThrow(new RuntimeException("redis down"));
         assertNull(store.get("user1", "sid"));

@@ -16,9 +16,9 @@ import org.springframework.data.redis.core.StringRedisTemplate;
  * Redis-backed ConversationMemoryProvider with local write-through cache. TTL defaults to 24 hours
  * per session.
  *
- * <p>Fail-open: a Redis outage never throws to the caller. Reads return a transient empty memory
- * that is <em>not</em> cached, so the session automatically reloads real history once Redis
- * recovers; writes/queries degrade quietly. Degradation warnings are throttled to avoid log floods.
+ * <p>Chat reads during a Redis outage return a transient empty memory that is <em>not</em> cached,
+ * so the session automatically reloads real history once Redis recovers. Explicit saved-session
+ * deletion propagates failures to allow retry. Other degraded operations emit throttled warnings.
  */
 public class RedisConversationMemoryProvider implements ConversationMemoryProvider {
 
@@ -64,13 +64,18 @@ public class RedisConversationMemoryProvider implements ConversationMemoryProvid
 
     @Override
     public void removeMemory(String sessionId) {
-        cache.remove(sessionId);
         try {
-            redis.delete(KEY_PREFIX + sessionId + ":messages");
-            redis.delete(KEY_PREFIX + sessionId + ":facts");
+            removeForSessionDeletion(sessionId);
         } catch (RuntimeException e) {
             warnRedisFailure("remove", e);
         }
+    }
+
+    @Override
+    public void removeForSessionDeletion(String sessionId) {
+        cache.remove(sessionId);
+        redis.delete(KEY_PREFIX + sessionId + ":messages");
+        redis.delete(KEY_PREFIX + sessionId + ":facts");
     }
 
     @Override

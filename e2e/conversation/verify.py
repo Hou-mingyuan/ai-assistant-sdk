@@ -2,6 +2,7 @@
 import argparse
 import base64
 import hashlib
+from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
@@ -92,6 +93,27 @@ class Fixture(BaseHTTPRequestHandler):
         self.reply(200, {"choices": [{"message": {"role": "assistant", "content": answer}}]})
 
 
+def check_anonymous_sessions(port):
+    """Exercise all saved-session routes before any model or user traffic."""
+    headers = {"Content-Type": "application/json", "X-AI-Token": "shared-fixture",
+               "X-User-Id": "synthetic-owner", "X-Tenant-Id": "synthetic-tenant"}
+    results = []
+    for method, suffix in (("GET", ""), ("POST", ""), ("GET", "/sample"),
+                           ("PUT", "/sample"), ("DELETE", "/sample")):
+        conn = HTTPConnection("127.0.0.1", int(port), timeout=10)
+        try:
+            data = b'{"title":"local-fixture"}' if method in ("POST", "PUT") else None
+            conn.request(method, "/ai-assistant/sessions" + suffix, data, headers)
+            response = conn.getresponse()
+            body = response.read()
+            require(response.status == 401 and b"local-fixture" not in body,
+                    f"Unexpected anonymous session response for {method}: {response.status}")
+            results.append(response.status)
+        finally:
+            conn.close()
+    return results
+
+
 def launch(app, jar, scratch, env, upstream, javacp, node_script):
     work = scratch / app
     work.mkdir()
@@ -121,6 +143,9 @@ def launch(app, jar, scratch, env, upstream, javacp, node_script):
                 require(proc.poll() is None and time.monotonic() < deadline,
                         f"{app}: failed to start the packaged service")
                 time.sleep(0.25)
+            before = len(upstream.received)
+            proof["anonymousSessions"] = check_anonymous_sessions(match[1])
+            require(len(upstream.received) == before, "Anonymous session request reached a model")
             for kind, command in (
                 ("JAVA", ["java", "-Dfile.encoding=UTF-8", "-cp", javacp, "ConversationProbe"]),
                 ("VUE", ["node", node_script]),

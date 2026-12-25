@@ -276,9 +276,35 @@
                   }
                 }
               }
+            },
+            "headers": {
+              "Cache-Control": {
+                "description": "Private conversation data is never cacheable.",
+                "schema": {
+                  "type": "string",
+                  "example": "private, no-store"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing authenticated user or service credential"
+          },
+          "403": {
+            "description": "Invalid or conflicting verified identity"
+          },
+          "503": {
+            "description": "Session store temporarily unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatResponse"
+                }
+              }
             }
           }
-        }
+        },
+        "description": "Requires a server-authenticated user and a consistent trusted tenant. The service credential alone does not identify an individual."
       },
       "post": {
         "requestBody": {
@@ -300,9 +326,35 @@
                   "$ref": "#/components/schemas/SessionData"
                 }
               }
+            },
+            "headers": {
+              "Cache-Control": {
+                "description": "Private conversation data is never cacheable.",
+                "schema": {
+                  "type": "string",
+                  "example": "private, no-store"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing authenticated user or service credential"
+          },
+          "403": {
+            "description": "Invalid or conflicting verified identity"
+          },
+          "503": {
+            "description": "Session store temporarily unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatResponse"
+                }
+              }
             }
           }
-        }
+        },
+        "description": "Requires a server-authenticated user and a consistent trusted tenant. The service credential alone does not identify an individual."
       }
     },
     "/sessions/{id}": {
@@ -326,12 +378,38 @@
                   "$ref": "#/components/schemas/SessionData"
                 }
               }
+            },
+            "headers": {
+              "Cache-Control": {
+                "description": "Private conversation data is never cacheable.",
+                "schema": {
+                  "type": "string",
+                  "example": "private, no-store"
+                }
+              }
             }
           },
           "404": {
             "description": "Session not found"
+          },
+          "401": {
+            "description": "Missing authenticated user or service credential"
+          },
+          "403": {
+            "description": "Invalid or conflicting verified identity"
+          },
+          "503": {
+            "description": "Session store temporarily unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatResponse"
+                }
+              }
+            }
           }
-        }
+        },
+        "description": "Requires a server-authenticated user and a consistent trusted tenant. The service credential alone does not identify an individual."
       },
       "put": {
         "parameters": [
@@ -363,12 +441,38 @@
                   "$ref": "#/components/schemas/SessionData"
                 }
               }
+            },
+            "headers": {
+              "Cache-Control": {
+                "description": "Private conversation data is never cacheable.",
+                "schema": {
+                  "type": "string",
+                  "example": "private, no-store"
+                }
+              }
             }
           },
           "404": {
             "description": "Session not found"
+          },
+          "401": {
+            "description": "Missing authenticated user or service credential"
+          },
+          "403": {
+            "description": "Invalid or conflicting verified identity"
+          },
+          "503": {
+            "description": "Session store temporarily unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatResponse"
+                }
+              }
+            }
           }
-        }
+        },
+        "description": "Requires a server-authenticated user and a consistent trusted tenant. The service credential alone does not identify an individual."
       },
       "delete": {
         "parameters": [
@@ -383,12 +487,38 @@
         ],
         "responses": {
           "204": {
-            "description": "Deleted session"
+            "description": "Deleted session",
+            "headers": {
+              "Cache-Control": {
+                "description": "Private conversation data is never cacheable.",
+                "schema": {
+                  "type": "string",
+                  "example": "private, no-store"
+                }
+              }
+            }
           },
           "404": {
             "description": "Session not found"
+          },
+          "401": {
+            "description": "Missing authenticated user or service credential"
+          },
+          "403": {
+            "description": "Invalid or conflicting verified identity"
+          },
+          "503": {
+            "description": "Session store temporarily unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatResponse"
+                }
+              }
+            }
           }
-        }
+        },
+        "description": "Requires a server-authenticated user and a consistent trusted tenant. The service credential alone does not identify an individual."
       }
     },
     "/file/summarize": {
@@ -2275,7 +2405,8 @@
           "sessionId": {
             "type": "string",
             "maxLength": 128,
-            "pattern": "^[A-Za-z0-9_.:/-]{0,128}$"
+            "pattern": "^[A-Za-z0-9_.:/-]{0,128}$",
+            "description": "Optional client conversation label. Server-managed memory is isolated by the authenticated tenant and user. Requests without a verified owner or with a client-selected upstream are stateless."
           },
           "webSearch": {
             "type": "boolean"

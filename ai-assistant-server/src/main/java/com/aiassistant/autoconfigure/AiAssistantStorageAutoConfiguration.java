@@ -28,7 +28,7 @@ public class AiAssistantStorageAutoConfiguration {
         @Bean
         public SessionStore redisSessionStore(
                 org.springframework.data.redis.core.StringRedisTemplate redisTemplate) {
-            return new com.aiassistant.service.RedisSessionStore(redisTemplate);
+            return new com.aiassistant.service.RedisSessionStore(redisTemplate, true);
         }
     }
 

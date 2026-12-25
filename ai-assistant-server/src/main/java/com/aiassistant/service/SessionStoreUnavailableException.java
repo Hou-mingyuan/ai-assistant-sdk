@@ -1,8 +1,8 @@
 package com.aiassistant.service;
 
 /**
- * Raised by a {@link SessionStore} write that cannot reach its backend, so the failure surfaces to
- * the caller (mapped to HTTP 503 by the REST layer) instead of silently losing the session.
+ * Raised when the session backend cannot complete an operation. The REST layer returns HTTP 503 so
+ * callers can preserve their current view and retry.
  */
 public class SessionStoreUnavailableException extends RuntimeException {
 
