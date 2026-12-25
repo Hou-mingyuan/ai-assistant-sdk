@@ -3,7 +3,12 @@ import { isKnowledgeDate } from './knowledgeWire';
 
 type Refinement = KnowledgeAnswerResult['refinement'];
 type Party = { start: number; end: number; raw: string; size: number };
-export type KnowledgeDraft = { question: string; asOf: string; requireDate?: boolean };
+export type KnowledgeDraft = {
+  question: string;
+  asOf: string;
+  requireDate?: boolean;
+  fromPrevious?: boolean;
+};
 
 function digits(text: string) {
   return text.replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0));

@@ -98,7 +98,7 @@
       <button type="button" @click="apply(replacement)">{{ copy.use }}</button>
     </div>
     <div v-if="!suggestion && (notice || tooLong || missingDate)" class="ai-kb-hint" role="status">
-      {{ tooLong ? copy.limit : missingDate ? copy.clarify : notice }}
+      {{ tooLong ? copy.limit : missingDate ? dateHint : notice }}
       <button v-if="retry && !tooLong && !editingParty" type="button" @click="ask">
         {{ copy.again }}
       </button>
@@ -281,6 +281,12 @@ const question = ref('');
 const asOf = ref('');
 const requireDate = ref(false);
 const missingDate = computed(() => requireDate.value && !asOf.value);
+const restoredSubject = ref('');
+const dateHint = computed(() =>
+  restoredSubject.value && restoredSubject.value === question.value
+    ? props.copy.clarifyPrevious
+    : props.copy.clarify,
+);
 const tooLong = computed(() => question.value.length > 512);
 const replacement = ref<Draft | null>(null);
 const notice = ref('');
@@ -400,6 +406,7 @@ function edited() {
 }
 function apply(draft: Draft) {
   edited();
+  restoredSubject.value = draft.fromPrevious ? draft.question : '';
   dayCleared.value = false;
   keepShort.value = true;
   question.value = draft.question;
@@ -413,17 +420,33 @@ function apply(draft: Draft) {
     }
   });
 }
+function previousSubject(turn: Turn) {
+  const previous = turns.value[turns.value.findIndex((row) => row.id === turn.id) - 1]?.result;
+  if (
+    !previous?.modelCalled ||
+    !previous.refinement ||
+    previous.refinement.effectiveYear != null ||
+    !['claims_model_checked', 'evidence_provided_unverified'].includes(previous.groundingStatus)
+  )
+    return '';
+  return previous.refinement.query;
+}
 function prepare(turn: Turn, follow: boolean) {
   const resolved = turn.result.refinement;
   // A year cohort is not equivalent to one day. Preserve its original wording.
   const retainText = !resolved || resolved.effectiveYear != null;
-  const base = retainText ? turn.question : resolved.query;
+  const restored =
+    resolved?.basis === 'CLARIFY' && !resolved.query.trim() && turn.question.length <= 64
+      ? previousSubject(turn)
+      : '';
+  const base = retainText ? turn.question : resolved.query || restored;
   const date = retainText ? turn.asOf : resolved.basis === 'DEFAULT' ? '' : resolved.asOf || '';
   const clarify = turn.result.groundingStatus === 'date_clarification';
   const next = {
     question: base + (follow && base ? '\n' : ''),
     asOf: clarify && !resolved ? '' : date,
     requireDate: clarify && !resolved?.asOf,
+    fromPrevious: !!restored,
   };
   if (
     (question.value.trim() || asOf.value) &&
@@ -465,6 +488,8 @@ function failed(error: unknown) {
     if (error.status === 401 || error.status === 403) {
       turns.value = [];
       question.value = '';
+      restoredSubject.value = '';
+      dayCleared.value = false;
       asOf.value = '';
       requireDate.value = false;
       announcement.value = '';
@@ -534,6 +559,7 @@ async function ask() {
     const turn = { ...draft, id: ++sequence, result };
     turns.value = [...turns.value.slice(-7), turn];
     question.value = '';
+    restoredSubject.value = '';
     dayCleared.value = false;
     keepShort.value = false;
     asOf.value = '';
