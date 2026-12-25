@@ -267,10 +267,14 @@ export function useConnectionConfig(
   hostBaseUrl: Ref<string | undefined>,
   hostAccessToken: Ref<string | undefined>,
   storageKey = CONNECTION_CONFIG_KEY,
+  canPersist = () => true,
 ) {
-  const connectionConfig = ref<ConnectionConfig>(loadStoredConnectionConfig(storageKey));
+  const connectionConfig = ref<ConnectionConfig>(
+    canPersist() ? loadStoredConnectionConfig(storageKey) : createDefaultConnectionConfig(),
+  );
 
   function hasSavedConfig(): boolean {
+    if (!canPersist()) return false;
     if (typeof window === 'undefined' || typeof localStorage === 'undefined') return false;
     try {
       return !!localStorage.getItem(storageKey);
@@ -280,6 +284,7 @@ export function useConnectionConfig(
   }
 
   function persist(next: ConnectionConfig) {
+    if (!canPersist()) return;
     if (typeof window === 'undefined' || typeof localStorage === 'undefined') return;
     try {
       localStorage.setItem(storageKey, JSON.stringify(next));
@@ -311,6 +316,7 @@ export function useConnectionConfig(
   function resetConnectionConfig() {
     const def = createDefaultConnectionConfig();
     connectionConfig.value = def;
+    if (!canPersist()) return;
     if (typeof window !== 'undefined' && typeof localStorage !== 'undefined') {
       try {
         localStorage.removeItem(storageKey);

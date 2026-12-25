@@ -41,6 +41,8 @@ export interface UsePromptHistoryOptions {
   max?: number;
   /** localStorage key for persistence; omit for in-memory only. */
   storageKey?: string;
+  /** Rechecked for each write so a host can stop using a shared browser key at sign-in. */
+  canPersist?: () => boolean;
   /** Initial entries (useful for SSR or host-side seeding). */
   initial?: string[];
   /** Private inputs may opt out of recall and persistence. */
@@ -81,7 +83,7 @@ export function usePromptHistory(opts: UsePromptHistoryOptions = {}): UsePromptH
   const max = Math.max(1, Math.min(opts.max ?? DEFAULT_MAX, 500));
   const initial: string[] = [...(opts.initial ?? [])];
 
-  if (opts.storageKey) {
+  if (opts.storageKey && opts.canPersist?.() !== false) {
     const stored = loadFromStorage(opts.storageKey);
     if (stored.length > 0) {
       const allowed = opts.shouldRemember ? stored.filter(opts.shouldRemember) : stored;
@@ -99,7 +101,8 @@ export function usePromptHistory(opts: UsePromptHistoryOptions = {}): UsePromptH
   let cursor = entries.value.length;
 
   function persistIfNeeded() {
-    if (opts.storageKey) saveToStorage(opts.storageKey, entries.value);
+    if (opts.storageKey && opts.canPersist?.() !== false)
+      saveToStorage(opts.storageKey, entries.value);
   }
 
   function record(prompt: string) {

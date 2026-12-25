@@ -26,6 +26,7 @@ export function formatFormFillToast(
 
 export interface UseFormAutoFillUiOptions {
   options: AiAssistantOptions;
+  scope?: () => unknown;
   t: ComputedRef<I18nMessages>;
   requestLlm?: FormMatchRequest;
 }
@@ -41,6 +42,7 @@ export function useFormAutoFillUi(deps: UseFormAutoFillUiOptions) {
   });
   const formAutoFillEnabled = computed(() => formAutoFillOptions.value !== null);
   const formAutoFill = useFormAutoFill({
+    scope: deps.scope,
     options: computed(() => formAutoFillOptions.value ?? {}),
     enabled: formAutoFillEnabled,
     requestLlm: deps.requestLlm,

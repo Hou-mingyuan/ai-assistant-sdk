@@ -435,11 +435,16 @@ describe('knowledge chat', () => {
     expect(inFlight).toBeTruthy();
     expect(wrapper.vm.messages).toHaveLength(0);
     expect(JSON.stringify(localStorage)).not.toMatch(/私有笔记|680元|出差\.pdf/);
+    await wrapper.get('.ai-knowledge-toggle').trigger('click');
+    expect(wrapper.get('textarea').element.value).toBe('普通草稿');
+    await wrapper.get('.ai-knowledge-toggle').trigger('click');
+    await flushPromises();
+    await wrapper.get('.ai-kb-footer textarea').setValue('切换前的草稿');
     config.knowledge.scopeKey = 'two';
     await nextTick();
     await flushPromises();
     expect(wrapper.text()).not.toContain('680');
-    expect(wrapper.get('textarea').element.value).toBe('普通草稿');
+    expect(wrapper.get('textarea').element.value).toBe('');
     await wrapper.get('.ai-knowledge-toggle').trigger('click');
     await flushPromises();
     expect(wrapper.findAll('.ai-kb-turn')).toHaveLength(0);

@@ -113,7 +113,12 @@ export interface UseSendStreamDeps {
     tenantId?: string,
   ) => AsyncIterable<string>;
   /** Optional page-link preview fetcher (used to side-attach images). */
-  fetchUrlPreview: (baseUrl: string, pageUrl: string, token?: string) => Promise<UrlPreviewResult>;
+  fetchUrlPreview: (
+    baseUrl: string,
+    pageUrl: string,
+    token?: string,
+    tenantId?: string,
+  ) => Promise<UrlPreviewResult>;
   /** Extract HTTP(S) URLs out of user text. */
   extractHttpUrls: (text: string) => string[];
   /** Heuristic: URL points at an image asset (jpg/png/svg/...). */
@@ -536,7 +541,7 @@ export function useSendStream(deps: UseSendStreamDeps) {
     const baseUrl = resolveBaseUrl();
     if (!pageUrl || !baseUrl) return;
     deps
-      .fetchUrlPreview(baseUrl, pageUrl, resolveAccessToken())
+      .fetchUrlPreview(baseUrl, pageUrl, resolveAccessToken(), deps.options.tenantId)
       .then((r) => {
         const msgIndex = getReplyIndex();
         if (msgIndex < 0) return;
@@ -662,6 +667,28 @@ export function useSendStream(deps: UseSendStreamDeps) {
     return false;
   }
 
+  function startStream() {
+    deps.setStreamStoppedByUser(false);
+    streamStartedAt.value = Date.now();
+    firstTokenAt.value = null;
+    const controller = new AbortController();
+    deps.setStreamAbortController(controller);
+    let released = false;
+    function release() {
+      if (released) return;
+      released = true;
+      const current = deps.getStreamAbortController();
+      if (current && current !== controller) return;
+      deps.setStreamAbortController(null);
+      deps.setStreamStoppedByUser(false);
+      streamStartedAt.value = null;
+      firstTokenAt.value = null;
+      deps.loading.value = false;
+      deps.scrollToBottom(false);
+    }
+    return { controller, release };
+  }
+
   async function send(replayIndex?: number, correction?: string) {
     if (
       correction !== undefined &&
@@ -727,27 +754,38 @@ export function useSendStream(deps: UseSendStreamDeps) {
     let urlPreviewImgs: string[] = [];
     let streamDone = false;
 
-    deps.setStreamStoppedByUser(false);
-    streamStartedAt.value = Date.now();
-    firstTokenAt.value = null;
-    const controller = new AbortController();
-    deps.setStreamAbortController(controller);
+    const { controller, release } = startStream();
+    let cancelled = false;
     const inScope = () =>
       activeSessionAtStart === deps.activeSessionId.value &&
       scopeAtStart === deps.getDatabaseScope?.();
     const canApply = () => {
-      if (!inScope() || !slot || (databaseTurn && slot.meta?.historyScope !== 'database'))
+      if (
+        cancelled ||
+        !inScope() ||
+        !slot ||
+        (databaseTurn && slot.meta?.historyScope !== 'database')
+      )
         return false;
       if (deps.messages.value[msgIndex] !== slot) msgIndex = deps.messages.value.indexOf(slot);
       return msgIndex >= 0;
     };
+    // Fetch can remain pending after abort in a custom transport. Free the UI now.
+    const onAbort = () => {
+      if (controller.signal.reason === 'user-stop' && canApply()) {
+        handleStreamError(new DOMException('Aborted', 'AbortError'), msgIndex, requestStartedAt);
+      }
+      cancelled = true;
+      release();
+    };
+    controller.signal.addEventListener('abort', onAbort, { once: true });
     const stopScopeWatch = watch(
       inScope,
       (valid) => {
         if (valid) return;
-        controller.abort();
         const stale = deps.messages.value.indexOf(slot);
         if (stale >= 0) deps.messages.value.splice(stale, 1);
+        controller.abort();
       },
       { flush: 'sync' },
     );
@@ -792,12 +830,8 @@ export function useSendStream(deps: UseSendStreamDeps) {
       if (canApply() && handleStreamError(e, msgIndex, requestStartedAt)) return;
     } finally {
       stopScopeWatch?.();
-      deps.setStreamAbortController(null);
-      deps.setStreamStoppedByUser(false);
-      streamStartedAt.value = null;
-      firstTokenAt.value = null;
-      deps.loading.value = false;
-      deps.scrollToBottom(false);
+      controller.signal.removeEventListener('abort', onAbort);
+      release();
     }
   }
 

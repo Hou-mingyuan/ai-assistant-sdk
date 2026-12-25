@@ -197,6 +197,63 @@ describe('ordinary SDK API redirects', () => {
   });
 });
 
+describe('host account scope', () => {
+  it('partitions model discovery and bypasses cache for a changed login', async () => {
+    for (const name of ['north', 'south', 'other', 'refreshed']) {
+      mockFetch.mockResolvedValueOnce(Response.json({ success: true, models: [name] }));
+    }
+    expect((await fetchModels('/host', 'same', { tenantId: 'north' })).models).toEqual(['north']);
+    expect((await fetchModels('/host', 'same', { tenantId: 'south' })).models).toEqual(['south']);
+    expect(
+      (await fetchModels('/host', 'same', { tenantId: 'north', cache: false })).models,
+    ).toEqual(['other']);
+    expect(
+      (await fetchModels('/host', 'same', { tenantId: 'north', cache: false })).models,
+    ).toEqual(['refreshed']);
+    expect((await fetchModels('/host', 'same', { tenantId: 'north' })).models).toEqual(['north']);
+    expect(mockFetch.mock.calls.map(([, init]) => init.headers['X-Tenant-Id'])).toEqual([
+      'north',
+      'south',
+      'north',
+      'north',
+    ]);
+  });
+  it('preserves the validated tenant on URL previews', async () => {
+    mockFetch.mockResolvedValueOnce(Response.json({ success: true }));
+    await fetchUrlPreview('/host', 'https://example.invalid', 'key', ' east ');
+    expect(mockFetch.mock.calls[0][1].headers['X-Tenant-Id']).toBe('east');
+    await expect(
+      fetchUrlPreview('/host', 'https://example.invalid', 'key', 'bad id'),
+    ).rejects.toThrow('tenantId');
+    await expect(fetchModels('/host', 'key', { tenantId: 'bad id' })).rejects.toThrow('tenantId');
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+  });
+  it.each(['already', 'cancel', 'deadline'] as const)(
+    'keeps abort and timeout semantics without AbortSignal.any (%s)',
+    async (kind) => {
+      const user = new AbortController();
+      const timeout = new AbortController();
+      const any = Object.getOwnPropertyDescriptor(AbortSignal, 'any');
+      Object.defineProperty(AbortSignal, 'any', { configurable: true, value: undefined });
+      vi.spyOn(AbortSignal, 'timeout').mockReturnValue(timeout.signal);
+      try {
+        if (kind === 'already') user.abort('already');
+        mockFetch.mockResolvedValueOnce(Response.json({ success: true }));
+        await postChat('/host', { text: 'probe' }, undefined, undefined, user.signal);
+        const signal = mockFetch.mock.calls[0][1].signal;
+        if (kind === 'cancel') user.abort('cancel');
+        if (kind === 'deadline') timeout.abort('deadline');
+        expect(signal.aborted).toBe(true);
+        expect(signal.reason).toBe(kind);
+      } finally {
+        if (any) Object.defineProperty(AbortSignal, 'any', any);
+        else Reflect.deleteProperty(AbortSignal, 'any');
+        vi.restoreAllMocks();
+      }
+    },
+  );
+});
+
 describe('postChat', () => {
   it('returns success on 200', async () => {
     mockFetch.mockResolvedValueOnce({

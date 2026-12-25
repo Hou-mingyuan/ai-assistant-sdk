@@ -23,6 +23,14 @@ describe('AiAssistant Web Component attributes', () => {
     document.body.replaceChildren();
   });
 
+  it('refreshes the local login scope when a cookie-based host changes the attribute', async () => {
+    const element = await mountElement({ 'scope-key': 'first' });
+    expect(element._options?.scopeKey).toBe('first');
+    element.setAttribute('scope-key', 'second');
+    expect(element._options?.scopeKey).toBe('second');
+    element.removeAttribute('scope-key');
+    expect(element._options?.scopeKey).toBeUndefined();
+  });
   it('does not mount or emit ready if removed before the lazy imports settle', async () => {
     const element = document.createElement('ai-assistant');
     const ready = vi.fn();

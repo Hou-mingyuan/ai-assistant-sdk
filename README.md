@@ -52,6 +52,12 @@
 - **验证结果（本地源码构建，未发布 npm/Maven 包）**：`vitest` **72 个文件 / 1,078 项通过**（语句 98.5%、分支 96.65%），ESLint 0 errors（保留 `DirectProviderPanel.vue` 既有长度警告 1 条），`vue-tsc` 声明与独立包 24 导出路径 / 8 入口严格类型检查通过，Playwright 浏览器测试 **38/38** 通过（含 360px 与 1280px 下的 `database-result.spec.ts`），离线打包示例在桌面、手机、320px 小屏及深色模式下通过零溢出与遮挡检查（修复了旧版桌面表格顶部裁切与修改条件时底部发送区被挤出视口的问题）。
 - **限制**：`ai-assistant-wc.mjs` 相对基线仍有 `+0.17 KB (+13.6%)` 的体积提示（总 gzip 体积 `-10.5%`）；以上为本地构建与模拟数据验证，不代表真实模型、业务数据或已发布包验收。
 
+### 在共享设备上切换账号
+
+使用同一个浏览器交接工作时，请在挂载前设置 [登录范围](#切换账号和停止请求)。切换后小助手会开启新对话，清空旧草稿和附件，并撤销尚未执行的填表确认。已写入业务页面的值由宿主处理。停止上传或查询后可以立即提新问题，上一轮的迟到回复不会替换新结果。
+
+本阶段本地通过 Vue 1,110 项、Chromium 46 项和独立 Playground 8 项测试。Java 全模块 2,506 项通过，另有 4 项 Redis 跨副本测试因缺少 Docker 跳过。源码和独立安装包都启用严格 TypeScript 检查。干净目录重建得到相同的 Vue 包摘要。复测覆盖宿主按钮立即重开面板、减少动态效果时切换窄屏和冷启动登录隔离。使用合成数据与本地模拟服务，未验证真实业务准确率、手机真机或生产环境。
+
 ## 先选接入路径
 
 | 路径 | 业务项目需要改什么 | 示例入口 |
@@ -624,6 +630,35 @@ import '@ai-assistant/vue/dist/style.css'
 
 Web Component 复用同一后端、认证头、租户头和 SSE 契约。完整配方见[前端集成文档](docs/guide/frontend-recipes.md)。
 
+### 切换账号和停止请求
+
+使用 Cookie 登录的宿主也要显式通知小助手切换账号。将下方配置用于上面的 Vue 注册步骤，避免重复注册。每次登录、退出或权限范围改变时更新 `scopeKey`，可使用一个只在当前页面递增的序号。它只在本地触发清理，不入请求，也不能授予权限。
+
+```ts
+import { reactive } from 'vue'
+import AiAssistant, { type AiAssistantOptions } from '@ai-assistant/vue'
+import '@ai-assistant/vue/dist/style.css'
+
+let login = 0
+const options = reactive<AiAssistantOptions>({
+  baseUrl: '/ai-assistant', autoMountToBody: true, locale: 'zh', scopeKey: String(login),
+})
+app.use(AiAssistant, options)
+
+// 在宿主登录状态变更时调用。使用 Cookie 的项目可以省略两个参数。
+function changeLogin(tenantId?: string, accessToken?: string) {
+  options.tenantId = tenantId
+  options.accessToken = accessToken
+  options.scopeKey = String(++login)
+}
+```
+
+Web Component 对应 `scope-key` 属性，例如 `element.setAttribute('scope-key', '2')`。请勿把密钥或个人信息放入范围标识。后端仍需独立验证登录和资源权限。知识接口继续使用宿主核验的身份。
+
+- **兼容性**　设置 `accessToken`、`tenantId`、`scopeKey` 或 `knowledge.scopeKey` 的组件只在当前实例内保存会话、输入历史和模型连接，忽略浏览器里旧的共享记录，即使启用了 `persistHistory`。原记录不会被删除。切换这些值或 `baseUrl`（含刷新令牌）会清空当前对话、待确认预览和撤销记录。切换后当前实例持续使用内存，避免退出时写回共享存储。普通静态配置需要重新挂载才能可靠切换。
+- **自建界面**　在 Vue 的 `setup()` 中用 `const assistant = useAiAssistant()`，将停止按钮绑定到 `assistant.cancel`。上传会携带配置的租户标识。取消会丢弃未完成内容，保留已完成的结果。底层 `postChat` 也可用第 5 个参数传入 `AbortSignal`。客户端停止不会撤销已完成的服务端操作。
+- **本地复核**　在 `ai-assistant-ui` 中运行 `npm ci`、`npm run typecheck`、`npm run build:publish` 和 `npm run smoke:package -- --check-playground`。安装包检查会对主入口及 `/core` 执行[身份切换和取消测试](e2e/host-scope.mjs)。[浏览器用例](e2e/tests/login-scope.spec.ts)覆盖模型发现乱序、重复打开面板、登录切换和过期确认。示例均为本地源码构建，未发布到公共包仓库。
+
 ### 用 Vue SDK 检索已授权的资料
 
 使用当前源码打出的 Vue 包和已启用知识库的服务。以下例子假设页面通过同源登录会话访问后端。组件卸载或用户停止时可调用 `controller.abort()` 取消这次请求。
@@ -790,7 +825,7 @@ AI_ASSISTANT_ALLOWED_ORIGINS=https://your-frontend.example
 AI_ASSISTANT_ALLOW_QUERY_TOKEN_AUTH=false
 ```
 
-只有后端需要提供统一模型时，才填写可选的 `AI_ASSISTANT_PROVIDER`、`AI_ASSISTANT_API_KEY`、`AI_ASSISTANT_BASE_URL` 和 `AI_ASSISTANT_MODEL`。界面模型连接保存在当前浏览器；清除本地存储或更换浏览器后需要重新配置。
+只有后端需要提供统一模型时，才填写可选的 `AI_ASSISTANT_PROVIDER`、`AI_ASSISTANT_API_KEY`、`AI_ASSISTANT_BASE_URL` 和 `AI_ASSISTANT_MODEL`。未绑定登录范围的组件会在当前浏览器保存模型连接。使用共享设备时，请在首次挂载前[设置登录范围](#切换账号和停止请求)。
 
 `X-Tenant-Id` 只建立请求级租户上下文，不能代替宿主的登录、RBAC 和资源所有权检查。上线前逐项执行[生产检查清单](docs/guide/production-checklist.md)。
 

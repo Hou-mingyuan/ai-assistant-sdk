@@ -392,7 +392,12 @@
   .ai-personalize-dialog {
     animation: none !important;
   }
-  * {
-    transition-duration: 0.01ms !important;
+  /* Dialogs are teleported outside the widget. A nonzero global duration
+     makes even min-width animate during mobile layout changes. */
+  .ai-modal,
+  .ai-personalize-overlay,
+  .ai-personalize-overlay *,
+  .ai-form-fill-toast {
+    transition: none !important;
   }
 }

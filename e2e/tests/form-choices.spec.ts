@@ -68,6 +68,34 @@ test.describe('preview choice fields', () => {
       },
     )
   }
+  test('reflows immediately with reduced motion without changing the host transition', async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    const host = page.locator('#expense')
+    expect(
+      await host.evaluate((el) => {
+        el.style.transition = 'color 1s linear'
+        return getComputedStyle(el).transitionDuration
+      }),
+    ).toBe('1s')
+    const grid = page.locator('.ai-form-fill-table-wrapper')
+    for (const width of [360, 1280, 320, 1024, 375]) {
+      await page.setViewportSize({ width, height: 820 })
+      const layout = await grid.evaluate((el) => {
+        const table = getComputedStyle(el.querySelector('table')!)
+        return {
+          overflow: el.scrollWidth - el.clientWidth,
+          minWidth: table.minWidth,
+          duration: table.transitionDuration,
+        }
+      })
+      expect(layout.duration).toBe('0s')
+      if (width <= 700) expect(layout.minWidth).toBe('0px')
+      expect(layout.overflow).toBeLessThanOrEqual(1)
+    }
+  })
+
   test('does not undo a newer manual selection', async ({ page }) => {
     const panel = page.locator('.ai-form-fill-dialog')
     await panel.locator('.ai-form-fill-check input').check()

@@ -180,6 +180,8 @@ export interface UseFormAutoFillReturn {
 }
 
 export interface UseFormAutoFillDeps {
+  /** A login change invalidates previews, deferred operations and undo ownership. */
+  scope?: () => unknown;
   /** Revoking permission invalidates the current preview and any queued clicks. */
   enabled?: ComputedRef<boolean>;
   /** 选项配置；可为 ref/computed 以响应宿主配置热更新 */
@@ -286,6 +288,7 @@ export function useFormAutoFill(deps: UseFormAutoFillDeps): UseFormAutoFillRetur
     closeDialog();
     dismissToast();
   }
+  if (deps.scope) watch(deps.scope, revoke, { flush: 'sync' });
   if (deps.enabled)
     watch(
       deps.enabled,

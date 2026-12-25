@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import {
   computeContainSize,
@@ -28,6 +28,48 @@ describe('shouldDownscaleImage', () => {
 });
 
 describe('replacePendingImageDataUrl', () => {
+  it('discards late file reads and pending image decoding when attachments are cleared', async () => {
+    const api = useImagePasteAndDrop({
+      loading: { value: false },
+      messages: { value: [] },
+      errorPrefix: { value: 'error' },
+      processFileUpload: () => undefined,
+    });
+    const reads: Array<() => void> = [];
+    const decodes: Array<() => void> = [];
+    vi.stubGlobal(
+      'FileReader',
+      class {
+        onload!: () => void;
+        readAsDataURL() {
+          reads.push(() => this.onload());
+        }
+      },
+    );
+    vi.stubGlobal(
+      'Image',
+      class {
+        onload!: () => void;
+        set src(_s: string) {
+          decodes.push(() => this.onload());
+        }
+      },
+    );
+    try {
+      api.readFileAsDataUrl(new File(['fake'], 'one.png'));
+      const old = api.setPendingImageDataUrl('data:image/png;base64,AA==');
+      expect(decodes).toHaveLength(1);
+      api.clearPendingImage();
+      reads[0]();
+      expect(decodes).toHaveLength(1);
+      decodes[0]();
+      await old;
+      expect(api.pendingImageDataList.value).toEqual([]);
+      expect(api.pendingImageThumbs.value).toEqual([]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
   it('is exposed for editing an existing pending image', () => {
     const api = useImagePasteAndDrop({
       loading: { value: false },

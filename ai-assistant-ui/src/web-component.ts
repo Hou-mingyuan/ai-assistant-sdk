@@ -16,6 +16,7 @@ const ATTR_MAP: Record<string, keyof AiAssistantOptions> = {
   token: 'accessToken',
   'access-token': 'accessToken',
   'tenant-id': 'tenantId',
+  'scope-key': 'scopeKey',
   'primary-color': 'primaryColor',
   position: 'position',
   theme: 'theme',
