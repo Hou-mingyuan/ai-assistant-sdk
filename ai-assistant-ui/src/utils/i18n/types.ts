@@ -2,6 +2,8 @@ export type Locale = 'en' | 'zh' | 'ja' | 'ko';
 
 type PromptAction = [label: string, draft: string];
 export interface I18nMessages {
+  reselectFile?: string;
+  editCommand?: string;
   database?: {
     removeAttachments: string;
     incomplete: string;

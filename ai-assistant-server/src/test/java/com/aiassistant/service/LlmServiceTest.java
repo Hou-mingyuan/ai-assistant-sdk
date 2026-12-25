@@ -24,6 +24,112 @@ import org.junit.jupiter.api.Test;
 import reactor.core.publisher.Flux;
 
 class LlmServiceTest {
+    @Test
+    void previousQuestionsAndAnswersAreFilteredLikeTheCurrentTurnWithoutMutatingCallerData()
+            throws Exception {
+        var captured = new CapturingChatClient();
+        captured.enqueueRaw(chatResponse("ok"));
+        captured.enqueueStream(List.of("ok"));
+        var service =
+                newService(
+                        baseProperties(),
+                        captured,
+                        new ContentFilter(true, true),
+                        null,
+                        null,
+                        List.of(),
+                        null);
+        var history =
+                List.of(
+                        message("user", "请联系 sample@example.invalid，2人"),
+                        message("assistant", "日期 2025-07-01，地址 192.0.2.12"));
+        service.chat("那餐补呢", history, null, null, (String) null);
+        service.chatStream("那餐补呢", history, null, null, (String) null).collectList().block();
+        assertEquals(2, captured.requests.size());
+        for (var request : captured.requests) {
+            assertEquals("请联系 [邮箱已脱敏]，2人", request.at("/messages/1/content").asText());
+            assertEquals("日期 2025-07-01，地址 [IP已脱敏]", request.at("/messages/2/content").asText());
+        }
+        assertEquals("请联系 sample@example.invalid，2人", history.getFirst().getContent());
+    }
+
+    @Test
+    void relayAlsoFiltersHistoryForBothOperations() throws Exception {
+        var service =
+                newService(
+                        baseProperties(),
+                        new CapturingChatClient(),
+                        new ContentFilter(true, true),
+                        null,
+                        null,
+                        List.of(),
+                        null);
+        var relay = mock(com.aiassistant.service.llm.DirectUpstreamRelayClient.class);
+        var target =
+                new com.aiassistant.service.llm.UpstreamTarget(
+                        "openai",
+                        java.net.URI.create("https://example.invalid/v1"),
+                        "fixture",
+                        "client-model");
+        var captured = new ArrayList<List<ChatRequest.MessageItem>>();
+        when(relay.complete(
+                        org.mockito.ArgumentMatchers.eq(target),
+                        anyString(),
+                        anyString(),
+                        org.mockito.ArgumentMatchers.anyList(),
+                        org.mockito.ArgumentMatchers.any()))
+                .thenAnswer(
+                        call -> {
+                            captured.add(call.getArgument(3));
+                            return "ok";
+                        });
+        when(relay.stream(
+                        org.mockito.ArgumentMatchers.eq(target),
+                        anyString(),
+                        anyString(),
+                        org.mockito.ArgumentMatchers.anyList(),
+                        org.mockito.ArgumentMatchers.any()))
+                .thenAnswer(
+                        call -> {
+                            captured.add(call.getArgument(3));
+                            return Flux.just("ok");
+                        });
+        service.setUpstreamRelayClient(relay);
+        var history =
+                List.of(message("user", "sample@example.invalid"), message("assistant", "2 人"));
+        service.chatWithUpstream("再问", history, null, target, null, null, null);
+        service.chatStreamWithUpstream("再问", history, null, target, null, null, null)
+                .collectList()
+                .block();
+        assertEquals(2, captured.size());
+        for (var sent : captured) {
+            assertEquals("[邮箱已脱敏]", sent.getFirst().getContent());
+            assertEquals("2 人", sent.getLast().getContent());
+        }
+        assertEquals("sample@example.invalid", history.getFirst().getContent());
+    }
+
+    @Test
+    void historyUsesTheConfiguredFilterIncludingItsOptOut() throws Exception {
+        var client = new CapturingChatClient();
+        client.enqueueRaw(chatResponse("ok"));
+        var service =
+                newService(
+                        baseProperties(),
+                        client,
+                        new ContentFilter(false, true),
+                        null,
+                        null,
+                        List.of(),
+                        null);
+        var history =
+                List.of(message("user", "sample@example.invalid"), message("assistant", "429.00"));
+        service.chat("上个月呢", history, null, null, (String) null);
+        assertEquals(
+                "sample@example.invalid",
+                client.requests.getFirst().at("/messages/1/content").asText());
+        assertEquals("429.00", client.requests.getFirst().at("/messages/2/content").asText());
+    }
 
     @Test
     void clientModelSupportsChatAndStreamWithoutServerCredentials() throws Exception {

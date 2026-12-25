@@ -58,9 +58,12 @@ export interface AiAssistantOptions {
    */
   maxTotalCharsInMemory?: number;
   /**
-   * 用户单次发送的正文最大字符（超出截断并追加省略标记）。默认 120000；0 不限制。
+   * 用户单次发送的正文最大字符。超长时保留草稿，缩短后可发送。默认 120000，0 不限制。
    */
   maxUserMessageChars?: number;
+  /** Completed text exchanges to send as ordinary history, in UTF-16 units.
+   * Up to six complete pairs and 48,000 units by default. Set to 0 to omit history and session ID. */
+  maxHistoryChars?: number;
   /** 为 false 时隐藏对话模式下的模型下拉 */
   showModelPicker?: boolean;
   /** 记住所选模型的 localStorage key，默认 `ai-assistant-selected-model` */

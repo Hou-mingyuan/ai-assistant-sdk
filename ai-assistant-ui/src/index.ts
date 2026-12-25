@@ -6,7 +6,12 @@ export type { AiAssistantOptions } from './types/options';
 export { useAiAssistant } from './composables/useAiAssistant';
 export { useSessionSearch, highlightSearchInHtml } from './composables/useSessionSearch';
 export { useAiMarkdownRenderer } from './composables/useAiMarkdownRenderer';
-export type { StreamOptions } from './composables/useAiAssistant';
+export type {
+  StreamOptions,
+  ChatTurnOptions,
+  ConversationOptions,
+} from './composables/useAiAssistant';
+export type { HistoryPair } from './composables/chatContext';
 export type {
   ChatPayload,
   ChatResult,

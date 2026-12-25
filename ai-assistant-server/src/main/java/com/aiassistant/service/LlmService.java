@@ -655,7 +655,12 @@ public class LlmService {
             return databaseAnswer(userMessage, modelId, null);
         }
         return blockingExecutor.execute(
-                systemPrompt, userMessage, history, operation, modelId, imageDataList);
+                systemPrompt,
+                userMessage,
+                filterHistory(history),
+                operation,
+                modelId,
+                imageDataList);
     }
 
     /**
@@ -743,7 +748,12 @@ public class LlmService {
             return databaseStream(userMessage, modelId, null);
         }
         return streamingExecutor.stream(
-                systemPrompt, userMessage, history, operation, modelId, imageDataList);
+                systemPrompt,
+                userMessage,
+                filterHistory(history),
+                operation,
+                modelId,
+                imageDataList);
     }
 
     void setUpstreamRelayClient(
@@ -1150,7 +1160,7 @@ public class LlmService {
                                     upstream,
                                     finalSystemPrompt,
                                     ctx.userMessage(),
-                                    effectiveHistory,
+                                    filterHistory(effectiveHistory),
                                     imageDataList);
                 }
             }
@@ -1223,7 +1233,7 @@ public class LlmService {
                                     upstream,
                                     finalSystemPrompt,
                                     ctx.userMessage(),
-                                    effectiveHistory,
+                                    filterHistory(effectiveHistory),
                                     imageDataList);
             Flux<String> filteredFlux =
                     responsePostProcessor.filterStream(rawFlux, effectiveModelId);
@@ -1268,6 +1278,21 @@ public class LlmService {
                     com.aiassistant.audit.AuditEvent.Outcome.ERROR);
             throw e;
         }
+    }
+
+    // History is caller-supplied even when it was previously displayed by our widget.
+    // Do not fetch URLs again or mutate entries owned by the host or another request.
+    private List<ChatRequest.MessageItem> filterHistory(List<ChatRequest.MessageItem> history) {
+        if (history == null || history.isEmpty() || contentFilter == null) return history;
+        List<ChatRequest.MessageItem> filtered = new java.util.ArrayList<>(history.size());
+        for (var item : history) {
+            if (item == null) continue;
+            var copy = new ChatRequest.MessageItem();
+            copy.setRole(item.getRole());
+            copy.setContent(filterInputOnly(item.getContent()));
+            filtered.add(copy);
+        }
+        return filtered;
     }
 
     private String filterInputOnly(String text) {

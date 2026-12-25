@@ -32,9 +32,20 @@ public final class KnowledgeGroundingContract {
             Pattern.compile(
                     "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}-c(?:[1-9]|[12][0-9]|3[0-2])");
     private static final Pattern SOURCE = Pattern.compile("来源(?:[1-9]|[1-4][0-9]|50)");
+    private static final Pattern LONG_DIGIT_RUN = Pattern.compile("[0-9]{11}");
     private static final Pattern FORGED_CITATION = Pattern.compile("\\[\\s*(?:来源|数据表)");
 
     private KnowledgeGroundingContract() {}
+
+    // The opaque key is echoed verbatim during review. A UUID's last group can
+    // resemble a phone number. Keep the normal filters on for the entire exchange.
+    private static String claimPrefix() {
+        for (int attempt = 0; attempt < 8; attempt++) {
+            String id = UUID.randomUUID().toString();
+            if (!LONG_DIGIT_RUN.matcher(id).find()) return id + "-c";
+        }
+        throw failed();
+    }
 
     public record Proposal(String status, List<KnowledgeModels.Claim> claims) {
         public Proposal {
@@ -69,7 +80,7 @@ public final class KnowledgeGroundingContract {
             throw failed();
         }
         Map<String, Source> sources = sources(evidence, databaseResult);
-        String prefix = UUID.randomUUID() + "-c";
+        String prefix = claimPrefix();
         List<KnowledgeModels.Claim> claims = new ArrayList<>();
         for (var claim : proposed) {
             checkCancelled();

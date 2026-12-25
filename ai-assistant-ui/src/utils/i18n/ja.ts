@@ -2,6 +2,8 @@ import type { I18nMessages } from './types';
 import { en } from './en';
 
 export const ja: I18nMessages = {
+  reselectFile: '元のファイルを再度選択してください。',
+  editCommand: 'このコマンドは新しいメッセージで送信してください。',
   ...en,
   fileQuestionHint: '質問を入力、空欄でファイルを要約',
   database: {
@@ -125,8 +127,7 @@ export const ja: I18nMessages = {
   modelSwitchToVision: 'ビジョンモデルへ切り替え',
   inputNearLimitWarning:
     '入力内容が {max} 文字の上限に近づいています。送信前に短くすることをおすすめします。',
-  inputOverLimitWarning:
-    '入力内容が {max} 文字の上限を超えています。送信時に自動で切り詰められます。',
+  inputOverLimitWarning: '入力が {max} 文字を超えています。下書きを短くしてから送信してください。',
   sendUnavailableNoBackend: '送信する前にバックエンド URL を設定してください。',
   copyFailed: 'コピーに失敗しました',
   useDefaultBaseUrl: '/ai-assistant を使用',

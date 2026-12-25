@@ -1,6 +1,8 @@
 import type { I18nMessages } from './types';
 
 export const en: I18nMessages = {
+  reselectFile: 'Please select the original file again.',
+  editCommand: 'Start a new message to use this command.',
   fileQuestionHint: 'Ask a question or leave blank for a summary',
   database: {
     removeAttachments: 'Remove attachments before querying the database.',
@@ -130,8 +132,7 @@ export const en: I18nMessages = {
   modelSwitchToVision: 'Switch to vision model',
   inputNearLimitWarning:
     'Your input is close to the {max} character limit. Consider shortening it before sending.',
-  inputOverLimitWarning:
-    'Your input exceeds the {max} character limit and will be truncated when sent.',
+  inputOverLimitWarning: 'Over {max} characters. Shorten the draft before sending.',
   sendUnavailableNoBackend: 'Configure the backend URL before sending.',
   copyFailed: 'Copy failed',
   useDefaultBaseUrl: 'Use /ai-assistant',

@@ -246,6 +246,7 @@
           :char-count-label="charCountLabel"
           :char-count-near-limit="charCountNearLimit"
           :char-limit-warning-text="charLimitWarningText"
+          :over-limit="overLimit"
           :pending-file="pendingFile"
           :pending-image-thumbs="pendingImageThumbs"
           :accept-types="DOCUMENT_ACCEPT_TYPES"
@@ -278,6 +279,15 @@
           @update:selected-model="selectedChatModel = $event"
         >
           <div v-if="loading" class="ai-prompts ai-prompts-waiting" aria-hidden="true" />
+          <ChatContextReview
+            v-else-if="showChatContext && !pendingFile"
+            ref="contextReview"
+            :uid="uid"
+            :locale="options.locale"
+            :context="chatContext"
+            :choice="historyChoice"
+            @choose="historyChoice = $event"
+          />
           <PromptStrip
             v-else-if="
               !isDatabaseQuestion(input) &&
@@ -397,6 +407,7 @@ import {
 } from 'vue';
 import type { AiAssistantOptions } from '../index';
 import type { Message } from '../types/message';
+import type { ChatPayload } from '../utils/api';
 import { getMessages, type Locale, type I18nMessages } from '../utils/i18n';
 import { fetchModels, fetchUrlPreview, uploadFile } from '../utils/api';
 import {
@@ -429,6 +440,7 @@ import {
 import { useMessageMemoryCap } from '../composables/useMessageMemoryCap';
 import { useMessageCopy } from '../composables/useMessageCopy';
 import { useChatOrchestrator } from '../composables/useChatOrchestrator';
+import { isDirectPageSnapshotRequest } from '../utils/pageSnapshotDom';
 import { useStreamWithFallback } from '../composables/useStreamWithFallback';
 import { useSendStream } from '../composables/useSendStream';
 import { useImagePasteAndDrop } from '../composables/useImagePasteAndDrop';
@@ -462,6 +474,8 @@ import ChatEmptyState from './ChatEmptyState.vue';
 import MessageList from './MessageList.vue';
 import ScrollToBottomButton from './ScrollToBottomButton.vue';
 import ChatInputArea from './ChatInputArea.vue';
+import ChatContextReview from './ChatContextReview.vue';
+import { canContinueLastPair } from '../composables/chatContext';
 import AssistantIcon from './AssistantIcon.vue';
 import FormFillToast from './FormFillToast.vue';
 import AssistantSettings from './AssistantSettings.vue';
@@ -523,6 +537,7 @@ const panelRef = ref<HTMLElement>();
 const bodyRef = ref<HTMLElement>();
 const fabButtonRef = ref<InstanceType<typeof FabButton> | null>(null);
 const chatInputRef = ref<InstanceType<typeof ChatInputArea> | null>(null);
+const contextReview = ref<InstanceType<typeof ChatContextReview>>();
 
 const isOpen = ref(false);
 const knowledgeOpen = ref(false);
@@ -996,6 +1011,11 @@ async function submitPendingFileQuestion(file: File, questionText: string, repla
     originalFiles.set(userEntry, file);
     messages.value.push(userEntry);
   } else {
+    const original = messages.value[replayIndex];
+    if (!original || original.role !== 'user') return;
+    original.content = displayUserText;
+    original.contentArchive = undefined;
+    original.request = { kind: 'file', question: trimmedQ };
     messages.value.splice(replayIndex + 1);
     clearRenderCache();
   }
@@ -1123,16 +1143,21 @@ const activeStreamWithFallback: typeof streamWithFallback = (
   }
   return streamWithFallback(baseUrl, payload, token, signal, onMeta, tenantId);
 };
-const { charCountLabel, charCountNearLimit, charLimitWarningText } = useInputConstraints({
-  input,
-  options,
-  t,
-});
+const { charCountLabel, charCountNearLimit, charLimitWarningText, overLimit } = useInputConstraints(
+  {
+    input,
+    options,
+    t,
+  },
+);
 
 const streamingNowMs = ref(Date.now());
 let streamingTickHandle: number | null = null;
 const {
   send: sendChatRaw,
+  chatContext,
+  showChatContext,
+  historyChoice,
   resend: resendChatRaw,
   reviseDatabase,
   streamStartedAt,
@@ -1206,6 +1231,7 @@ const promptHistory = usePromptHistory({
 });
 
 function send() {
+  if (overLimit.value) return;
   const prompt = input.value;
   const trimmed = prompt.trim();
   if (isDatabaseQuestion(trimmed) && (pendingFile.value || pendingImageDataList.value.length)) {
@@ -1313,6 +1339,49 @@ const { copiedIndex, copyMessage } = useMessageCopy({
 
 const editingMsgIdx = ref<number | null>(null);
 const editingText = ref('');
+
+// Editing is a replay of the selected turn. Never borrow a new draft's file,
+// image, or choice about sharing history.
+function submitEditedQuestion(index: number, text: string) {
+  const user = messages.value[index];
+  if (!user || user.role !== 'user' || loading.value || user.meta?.historyScope === 'database')
+    return false;
+  const limit = options.maxUserMessageChars;
+  if (limit && limit > 0 && text.length > limit) {
+    showStatusToast(t.value.inputOverLimitWarning.replace('{max}', String(limit)));
+    return false;
+  }
+  if (!effectiveBaseUrl.value && !isRelayViaBackend.value) {
+    showStatusToast(t.value.sendUnavailableNoBackend);
+    return false;
+  }
+  if (user.request?.kind === 'file' || user.content.startsWith('📄 ')) {
+    const file = originalFiles.get(toRaw(user));
+    if (!file) {
+      showStatusToast(t.value.reselectFile ?? 'Please select the original file again.');
+      return false;
+    }
+    void submitPendingFileQuestion(file, text, index);
+    return true;
+  }
+  if (
+    isDatabaseQuestion(text) ||
+    isDirectPageSnapshotRequest(text) ||
+    /^\/fill(?:\s|$)/i.test(text)
+  ) {
+    showStatusToast(t.value.editCommand ?? 'Start a new message to use this command.');
+    return false;
+  }
+  const payload: ChatPayload =
+    user.request?.kind === 'chat' ? { ...user.request.payload, text } : { action: 'chat', text };
+  delete payload.pageContext;
+  user.content = text;
+  user.contentArchive = undefined;
+  user.request = { kind: 'chat', payload };
+  void resendChatRaw(index);
+  return true;
+}
+
 const {
   stopGenerate,
   isErrorMessage,
@@ -1329,12 +1398,13 @@ const {
   editingText,
   clearRenderCache,
   send: () => send(),
+  submitEdit: submitEditedQuestion,
   resend: async (userIndex) => {
     const user = messages.value[userIndex];
     if (user?.request?.kind === 'file' || user?.content.startsWith('📄 ')) {
       const file = originalFiles.get(toRaw(user));
       if (!file) {
-        showStatusToast('原文件已不在当前页面，请重新选择文件后发送', 4000);
+        showStatusToast(t.value.reselectFile ?? 'Please select the original file again.', 4000);
         return;
       }
       await submitPendingFileQuestion(
@@ -1355,6 +1425,8 @@ const {
   },
   emitFeedback: (payload) => emit('feedback', payload),
 });
+
+watch(multiSessions.activeSessionId, cancelEdit, { flush: 'sync' });
 
 /* Form Auto-Fill */
 const {
@@ -1473,6 +1545,7 @@ const canFollowUp = computed(() => {
   return (
     !!last &&
     last.role === 'assistant' &&
+    canContinueLastPair(messages.value, options.maxHistoryChars) &&
     last.meta?.historyScope !== 'database' &&
     !!last.content?.trim() &&
     !isErrorMessage(last) &&
@@ -1564,7 +1637,8 @@ const panelGeo = usePanelGeometry({
   contentHeight: () => (edgeDockSettingsOpen.value ? undefined : fitHeight.value),
   reviewingResults: () =>
     !knowledgeOpen.value &&
-    messages.value[messages.value.length - 1]?.meta?.historyScope === 'database',
+    (contextReview.value?.expanded === true ||
+      messages.value[messages.value.length - 1]?.meta?.historyScope === 'database'),
   fabLeft,
   fabTop,
   fabSize: FAB_SIZE,
@@ -1847,6 +1921,7 @@ const { trapFocus, onEscKeydown } = useAssistantKeyboard({
   edgeDockSettingsOpen,
   formAutoFillDialogOpen: formAutoFill.dialogOpen,
   onCloseFormAutoFillDialog: () => formAutoFill.closeDialog(),
+  closeContextPreview: () => contextReview.value?.closePreview() ?? false,
   clearMessages: () => (knowledgeOpen.value ? startCurrentSession() : clearMessages()),
   startNewSession: startCurrentSession,
 });

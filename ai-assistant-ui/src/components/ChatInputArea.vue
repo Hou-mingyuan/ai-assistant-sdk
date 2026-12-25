@@ -238,6 +238,7 @@ const props = withDefaults(
     charCountLabel: string;
     charCountNearLimit: boolean;
     charLimitWarningText: string;
+    overLimit?: boolean;
     pendingFile?: File | null;
     pendingImageThumbs: string[];
     acceptTypes: string;
@@ -316,6 +317,7 @@ let textareaResizeObserver: ResizeObserver | null = null;
 
 const sendDisabled = computed(
   () =>
+    props.overLimit ||
     props.loading ||
     (!props.modelValue.trim() && !props.pendingFile && props.pendingImageThumbs.length === 0),
 );
@@ -433,6 +435,10 @@ function onTextareaKeydown(e: KeyboardEvent) {
     }
   }
   if (e.key !== 'Enter') return;
+  if (props.overLimit && !e.shiftKey) {
+    e.preventDefault();
+    return;
+  }
   if (props.ctrlEnterToSend) {
     if (e.ctrlKey || e.metaKey) {
       e.preventDefault();

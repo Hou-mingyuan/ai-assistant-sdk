@@ -284,6 +284,48 @@ class AiAssistantClientTest {
     }
 
     @Test
+    void queryDataIsHeldUntilTheWholeStreamIsAuthorized() throws Exception {
+        startServer(
+                "/ai-assistant/stream",
+                exchange -> {
+                    exchange.getResponseHeaders().add("X-Request-Id", "query-1");
+                    respond(
+                            exchange,
+                            200,
+                            "data: | 金额 |\ndata: | --- |\ndata: | 429.00 |\n\n"
+                                    + "data: [DATABASE_PERMISSION_ERROR] scope changed\n\n",
+                            "text/event-stream");
+                });
+        var chunks = new ArrayList<String>();
+        var failure =
+                assertThrows(
+                        AiAssistantClient.ApiException.class,
+                        () -> client().chatStream("查库：订单", chunks::add));
+        assertEquals("DATABASE_PERMISSION_ERROR", failure.errorCode());
+        assertEquals("query-1", failure.requestId());
+        assertTrue(chunks.isEmpty(), "A denied database stream must not deliver any table rows");
+    }
+
+    @Test
+    void incompleteDatabaseEventNeverReachesTheCallback() throws Exception {
+        startServer(
+                "/ai-assistant/stream",
+                exchange ->
+                        respond(
+                                exchange,
+                                200,
+                                "data: | 订单 |\ndata: | --- |\ndata: | 2",
+                                "text/event-stream"));
+        var chunks = new ArrayList<String>();
+        var failure =
+                assertThrows(
+                        AiAssistantClient.ApiException.class,
+                        () -> client().chatStream("/db orders", chunks::add));
+        assertEquals("DATABASE_INCOMPLETE", failure.errorCode());
+        assertTrue(chunks.isEmpty());
+    }
+
+    @Test
     void databasePermissionDeniedIsNotAChatAnswer() throws Exception {
         startServer(
                 "/ai-assistant/stream",

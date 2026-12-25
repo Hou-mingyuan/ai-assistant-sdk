@@ -1,0 +1,12 @@
+[
+  {"question": "试用期员工 2 人在上海出差 3 晚，按 2025-07-01 的住宿标准核对。", "answer": "收到上海、2 人、3 晚和 2025-07-01。"},
+  {"question": "那餐补呢？", "answer": "接着核对餐补。"},
+  {"question": "改成 4 人", "answer": "人数已改为 4 人。"},
+  {"question": "只看华东，联系人 sample@example.invalid", "modelQuestion": "只看华东，联系人 [邮箱已脱敏]", "answer": "范围为华东。"},
+  {"question": "改为两晚", "answer": "时长已改为两晚。"},
+  {"question": "整理成表格", "answer": "保留金额 503.01 和 429.00。"},
+  {"question": "这是一条独立问题", "answer": "本次不使用会话历史。", "separate": true},
+  {"question": "继续核对 7 月", "answer": "已接续前 6 轮。"},
+  {"question": "下一步呢？", "answer": "保留最新 6 轮完整问答。"},
+  {"question": "清空之后还有什么？", "answer": "新对话。", "clear": true}
+]

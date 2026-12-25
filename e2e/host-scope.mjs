@@ -28,7 +28,7 @@ for (const entry of ['@ai-assistant/vue', '@ai-assistant/vue/core']) {
     const app = renderer
         .createApp({
             setup() {
-                sdk = useAiAssistant()
+                sdk = useAiAssistant({ rememberChat: true })
                 return () => h('div')
             },
         })
@@ -69,6 +69,22 @@ for (const entry of ['@ai-assistant/vue', '@ai-assistant/vue/core']) {
         await pending
         assert.equal(sdk.result.value, 'current')
         assert.ok(!sdk.loading.value && !sdk.error.value)
+        const follow = sdk.chat('那上个月呢？')
+        assert.deepEqual(JSON.parse(events[4].init.body).history, [
+            { role: 'user', content: 'new question' },
+            { role: 'assistant', content: 'current' },
+        ])
+        events[4].finish('follow up')
+        await follow
+        const oneOff = sdk.chat('separate', { separate: true })
+        assert.ok(!('history' in JSON.parse(events[5].init.body)))
+        events[5].finish('not for history')
+        await oneOff
+        assert.equal(sdk.history.value.length, 2)
+        sdk.clearConversation()
+        assert.equal(sdk.history.value.length, 0)
+        assert.equal(sdk.result.value, '')
+        console.log('Verified multi-turn and separate questions:', entry)
         console.log('Verified login changes, scoped uploads and cancellation:', entry)
     } finally {
         globalThis.fetch = savedFetch

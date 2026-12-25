@@ -19,13 +19,14 @@
  * `sanitizeAssistantContent`) are re-exported from the hook so the SFC
  * template can keep its existing prop bindings unchanged.
  */
-import { type ComputedRef, type Ref, ref, watch } from 'vue';
+import { computed, type ComputedRef, type Ref, ref, watch } from 'vue';
 
 import type { AiAssistantOptions } from '../index';
 import type { ChatPayload, ChatRuntimeMeta, UrlPreviewResult } from '../utils/api';
 import type { I18nMessages } from '../utils/i18n';
 import { type Message, extractThinking } from '../types/message';
-import { isDatabaseQuestion, withoutDatabaseTurns } from './privateDatabaseHistory';
+import { isDatabaseQuestion } from './privateDatabaseHistory';
+import { historyPayload, recentChatContext, type HistoryChoice } from './chatContext';
 import { parseDatabaseTable } from '../utils/databaseResult';
 import { AiAssistantApiError } from '../utils/apiErrors';
 import { MAX_QUERY_FRAME } from '../utils/chatStreamReader';
@@ -289,19 +290,8 @@ export function useSendStream(deps: UseSendStreamDeps) {
   }
 
   function normalizeUserTextForSend(): string {
-    let text = deps.input.value.trim();
+    const text = deps.input.value.trim();
     if (!text || deps.loading.value || !resolveBaseUrl()) return '';
-    const ucap = deps.options.maxUserMessageChars;
-    if (ucap !== undefined && ucap > 0 && text.length > ucap) {
-      if (isDatabaseQuestion(text)) {
-        deps.notify?.(
-          tNow().database?.tooLong.replace('{n}', String(ucap)) ??
-            tNow().inputOverLimitWarning.replace('{max}', String(ucap)),
-        );
-        return '';
-      }
-      text = `${text.slice(0, ucap)}\n…`;
-    }
     return text;
   }
 
@@ -330,7 +320,8 @@ export function useSendStream(deps: UseSendStreamDeps) {
     }
   }
 
-  function isLowContextPrompt(text: string) {
+  // A short follow-up can need the conversation without needing a new DOM snapshot.
+  function skipPageCapture(text: string) {
     const normalized = text.trim().replace(/\s+/g, '');
     if (!normalized || normalized.length > 32) return false;
     return !/(分析|总结|翻译|页面|截图|文件|代码|为什么|如何|怎么|列出|报告|搜索|联网|http|https)/i.test(
@@ -338,24 +329,52 @@ export function useSendStream(deps: UseSendStreamDeps) {
     );
   }
 
-  function ordinaryHistory() {
-    return withoutDatabaseTurns(deps.messages.value.slice(0, -1))
-      .slice(-12)
-      .map(({ role, content, contentArchive }) => ({ role, content: contentArchive ?? content }));
-  }
+  const historyChoice = ref<HistoryChoice>('include');
+  const chatContext = computed(() =>
+    recentChatContext(deps.messages.value, deps.options.maxHistoryChars),
+  );
+  const showChatContext = computed(() => {
+    const text = deps.input.value.trim();
+    return (
+      !!text &&
+      !deps.loading.value &&
+      deps.mode.value === 'chat' &&
+      !isDatabaseQuestion(text) &&
+      !isDirectPageSnapshotRequest(text) &&
+      !/^\/fill(?:\s|$)/i.test(text) &&
+      (chatContext.value.pairs.length > 0 || chatContext.value.limited)
+    );
+  });
+  watch(
+    [
+      () => deps.activeSessionId.value,
+      () => deps.getDatabaseScope?.(),
+      () => !deps.input.value.trim(),
+    ],
+    () => {
+      historyChoice.value = 'include';
+    },
+    { flush: 'sync' },
+  );
 
   function applyChatModePayloadOptions(
     payload: ChatPayload,
     hasImageAttachment: boolean,
-    text: string,
+    choice: HistoryChoice,
+    before: number,
+    replay: boolean,
   ) {
     applySelectedModel(payload, hasImageAttachment);
-    if (deps.mode.value !== 'chat') return;
+    delete payload.history;
+    delete payload.sessionId;
+    if (payload.action !== 'chat') return;
     const sp = deps.chatSystemPrompt.value.trim();
     if (sp) payload.systemPrompt = sp;
-    if (deps.messages.value.length > 1 && !isLowContextPrompt(text)) {
-      payload.history = ordinaryHistory();
-    }
+    if (choice === 'separate' || (deps.options.maxHistoryChars ?? 1) <= 0) return;
+    const context = recentChatContext(deps.messages.value, deps.options.maxHistoryChars, before);
+    if (context.pairs.length || replay) payload.history = historyPayload(context);
+    if (deps.activeSessionId.value && !context.limited)
+      payload.sessionId = deps.activeSessionId.value;
   }
 
   function modelHasCapability(model: string, capability: string) {
@@ -371,7 +390,7 @@ export function useSendStream(deps: UseSendStreamDeps) {
   ) {
     const pageContextEnabled = deps.pageContextEnabled?.value ?? true;
     if (!pageContextEnabled) return;
-    if (!hasImageInput && isLowContextPrompt(text)) return;
+    if (!hasImageInput && skipPageCapture(text)) return;
     const minChars = deps.options.pageContextMinUserChars ?? 0;
     if (text.length < minChars) return;
     let ctx = '';
@@ -444,7 +463,10 @@ export function useSendStream(deps: UseSendStreamDeps) {
         ? (replay.request.payload.action ?? 'chat')
         : deps.mode.value;
     const databaseTurn = action === 'chat' && isDatabaseQuestion(text);
+    const choice = replay ? (replay.meta?.historyChoice ?? 'include') : historyChoice.value;
+    const before = replayIndex ?? deps.messages.value.length;
     if (databaseTurn) userEntry.meta = { historyScope: 'database' };
+    else if (choice === 'separate') userEntry.meta = { historyChoice: choice };
     if (!replay) deps.messages.value.push(userEntry);
 
     if (!replay && !databaseTurn) attachDirectImageUrlsToUserEntry(userEntry, text);
@@ -492,17 +514,17 @@ export function useSendStream(deps: UseSendStreamDeps) {
       delete payload.webSearch;
       delete payload.pageContext;
     } else {
-      applyChatModePayloadOptions(payload, imageDataListForPayload.length > 0, text);
+      applyChatModePayloadOptions(
+        payload,
+        imageDataListForPayload.length > 0,
+        choice,
+        before,
+        !!replay,
+      );
       if (deps.mode.value === 'chat' && deps.webSearchEnabled?.value) {
         payload.webSearch = true;
       }
       applyPageContextPayloadOptions(payload, text, imageDataListForPayload.length > 0);
-      if (replay) {
-        // Explicit history prevents a regenerated earlier turn from seeing later turns.
-        payload.history = ordinaryHistory();
-      }
-      const sid = deps.activeSessionId.value;
-      if (sid) payload.sessionId = sid;
     }
 
     if (!replay) {
@@ -593,6 +615,15 @@ export function useSendStream(deps: UseSendStreamDeps) {
       };
     } else {
       stampAssistantMeta(msgIndex, requestStartedAt);
+      const reply = deps.messages.value[msgIndex];
+      if (
+        hasContent &&
+        reply?.meta &&
+        reply.meta.historyScope !== 'database' &&
+        (deps.options.maxHistoryChars ?? 1) > 0
+      ) {
+        reply.meta.answerChars = visibleContent.length;
+      }
       appendUrlPreviewImagesToAssistant(msgIndex, urlPreviewImgs);
     }
     if (urlPreviewImgs.length) deps.scrollToBottom(false);
@@ -725,15 +756,12 @@ export function useSendStream(deps: UseSendStreamDeps) {
       if (isDatabaseQuestion(text)) await send(undefined, text);
       return;
     }
-    if (
-      correction &&
-      deps.options.maxUserMessageChars &&
-      deps.options.maxUserMessageChars > 0 &&
-      correction.length > deps.options.maxUserMessageChars
-    ) {
+    const limit = deps.options.maxUserMessageChars;
+    if (limit && limit > 0 && text.length > limit) {
       deps.notify?.(
-        tNow().database?.tooLong.replace('{n}', String(deps.options.maxUserMessageChars)) ??
-          tNow().inputOverLimitWarning,
+        isDatabaseQuestion(text) && tNow().database
+          ? tNow().database!.tooLong.replace('{n}', String(limit))
+          : tNow().inputOverLimitWarning.replace('{max}', String(limit)),
       );
       return;
     }
@@ -882,6 +910,9 @@ export function useSendStream(deps: UseSendStreamDeps) {
   }
 
   return {
+    chatContext,
+    showChatContext,
+    historyChoice,
     send: (replayIndex?: number) => send(replayIndex),
     reviseDatabase: (question: string) => send(undefined, question),
     resend: (userIndex: number) => send(userIndex),

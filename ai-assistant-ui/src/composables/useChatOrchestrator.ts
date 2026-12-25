@@ -23,6 +23,8 @@ export interface UseChatOrchestratorDeps {
   editingText: Ref<string>;
   clearRenderCache: () => void;
   send: () => Promise<void> | void;
+  /** An editor which can replay the original request without using the bottom composer. */
+  submitEdit?: (index: number, text: string) => boolean;
   /** Replay an existing user turn without changing the current draft. */
   resend: (userIndex: number) => Promise<void> | void;
   getStreamAbortController: () => AbortController | null;
@@ -75,7 +77,12 @@ export function useChatOrchestrator(deps: UseChatOrchestratorDeps) {
     if (deps.loading.value) return;
     const msg = deps.messages.value[globalIdx];
     if (!msg || msg.role !== 'user') return;
-    const raw = (msg.contentArchive ?? msg.content).replace(/^🖼️\s*/, '');
+    const raw =
+      msg.request?.kind === 'file'
+        ? msg.request.question
+        : msg.request?.kind === 'chat'
+          ? (msg.request.payload.text ?? msg.content)
+          : (msg.contentArchive ?? msg.content).replace(/^🖼️\s*/, '');
     deps.editingMsgIdx.value = globalIdx;
     deps.editingText.value = raw;
   }
@@ -88,6 +95,11 @@ export function useChatOrchestrator(deps: UseChatOrchestratorDeps) {
   function confirmEditAndResend(globalIdx: number) {
     const newText = deps.editingText.value.trim();
     if (!newText || deps.loading.value) return;
+    if (deps.submitEdit) {
+      if (deps.editingMsgIdx.value === globalIdx && deps.submitEdit(globalIdx, newText))
+        cancelEdit();
+      return;
+    }
     deps.messages.value.splice(globalIdx);
     deps.clearRenderCache();
     deps.editingMsgIdx.value = null;

@@ -103,6 +103,9 @@ describe('AiAssistant streamlined widget', () => {
     expect(wrapper.find('.ai-prompts').exists()).toBe(false);
     wrapper.vm.messages.push({ role: 'assistant', content: '你好，请问有什么需要？' });
     await flushPromises();
+    expect(wrapper.get('.ai-context-trigger').text()).toContain('引用最近 1 轮');
+    expect((input.element as HTMLTextAreaElement).value).toContain('周五交付，2 人同行');
+    await input.setValue('');
     expect(wrapper.findAll('.ai-suggestion').map((c) => c.text())).toEqual([
       '更简洁',
       '整理成表格',
