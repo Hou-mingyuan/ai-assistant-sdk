@@ -24,7 +24,7 @@ function genId(): string {
 }
 
 // eslint-disable-next-line max-lines-per-function
-export function useMultiSession(storageKey = STORAGE_KEY) {
+export function useMultiSession(storageKey = STORAGE_KEY, canPersist = () => true) {
   const sessions = ref<SessionEntry[]>([]);
   const activeSessionId = ref('');
 
@@ -63,7 +63,7 @@ export function useMultiSession(storageKey = STORAGE_KEY) {
   function loadSessions() {
     if (typeof window === 'undefined') return;
     try {
-      const raw = localStorage.getItem(storageKey);
+      const raw = canPersist() ? localStorage.getItem(storageKey) : null;
       if (raw) {
         const parsed = JSON.parse(raw);
         if (Array.isArray(parsed)) {
@@ -97,9 +97,10 @@ export function useMultiSession(storageKey = STORAGE_KEY) {
 
   let saveTimer: ReturnType<typeof setTimeout> | null = null;
   function saveSessions() {
-    if (saveTimer) return;
+    if (saveTimer || !canPersist()) return;
     saveTimer = setTimeout(() => {
       saveTimer = null;
+      if (!canPersist()) return;
       try {
         localStorage.setItem(storageKey, JSON.stringify(cleanSessions(sessions.value)));
       } catch {
@@ -112,6 +113,7 @@ export function useMultiSession(storageKey = STORAGE_KEY) {
       clearTimeout(saveTimer);
       saveTimer = null;
     }
+    if (!canPersist()) return;
     try {
       localStorage.setItem(storageKey, JSON.stringify(cleanSessions(sessions.value)));
     } catch {

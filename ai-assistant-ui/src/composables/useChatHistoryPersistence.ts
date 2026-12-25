@@ -81,6 +81,7 @@ export function useChatHistoryPersistence(
     if (histTimer) return;
     histTimer = setTimeout(() => {
       histTimer = null;
+      if (!persistEnabled()) return;
       try {
         localStorage.setItem(
           storageKey,

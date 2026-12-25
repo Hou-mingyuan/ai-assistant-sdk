@@ -57,8 +57,8 @@ export function buildConsumerProbe(packageName) {
 export function buildTypeProbe(packageName) {
     return `
 /// <reference types="vite/client" />
-import { postChat, type ChatPayload } from '${packageName}';
-import { streamChat, type ChatResult } from '${packageName}/core';
+import { postChat, useAiAssistant, type ChatPayload } from '${packageName}';
+import { streamChat, useAiAssistant as useCore, type ChatResult } from '${packageName}/core';
 import { ColorThemeSwitcher, CommandPalette, useCommandPalette } from '${packageName}/controls';
 import type { AiAssistantOptions } from '${packageName}/core';
 import '${packageName}/controls.css';
@@ -76,6 +76,12 @@ useCommandPalette({ shouldHandleShortcut: event => !event.defaultPrevented });
 // @ts-expect-error Shortcut handlers receive a keyboard event.
 useCommandPalette({ shouldHandleShortcut: (event: number) => !!event });
 const reply: Promise<ChatResult> = postChat('/ai-assistant', chat);
+const account: AiAssistantOptions = { tenantId: 'east', scopeKey: 'login-1' };
+const abortable: Promise<ChatResult> = postChat('/ai-assistant', chat, undefined, account.tenantId, new AbortController().signal);
+const cancelMain: () => void = useAiAssistant().cancel;
+const cancelCore: () => void = useCore().cancel;
+// @ts-expect-error Request cancellation accepts AbortSignal, not a boolean.
+postChat('/ai-assistant', chat, undefined, 'east', true);
 streamChat('/ai-assistant', chat);
 parseFormData('地区：上海');
 aiAssistantPlugin({ baseUrl: '/ai-assistant' });
@@ -191,6 +197,9 @@ if (isCli) {
             "utf8",
         );
         run(process.execPath, ["probe.mjs"], tempDir);
+        const hostProbe = path.join(tempDir, "host-scope.mjs");
+        fs.copyFileSync(path.join(root, "e2e/host-scope.mjs"), hostProbe);
+        run(process.execPath, [hostProbe], tempDir);
 
         fs.writeFileSync(
             path.join(tempDir, "probe.ts"),

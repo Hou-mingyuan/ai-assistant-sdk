@@ -18,6 +18,9 @@ export interface AiAssistantOptions {
   panelStateStorageKey?: string;
   locale?: 'en' | 'zh' | 'ja' | 'ko';
   accessToken?: string;
+  /** Non-secret login boundary for cookie-based hosts. Rotate on account changes.
+   * It is never sent to the server and grants no permissions. */
+  scopeKey?: string;
   /**
    * Opt in to a separate, memory-only private knowledge view. The host resolves
    * permissions on each request. Change scopeKey on sign-out or account switch

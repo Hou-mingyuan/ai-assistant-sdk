@@ -41,7 +41,7 @@ export function useChatOrchestrator(deps: UseChatOrchestratorDeps) {
     if (!controller) return;
     deps.setStreamStoppedByUser(true);
     controller.abort('user-stop');
-    deps.setStreamAbortController(null);
+    if (deps.getStreamAbortController() === controller) deps.setStreamAbortController(null);
   }
 
   function isErrorMessage(msg: Message): boolean {

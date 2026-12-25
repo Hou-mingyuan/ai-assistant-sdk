@@ -76,6 +76,168 @@ async function open(text = question, extra: Record<string, unknown> = {}, onSend
 }
 
 describe('explicit private database replies', () => {
+  it('starts a fresh conversation without prior prompts, draft or file after a change of tenant', async () => {
+    stream = () => sse('北区账单');
+    const { wrapper, input, options } = await open('北区账单问题');
+    const firstSession = calls[0].sessionId;
+    expect(firstSession).toBeTruthy();
+    await input.setValue('北区草稿');
+    wrapper
+      .getComponent({ name: 'ChatInputArea' })
+      .vm.$emit('file-select', new File(['x'], 'north.txt'));
+    options.tenantId = 'blue';
+    await flushPromises();
+    expect(wrapper.vm.messages).toHaveLength(0);
+    expect(wrapper.text()).not.toMatch(/北区|north.txt/);
+    const fresh = wrapper.get('.ai-footer-textarea');
+    expect((fresh.element as HTMLTextAreaElement).value).toBe('');
+    await fresh.trigger('keydown', { key: 'ArrowUp' });
+    expect((fresh.element as HTMLTextAreaElement).value).toBe('');
+    await fresh.setValue('南区问题');
+    await fresh.trigger('keydown', { key: 'Enter' });
+    await flushPromises();
+    expect(calls[1].sessionId).not.toBe(firstSession);
+    expect(JSON.stringify(calls[1])).not.toContain('北区');
+    expect(JSON.stringify(localStorage)).not.toMatch(/北区|南区|north.txt/);
+  });
+  it('does not restore or overwrite unpartitioned history in an account-bound widget', async () => {
+    const existing = {
+      'ai-assistant-sessions': JSON.stringify([
+        { id: 'other-session', title: '其他用户', messages: [] },
+      ]),
+      'ai-assistant-history': JSON.stringify([{ role: 'user', content: '保留旧记录' }]),
+      'ai-assistant.prompt-history.v1': JSON.stringify(['以前的问题']),
+    };
+    for (const [name, value] of Object.entries(existing)) localStorage.setItem(name, value);
+    const { wrapper, input } = await open('');
+    expect(wrapper.text()).not.toMatch(/保留旧记录|其他用户/);
+    await input.trigger('keydown', { key: 'ArrowUp' });
+    expect((input.element as HTMLTextAreaElement).value).toBe('');
+    await input.setValue('本轮的问题');
+    await input.trigger('keydown', { key: 'Enter' });
+    await flushPromises();
+    expect(calls[0].sessionId).not.toBe('other-session');
+    expect(JSON.stringify(calls[0])).not.toContain('保留旧记录');
+    remove.pop()?.();
+    for (const [name, value] of Object.entries(existing))
+      expect(localStorage.getItem(name)).toBe(value);
+  });
+  it('invalidates a pending response immediately and keeps the replacement request active', async () => {
+    const { wrapper, input, options } = await open('');
+    const responses: Array<(response: Response) => void> = [];
+    vi.mocked(fetch).mockImplementation(async (url) => {
+      if (String(url).endsWith('/stream'))
+        return new Promise<Response>((resolve) => responses.push(resolve));
+      return Response.json({ success: true, models: ['local'] });
+    });
+    await input.setValue('old');
+    await input.trigger('keydown', { key: 'Enter' });
+    await flushPromises();
+    options.accessToken = 'second';
+    await flushPromises();
+    expect(wrapper.find('.ai-msg-stop').exists()).toBe(false);
+    const fresh = wrapper.get('.ai-footer-textarea');
+    await fresh.setValue('new');
+    await fresh.trigger('keydown', { key: 'Enter' });
+    await flushPromises();
+    expect(responses).toHaveLength(2);
+    responses[0](sse('old answer'));
+    await flushPromises();
+    expect(wrapper.find('.ai-msg-stop').exists()).toBe(true);
+    expect(wrapper.text()).not.toContain('old answer');
+    responses[1](sse('new answer'));
+    await flushPromises();
+    expect(wrapper.vm.messages.map((m) => m.content)).toEqual(['new', 'new answer']);
+  });
+  it('detaches a pending upload before the next login starts a stream', async () => {
+    const { wrapper, input, options } = await open('');
+    let completeUpload!: (response: Response) => void;
+    let completeStream!: (response: Response) => void;
+    let signal: AbortSignal | undefined | null;
+    vi.mocked(fetch).mockImplementation(async (url, init) => {
+      if (String(url).endsWith('/file/summarize'))
+        return new Promise<Response>((resolve) => {
+          completeUpload = resolve;
+        });
+      if (String(url).endsWith('/stream')) {
+        signal = init?.signal;
+        return new Promise<Response>((resolve) => {
+          completeStream = resolve;
+        });
+      }
+      return Response.json({ success: true, models: ['local'] });
+    });
+    wrapper
+      .getComponent({ name: 'ChatInputArea' })
+      .vm.$emit('file-select', new File(['synthetic'], 'old.txt'));
+    await input.setValue('总结附件');
+    await input.trigger('keydown', { key: 'Enter' });
+    await flushPromises();
+    options.tenantId = 'blue';
+    await flushPromises();
+    const next = wrapper.get('.ai-footer-textarea');
+    await next.setValue('new');
+    await next.trigger('keydown', { key: 'Enter' });
+    await flushPromises();
+    expect(completeStream).toBeTypeOf('function');
+    completeUpload(Response.json({ success: true, result: '旧文件内容' }));
+    await flushPromises();
+    expect(wrapper.text()).not.toMatch(/旧文件内容|old.txt/);
+    expect(wrapper.find('.ai-msg-stop').exists()).toBe(true);
+    expect(signal?.aborted).toBe(false);
+    completeStream(sse('fresh'));
+    await flushPromises();
+    expect(wrapper.vm.messages.map((m) => m.content)).toEqual(['new', 'fresh']);
+  });
+  it('permits a new query immediately on stop even if the old stream adapter stays open', async () => {
+    const { wrapper, input } = await open('');
+    const replies: Array<(response: Response) => void> = [];
+    vi.mocked(fetch).mockImplementation(
+      () => new Promise<Response>((resolve) => replies.push(resolve)),
+    );
+    await input.setValue(question);
+    await input.trigger('keydown', { key: 'Enter' });
+    await flushPromises();
+    await wrapper.get('.ai-msg-stop').trigger('click');
+    expect(wrapper.text()).toContain('查询已停止');
+    await input.setValue('重新提问');
+    await input.trigger('keydown', { key: 'Enter' });
+    await flushPromises();
+    expect(replies).toHaveLength(2);
+    replies[0](sse(table));
+    await flushPromises();
+    expect(wrapper.text()).not.toContain('清和书社');
+    expect(wrapper.find('.ai-msg-stop').exists()).toBe(true);
+    replies[1](sse('新的回答'));
+    await flushPromises();
+    expect(wrapper.emitted('response')).toEqual([['新的回答']]);
+  });
+  it('does not send credentials or queries to the previous browser connection', async () => {
+    const key = 'ai-assistant-connection-config-v1';
+    const legacy = JSON.stringify({
+      mode: 'backend',
+      backendBaseUrl: '/old',
+      backendToken: 'old-login',
+    });
+    localStorage.setItem(key, legacy);
+    const { wrapper, options } = await open();
+    expect(wrapper.get('.ai-db-result').exists()).toBe(true);
+    expect(vi.mocked(fetch).mock.calls.map(([url]) => url)).toEqual([
+      '/ai-assistant/models',
+      '/ai-assistant/stream',
+    ]);
+    for (const [, init] of vi.mocked(fetch).mock.calls) {
+      expect(init?.headers).toMatchObject({ 'X-Tenant-Id': 'red', 'X-AI-Token': 'test-only' });
+    }
+    options.tenantId = 'green';
+    options.accessToken = 'next-login';
+    await flushPromises();
+    expect(vi.mocked(fetch).mock.calls.at(-1)?.[1]?.headers).toMatchObject({
+      'X-Tenant-Id': 'green',
+      'X-AI-Token': 'next-login',
+    });
+    expect(localStorage.getItem(key)).toBe(legacy);
+  });
   it('leaves database entities inert and retains cents, literal markup and leading zeros', async () => {
     stream = () =>
       sse(

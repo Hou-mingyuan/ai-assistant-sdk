@@ -126,10 +126,14 @@ export function useImagePasteAndDrop<TMessage extends UseImagePasteAndDropMessag
     }
   }
 
+  let pendingGeneration = 0;
   function readFileAsDataUrl(file: File) {
+    const generation = pendingGeneration;
     const reader = new FileReader();
     reader.onload = () => {
+      if (generation !== pendingGeneration) return;
       void setPendingImageDataUrl(reader.result as string, file.size).catch(() => {
+        if (generation !== pendingGeneration) return;
         deps.messages.value.push({
           role: 'assistant',
           content: `${deps.errorPrefix.value}: Failed to read image`,
@@ -144,8 +148,9 @@ export function useImagePasteAndDrop<TMessage extends UseImagePasteAndDropMessag
     dataUrl: string,
     sourceSize = estimateDataUrlBytes(dataUrl),
   ) {
-    const prepared = await preparePendingImage(dataUrl, sourceSize);
-    if (!prepared) return;
+    const generation = pendingGeneration;
+    const prepared = await preparePendingImage(dataUrl, sourceSize, generation);
+    if (!prepared || generation !== pendingGeneration) return;
     pendingImageDataList.value = [...pendingImageDataList.value, prepared.dataUrl].slice(
       -maxPendingImages,
     );
@@ -160,8 +165,9 @@ export function useImagePasteAndDrop<TMessage extends UseImagePasteAndDropMessag
     sourceSize = estimateDataUrlBytes(dataUrl),
   ) {
     if (index < 0 || index >= pendingImageDataList.value.length) return;
-    const prepared = await preparePendingImage(dataUrl, sourceSize);
-    if (!prepared) return;
+    const generation = pendingGeneration;
+    const prepared = await preparePendingImage(dataUrl, sourceSize, generation);
+    if (!prepared || generation !== pendingGeneration) return;
     pendingImageDataList.value = pendingImageDataList.value.map((item, i) =>
       i === index ? prepared.dataUrl : item,
     );
@@ -170,8 +176,9 @@ export function useImagePasteAndDrop<TMessage extends UseImagePasteAndDropMessag
     );
   }
 
-  async function preparePendingImage(dataUrl: string, sourceSize: number) {
+  async function preparePendingImage(dataUrl: string, sourceSize: number, generation: number) {
     const img = await loadImage(dataUrl);
+    if (generation !== pendingGeneration) return null;
     let normalizedDataUrl = dataUrl;
     if (
       shouldDownscaleImage(
@@ -228,6 +235,7 @@ export function useImagePasteAndDrop<TMessage extends UseImagePasteAndDropMessag
   }
 
   function clearPendingImage() {
+    pendingGeneration++;
     pendingImageDataList.value = [];
     pendingImageThumbs.value = [];
   }

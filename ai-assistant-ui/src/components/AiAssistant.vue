@@ -236,6 +236,7 @@
         />
         <ChatInputArea
           v-if="!knowledgeOpen && !databaseEdit"
+          :key="accountEpoch"
           ref="chatInputRef"
           v-model="input"
           :loading="loading"
@@ -559,6 +560,28 @@ function reportAssistantError(source: string, message: string) {
 /* Connection & Models */
 const hostBaseUrlRef = computed(() => options.baseUrl);
 const hostAccessTokenRef = computed(() => options.accessToken);
+// Browser-wide keys predate authenticated hosts. Never import those preferences,
+// prompts or sessions into a login, or write back after a login/logout transition.
+const accountEpoch = ref(0);
+const canShareStorage = () =>
+  accountEpoch.value === 0 &&
+  options.scopeKey === undefined &&
+  options.knowledge?.scopeKey === undefined &&
+  options.accessToken === undefined &&
+  options.tenantId === undefined;
+watch(
+  [
+    hostBaseUrlRef,
+    hostAccessTokenRef,
+    () => options.tenantId,
+    () => options.scopeKey,
+    () => options.knowledge?.scopeKey,
+  ],
+  () => {
+    accountEpoch.value++;
+  },
+  { flush: 'sync' },
+);
 const {
   connectionConfig,
   isDirectMode,
@@ -573,7 +596,7 @@ const {
   effectiveToken,
   saveConnectionConfig,
   resetConnectionConfig,
-} = useConnectionConfig(hostBaseUrlRef, hostAccessTokenRef);
+} = useConnectionConfig(hostBaseUrlRef, hostAccessTokenRef, undefined, canShareStorage);
 
 const showModelPickerResolved = computed(() => options.showModelPicker !== false);
 const selectedModelStorageKeyResolved = computed(
@@ -592,6 +615,7 @@ function effortForModel(model = '') {
   return requestEffort(activeProtocol.value, model, choiceForModel(model));
 }
 let modelsFetched = false;
+let modelRequest = 0;
 
 function syncDirectModelState() {
   const prov = activeProvider.value;
@@ -613,9 +637,20 @@ async function refreshChatModels(force = false) {
   const baseUrl = effectiveBaseUrl.value;
   if ((modelsFetched && !force) || !baseUrl) return;
   modelsFetched = true;
+  const request = ++modelRequest;
   try {
-    const res = await fetchModels(baseUrl, effectiveToken.value || undefined);
-    if (res.success && Array.isArray(res.models) && res.models.length === 0 && !hasSavedConfig()) {
+    const res = await fetchModels(baseUrl, effectiveToken.value || undefined, {
+      tenantId: options.tenantId,
+      cache: canShareStorage(),
+    });
+    if (request !== modelRequest || isDirectMode.value) return;
+    if (
+      res.success &&
+      Array.isArray(res.models) &&
+      res.models.length === 0 &&
+      canShareStorage() &&
+      !hasSavedConfig()
+    ) {
       connectionConfig.value = { ...connectionConfig.value, mode: 'direct' };
       syncDirectModelState();
       return;
@@ -634,7 +669,8 @@ async function refreshChatModels(force = false) {
     modelCapabilities.value = caps;
     let saved = '';
     try {
-      saved = localStorage.getItem(selectedModelStorageKeyResolved.value) || '';
+      if (canShareStorage())
+        saved = localStorage.getItem(selectedModelStorageKeyResolved.value) || '';
     } catch {
       /* ignore */
     }
@@ -648,7 +684,7 @@ async function refreshChatModels(force = false) {
 }
 
 watch(selectedChatModel, (v) => {
-  if (!v) return;
+  if (!v || !canShareStorage()) return;
   try {
     localStorage.setItem(selectedModelStorageKeyResolved.value, v);
   } catch {
@@ -657,14 +693,15 @@ watch(selectedChatModel, (v) => {
 });
 
 /* Messages & Sessions */
-const multiSessions = useMultiSession();
+const multiSessions = useMultiSession(undefined, canShareStorage);
+const shouldPersistHistory = () => canShareStorage() && !!options.persistHistory;
 const messages = ref<Message[]>(
-  pruneTransientAssistantMessages(loadPersistedMessages(!!options.persistHistory)),
+  pruneTransientAssistantMessages(loadPersistedMessages(shouldPersistHistory())),
 );
 const renderAllMessages = ref(false);
 const { saveHistory, clearStoredHistory } = useChatHistoryPersistence(
   messages,
-  () => !!options.persistHistory,
+  shouldPersistHistory,
 );
 const { trimMessagesForMemoryCap } = useMessageMemoryCap(messages, options, clearRenderCache);
 
@@ -735,14 +772,11 @@ let replyScopeAtStart = replyAnnouncement.scope();
 watch(
   [
     multiSessions.activeSessionId,
-    hostBaseUrlRef,
-    hostAccessTokenRef,
+    accountEpoch,
     effectiveBackendUrl,
     effectiveBackendToken,
     effectiveBaseUrl,
     effectiveToken,
-    () => options.tenantId,
-    () => options.knowledge?.scopeKey,
   ],
   clearPrivateResults,
   { flush: 'sync' },
@@ -820,7 +854,7 @@ const {
 });
 
 /* Images, Lightbox & File Upload Q&A */
-useImageLightbox({
+const { closeImageLightbox } = useImageLightbox({
   panelRef,
   closeAriaLabel: () => t.value.imageLightboxClose || 'Close',
 });
@@ -973,6 +1007,13 @@ async function submitPendingFileQuestion(file: File, questionText: string, repla
   streamAbortController = controller;
   const current = () => !controller.signal.aborted && scope === replyAnnouncement.scope();
   const stopWatch = watch(replyAnnouncement.scope, () => controller.abort(), { flush: 'sync' });
+  function releaseFileRequest() {
+    if (streamAbortController !== controller) return;
+    streamAbortController = null;
+    loading.value = false;
+    scrollToBottom(false);
+  }
+  controller.signal.addEventListener('abort', releaseFileRequest, { once: true });
 
   try {
     emit('send', { action: 'summarize', text: displayUserText });
@@ -1035,9 +1076,8 @@ async function submitPendingFileQuestion(file: File, questionText: string, repla
     emit('error', message || 'Unknown error');
   } finally {
     stopWatch();
-    if (streamAbortController === controller) streamAbortController = null;
-    loading.value = false;
-    scrollToBottom(false);
+    controller.signal.removeEventListener('abort', releaseFileRequest);
+    releaseFileRequest();
   }
 }
 
@@ -1090,7 +1130,7 @@ const { charCountLabel, charCountNearLimit, charLimitWarningText } = useInputCon
 });
 
 const streamingNowMs = ref(Date.now());
-let streamingTickHandle: ReturnType<typeof setInterval> | null = null;
+let streamingTickHandle: number | null = null;
 const {
   send: sendChatRaw,
   resend: resendChatRaw,
@@ -1161,6 +1201,7 @@ watch(streamStartedAt, (v) => {
 const promptHistory = usePromptHistory({
   max: 50,
   storageKey: 'ai-assistant.prompt-history.v1',
+  canPersist: canShareStorage,
   shouldRemember: (prompt) => !isDatabaseQuestion(prompt),
 });
 
@@ -1330,6 +1371,7 @@ const {
 } = useFormAutoFillUi({
   options,
   t,
+  scope: () => accountEpoch.value,
   requestLlm: async (prompt, signal) => {
     let result = '';
     for await (const chunk of activeStreamWithFallback(
@@ -1378,8 +1420,9 @@ function showFormFillFailureToast(reason: 'empty' | 'clipboard-denied' | 'no-pai
 
 async function runFormFillText(rawText: string) {
   if (!formAutoFillEnabled.value) return;
+  const epoch = accountEpoch.value;
   const ok = await formAutoFill.triggerFromText(rawText);
-  if (!ok) {
+  if (!ok && epoch === accountEpoch.value) {
     showFormFillFailureToast(formAutoFill.lastTriggerFailure.value);
   }
 }
@@ -1465,8 +1508,11 @@ function onBackdropClick() {
 }
 
 function finishClosing() {
+  // A host button can reopen the panel on click after document mousedown closed it.
+  // Only the last, still-closed panel may release the expanded layout.
+  if (isOpen.value) return;
   onPanelAfterLeave();
-  if (!isOpen.value && document.activeElement === document.body) {
+  if (document.activeElement === document.body) {
     fabButtonRef.value?.fabRef?.focus({ preventScroll: true });
   }
 }
@@ -1653,13 +1699,48 @@ function startCurrentSession() {
 }
 
 watch(
+  accountEpoch,
+  (epoch) => {
+    // Reset in place so the window stays open. Never save the old conversation as a tab.
+    modelRequest++;
+    modelsFetched = false;
+    resetConnectionConfig();
+    modelChoices.value = [];
+    modelCapabilities.value = {};
+    selectedChatModel.value = '';
+    effortByModel.value = {};
+    edgeDockSettingsOpen.value = false;
+    sessionsDrawerOpen.value = false;
+    closeImageLightbox();
+    cancelEdit();
+    pendingFile.value = null;
+    clearPendingImage();
+    input.value = '';
+    chatSystemPrompt.value = '';
+    lastStarter = '';
+    statusToastText.value = '';
+    promptHistory.clear();
+    messages.value = [];
+    sessionTitle.value = '';
+    resetSearch();
+    renderAllMessages.value = false;
+    clearRenderCache();
+    multiSessions.sessions.value = [];
+    multiSessions.createSession();
+    // Hosts often rotate the token and tenant together. Discover only the final identity.
+    void nextTick(() => {
+      if (accountEpoch.value === epoch && isOpen.value && wrapperRef.value)
+        void refreshChatModels();
+    });
+  },
+  { flush: 'sync' },
+);
+
+watch(
   [
-    () => options.knowledge?.scopeKey,
+    accountEpoch,
     () => options.knowledge?.collection,
     () => !!options.knowledge,
-    () => options.tenantId,
-    hostBaseUrlRef,
-    hostAccessTokenRef,
     multiSessions.activeSessionId,
   ],
   leaveKnowledge,
@@ -1791,6 +1872,7 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
+  modelRequest++;
   if (statusToastTimer != null) clearTimeout(statusToastTimer);
   if (streamingTickHandle != null) clearInterval(streamingTickHandle);
   if (winResizeRaf) cancelAnimationFrame(winResizeRaf);

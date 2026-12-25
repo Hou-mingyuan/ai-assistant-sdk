@@ -32,7 +32,30 @@ type AppWithAiAssistantAutoMount = App<Element> & {
 export const AiAssistantPlugin = {
   install(app: App, options: AiAssistantOptions = {}) {
     const assistantApp = app as AppWithAiAssistantAutoMount;
-    const merged = { ...defaultOptions, ...options };
+    // Reading these properties through the host keeps reactive account changes
+    // visible to the widget, auto-mounted child and composables alike.
+    const merged: AiAssistantOptions = {
+      ...defaultOptions,
+      ...options,
+      get baseUrl() {
+        return options.baseUrl ?? defaultOptions.baseUrl;
+      },
+      get accessToken() {
+        return options.accessToken;
+      },
+      get tenantId() {
+        return options.tenantId;
+      },
+      get scopeKey() {
+        return options.scopeKey;
+      },
+      get knowledge() {
+        return options.knowledge;
+      },
+      get formAutoFill() {
+        return options.formAutoFill;
+      },
+    };
     app.provide('ai-assistant-options', merged);
     app.component('AiAssistant', AiAssistant);
     const prevHandler = app.config.errorHandler;
@@ -46,8 +69,10 @@ export const AiAssistantPlugin = {
       if (prevHandler) prevHandler(err, instance, info);
       else throw err;
     };
+    let disposed = false;
     if (merged.autoMountToBody && typeof document !== 'undefined') {
       queueMicrotask(() => {
+        if (disposed) return;
         const shell = document.createElement('div');
         shell.setAttribute('data-ai-assistant-auto-mount', '');
         document.body.appendChild(shell);
@@ -59,6 +84,7 @@ export const AiAssistantPlugin = {
     }
     const origUnmount = app.unmount.bind(app);
     app.unmount = () => {
+      disposed = true;
       const mount = assistantApp._aiAssistantAutoMount;
       if (mount) {
         mount.app.unmount();

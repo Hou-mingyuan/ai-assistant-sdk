@@ -35,6 +35,9 @@ export type ModelDetail = ApiSchemas['ModelDetail'];
 
 export interface FetchModelsOptions {
   probe?: boolean;
+  tenantId?: string;
+  /** Do not share results or pending requests across cookie-based logins. */
+  cache?: boolean;
 }
 
 export type ChatResult = ApiSchemas['ChatResponse'] & { requestId?: string };
@@ -249,17 +252,20 @@ export async function fetchModels(
 ): Promise<ModelsListResult> {
   const normalizedToken = normalizeToken(token);
   const probe = options.probe === true;
-  const cacheKey = `${baseUrl.replace(/\/+$/, '')}::${normalizedToken ?? ''}::probe=${probe}`;
+  const tenant = normalizeTenantId(options.tenantId);
+  const cacheKey = JSON.stringify([baseUrl.replace(/\/+$/, ''), normalizedToken, tenant, probe]);
+  const shared = options.cache !== false;
   const now = Date.now();
-  const cached = modelsCache.get(cacheKey);
+  const cached = shared && modelsCache.get(cacheKey);
   if (cached && cached.expiresAt > now) {
     return cached.result;
   }
-  const pending = modelsInFlight.get(cacheKey);
+  const pending = shared && modelsInFlight.get(cacheKey);
   if (pending) return pending;
 
   const headers: Record<string, string> = {};
   if (normalizedToken) headers['X-AI-Token'] = normalizedToken;
+  if (tenant) headers['X-Tenant-Id'] = tenant;
   const request = (async () => {
     const res = await fetchBackend(apiUrl(baseUrl, probe ? '/models?probe=true' : '/models'), {
       headers,
@@ -270,7 +276,7 @@ export async function fetchModels(
       return { success: false, error: `HTTP ${res.status}: ${res.statusText}` };
     }
     const result = (await res.json()) as ModelsListResult;
-    if (result.success) {
+    if (shared && result.success) {
       modelsCache.set(cacheKey, {
         expiresAt: Date.now() + MODEL_LIST_CACHE_TTL_MS,
         result,
@@ -278,6 +284,7 @@ export async function fetchModels(
     }
     return result;
   })();
+  if (!shared) return request;
   modelsInFlight.set(cacheKey, request);
   try {
     return await request;
@@ -306,11 +313,14 @@ export async function fetchUrlPreview(
   baseUrl: string,
   url: string,
   token?: string,
+  tenantId?: string,
 ): Promise<UrlPreviewResult> {
   const q = encodeURIComponent(url);
   const headers: Record<string, string> = {};
   const normalizedToken = normalizeToken(token);
   if (normalizedToken) headers['X-AI-Token'] = normalizedToken;
+  const tenant = normalizeTenantId(tenantId);
+  if (tenant) headers['X-Tenant-Id'] = tenant;
   const res = await fetchBackend(apiUrl(baseUrl, `/url-preview?url=${q}`), {
     headers,
     signal: AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
@@ -322,18 +332,36 @@ export async function fetchUrlPreview(
   return res.json();
 }
 
+// Preserve the existing time limit even if the caller supplies a cancellation signal.
+function withDeadline(ms: number, signal?: AbortSignal) {
+  if (signal?.aborted) return signal;
+  const timeout = AbortSignal.timeout(ms);
+  if (!signal) return timeout;
+  if (typeof AbortSignal.any === 'function') return AbortSignal.any([signal, timeout]);
+  const controller = new AbortController();
+  const abort = () => {
+    signal.removeEventListener('abort', abort);
+    timeout.removeEventListener('abort', abort);
+    controller.abort(signal.aborted ? signal.reason : timeout.reason);
+  };
+  signal.addEventListener('abort', abort);
+  timeout.addEventListener('abort', abort);
+  return controller.signal;
+}
+
 /** Send a synchronous chat/translate/summarize request. */
 export async function postChat(
   baseUrl: string,
   payload: ChatPayload,
   token?: string,
   tenantId?: string,
+  signal?: AbortSignal,
 ): Promise<ChatResult> {
   const res = await fetchBackend(apiUrl(baseUrl, '/chat'), {
     method: 'POST',
     headers: buildHeaders(token, tenantId),
     body: JSON.stringify(payload),
-    signal: AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
+    signal: withDeadline(DEFAULT_TIMEOUT_MS, signal),
   });
   if (!res) return blockedRedirectResult();
   const requestId = res.headers?.get?.('X-Request-Id') || undefined;
@@ -389,10 +417,7 @@ export async function uploadFile(
     method: 'POST',
     headers,
     body: formData,
-    signal:
-      signal && typeof AbortSignal.any === 'function'
-        ? AbortSignal.any([signal, AbortSignal.timeout(FILE_UPLOAD_TIMEOUT_MS)])
-        : (signal ?? AbortSignal.timeout(FILE_UPLOAD_TIMEOUT_MS)),
+    signal: withDeadline(FILE_UPLOAD_TIMEOUT_MS, signal),
   });
   if (!res) return blockedRedirectResult();
   if (!res.ok) {

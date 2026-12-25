@@ -23,6 +23,30 @@ describe('formatFormFillToast', () => {
 });
 
 describe('useFormAutoFillUi', () => {
+  it('revokes the confirmation and undo handles when the host identity changes', async () => {
+    document.body.innerHTML = '<input name="city">';
+    try {
+      const options = reactive<AiAssistantOptions>({ formAutoFill: true, scopeKey: 'a' });
+      const ui = useFormAutoFillUi({ options, t, scope: () => options.scopeKey });
+      const city = document.querySelector('input')!;
+      await ui.formAutoFill.triggerFromText('city: 上海');
+      expect(ui.formAutoFill.dialogOpen.value).toBe(true);
+      options.scopeKey = 'b';
+      ui.onFormAutoFillConfirm();
+      expect(city.value).toBe('');
+      expect(ui.formAutoFill.dialogOpen.value).toBe(false);
+      await ui.formAutoFill.triggerFromText('city: 深圳');
+      ui.onFormAutoFillToggleAll(true);
+      ui.onFormAutoFillConfirm();
+      expect(city.value).toBe('深圳');
+      options.scopeKey = 'c';
+      ui.onFormAutoFillUndo();
+      expect(city.value).toBe('深圳');
+      expect(ui.formAutoFill.lastFillRecords.value).toHaveLength(0);
+    } finally {
+      document.body.replaceChildren();
+    }
+  });
   it('does not reuse a preview after the host turns off filling and enables it again', async () => {
     document.body.innerHTML = '<input name="city">';
     try {
