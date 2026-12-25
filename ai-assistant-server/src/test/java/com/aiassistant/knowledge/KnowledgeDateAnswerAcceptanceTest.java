@@ -209,6 +209,15 @@ class KnowledgeDateAnswerAcceptanceTest {
     @ValueSource(
             strings = {
                 "本月1日到15日",
+                "周一到周五",
+                "2025年7月1日至同月3日",
+                "7月1日至次月3日",
+                "7/1~7/3",
+                "昨天下午到今天上午",
+                "去年上半年到今年上半年",
+                "近半年",
+                "一季度到二季度",
+                "元旦至春节",
                 "上周到这周",
                 "今年5月到7月",
                 "上海2025/07/01至2025/07/03",
@@ -230,6 +239,30 @@ class KnowledgeDateAnswerAcceptanceTest {
         assertEquals(embedded, f.embeddings.get());
         assertTrue(f.ranked.isEmpty());
         verifyNoInteractions(f.llm);
+    }
+
+    @Test
+    void confirmedDayRetainsAmountsAndDurationsDuringProposalAndReview() {
+        var f = fixture(false, true, "Asia/Hong_Kong");
+        String rule = "2人同行的住宿费报销规则：3天2晚，14日内报销，按1.5倍核算。";
+        f.ingest("stay.txt", rule, new KnowledgePolicy("stay", "2025-07-01", null));
+        String terms = "14日内报销，2人同行，3天2晚的住宿费按1.5倍核算";
+        var range = f.answers.answer(OWNER, null, "周一到周五，" + terms, 1, null, null, "2024-05-01");
+        assertEquals("date_clarification", range.groundingStatus());
+        assertEquals(terms, range.refinement().query());
+        assertNull(range.refinement().asOf());
+        assertEquals(0, f.retrievals.get());
+        verifyNoInteractions(f.llm);
+        var answer =
+                f.answers.answer(
+                        OWNER, null, range.refinement().query(), 1, null, null, "2025-07-01");
+        assertEquals("claims_model_checked", answer.groundingStatus());
+        assertEquals(2, f.contexts.size());
+        for (var context : f.contexts) {
+            assertEquals(terms, context.path("question").asText());
+            assertEquals("2025-07-01", context.path("asOf").asText());
+        }
+        assertEquals(rule, answer.claims().getFirst().citations().getFirst().quote());
     }
 
     @Test

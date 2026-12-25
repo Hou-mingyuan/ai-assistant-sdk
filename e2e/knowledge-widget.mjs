@@ -181,6 +181,40 @@ export async function checkWidget(base, collection) {
             collection, question: "5位同行的上海住宿 ROOM-210", asOf: "2025-07-03",
         });
         assert.equal(requests.length, 6);
+        const detailed = "14日内报销，2人同行，3天2晚的上海住宿 ROOM-210 按1.5倍核算";
+        await date.fill("2025-06-30");
+        await input.fill("周一到周五，" + detailed);
+        await input.press("Enter");
+        const seventh = get(".ai-kb-turn").nth(6);
+        await seventh.waitFor();
+        assert.equal(await seventh.locator(".ai-kb-source").count(), 0);
+        assert.equal(await date.inputValue(), "");
+        assert.equal(await input.inputValue(), detailed);
+        assert.ok(await get(".ai-kb-footer .ai-send").isDisabled());
+        assert.deepEqual(requests[6], {collection, question: "周一到周五，" + detailed, asOf: "2025-06-30"});
+        await date.fill("2025-07-01");
+        assert.equal(requests.length, 7);
+        await input.press("Enter");
+        const eighth = get(".ai-kb-turn").nth(7);
+        await eighth.locator(".ai-kb-source summary").click();
+        assert.equal(await eighth.locator(".ai-kb-source p").innerText(), "ROOM-210 上海住宿 680 元");
+        assert.deepEqual(requests[7], {collection, question: detailed, asOf: "2025-07-01"});
+        assert.equal(requests.length, 8);
+        // A range-only follow-up must clear the day, but keep the reviewed topic.
+        await date.fill("2025-07-01");
+        await input.fill("那上个月呢？");
+        await input.press("Enter");
+        await get(".ai-kb-hint").filter({hasText: "上一问"}).waitFor();
+        assert.equal(await input.inputValue(), detailed);
+        assert.equal(await date.inputValue(), "");
+        assert.ok(await get(".ai-kb-footer .ai-send").isDisabled());
+        assert.deepEqual(requests[8], {collection, question: "那上个月呢？", asOf:"2025-07-01"});
+        await date.fill("2025-07-04");
+        assert.equal(requests.length, 9);
+        await input.press("Enter");
+        await get(".ai-kb-turn").last().locator(".ai-kb-source summary").waitFor();
+        assert.deepEqual(requests[9], {collection, question: detailed, asOf:"2025-07-04"});
+        assert.equal(requests.length, 10);
         assert.ok(await get(".ai-kb-footer").evaluate(
             (el) => el.scrollWidth <= el.clientWidth + 1,
         ));

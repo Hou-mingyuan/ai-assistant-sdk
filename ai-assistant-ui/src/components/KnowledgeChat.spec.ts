@@ -79,6 +79,65 @@ afterEach(() => {
   localStorage.clear();
 });
 describe('knowledge chat', () => {
+  it('keeps only the last confirmed topic when a range-only reply needs a new day', async () => {
+    const { wrapper, input, date, send } = open();
+    fetchMock
+      .mockResolvedValueOnce(Response.json(checked))
+      .mockResolvedValueOnce(
+        Response.json({ ...clarification, refinement: { query: '', basis: 'CLARIFY' } }),
+      )
+      .mockResolvedValueOnce(Response.json(checked));
+    await input.setValue(rule);
+    await send();
+    await flushPromises();
+    await input.setValue('那上个月呢？');
+    await date.setValue('2025-07-01');
+    await send();
+    await flushPromises();
+    expect(input.element.value).toBe(rule);
+    expect(date.element.value).toBe('');
+    expect(wrapper.get('.ai-kb-hint').text()).toContain('上一问');
+    expect(wrapper.get('.ai-send').attributes('disabled')).toBeDefined();
+    await input.trigger('keydown', { key: 'Enter' });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    await date.setValue('2025-07-02');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    await send();
+    await flushPromises();
+    expect(JSON.parse(fetchMock.mock.calls[2][1].body)).toEqual({
+      collection: 'travel',
+      question: rule,
+      asOf: '2025-07-02',
+    });
+  });
+  it('does not replace a new topic or revive a year-bound question on clarification', async () => {
+    const { input, date, send } = open();
+    const cohort = {
+      ...checked,
+      refinement: { ...checked.refinement, basis: 'COHORT', effectiveYear: 2025 },
+    };
+    fetchMock
+      .mockResolvedValueOnce(Response.json(cohort))
+      .mockResolvedValueOnce(
+        Response.json({ ...clarification, refinement: { query: '', basis: 'CLARIFY' } }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({ ...clarification, refinement: { query: '新条件', basis: 'CLARIFY' } }),
+      );
+    await input.setValue('按今年的新制度，' + rule);
+    await send();
+    await flushPromises();
+    expect(input.element.value).toBe('');
+    await input.setValue('那周一到周五呢？');
+    await send();
+    await flushPromises();
+    expect(input.element.value).toBe('');
+    await input.setValue('周一到周三，新条件');
+    await date.setValue('2025-07-03');
+    await send();
+    await flushPromises();
+    expect(input.element.value).toBe('新条件');
+  });
   it('dismisses a suggestion with Escape and preserves the original short draft', async () => {
     fetchMock.mockResolvedValueOnce(Response.json(checked));
     const { wrapper, input, send } = open();

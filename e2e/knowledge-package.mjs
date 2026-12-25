@@ -40,7 +40,11 @@ assert.equal(clarification.modelCalled,false);
 assert.equal(clarification.refinement.query,'住宿标准');
 assert.equal(clarification.refinement.basis,'CLARIFY');
 assert.deepEqual(clarification.evidence,[]);
-for (const window of ['本月1日到15日', '七月一日至三日', '今年5月到7月', '上周到这周']) {
+for (const window of [
+  '本月1日到15日', '七月一日至三日', '今年5月到7月', '上周到这周',
+  '周一到周五', '7/1 到 7/3', '昨天下午到今天上午', '2025年7月1日至同月3日',
+  '近两年', '去年第三季度至今年一季度', '今年元旦至今', '７／１～７／３',
+]) {
   const pending = await ask(window + '，2人3晚的上海住宿 ROOM-210', '2025-07-01');
   assert.equal(pending.groundingStatus,'date_clarification');
   assert.equal(pending.modelCalled,false);
@@ -56,6 +60,20 @@ assert.equal(answer.evidence[0].version, second.version);
 assert.equal(answer.evidence[0].text, hit.text);
 assert.equal(answer.refinement.query,'2人同行的上海住宿 ROOM-210');
 assert.equal(answer.refinement.asOf,'2025-07-01');
+const conditions = '14日内报销，2人同行，3天2晚的上海住宿 ROOM-210 按1.5倍核算';
+const confirmed = await ask('按2025年7月1日，' + conditions);
+assert.equal(confirmed.groundingStatus, 'evidence_provided_unverified');
+assert.equal(confirmed.refinement.query, conditions);
+assert.equal(confirmed.refinement.asOf, '2025-07-01');
+assert.equal(confirmed.evidence[0].documentId, first.id);
+for (const question of ['那上个月呢？','那7月1号到3号呢？','那么，7/1至7/3呢？','那前两天呢？']) {
+  const result = await ask(question, '2025-07-01');
+  assert.equal(result.groundingStatus,'date_clarification');
+  assert.equal(result.modelCalled,false);
+  assert.equal(result.refinement.query,'');
+  assert.equal(result.refinement.asOf ?? null,null);
+  assert.deepEqual(result.evidence,[]);
+}
 // A related title must not substitute for a missing or partial identifier.
 for (const id of ['ROOM-211','ROOM-21','ROOM-210-PLUS']) {
   const absent = await ask('截至2025-07-01，2人同行的上海住宿 ' + id);
