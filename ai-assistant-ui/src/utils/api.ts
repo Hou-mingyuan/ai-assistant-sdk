@@ -1,3 +1,4 @@
+import { withDeadline } from './requestDeadline';
 import { API_REDIRECT_BLOCKED, AiAssistantApiError, readJsonError } from './apiErrors';
 import { readChatEvents } from './chatStreamReader';
 import { API_REDIRECT_MESSAGE, blockedRedirectResult, fetchBackend } from './backendFetch';
@@ -332,23 +333,6 @@ export async function fetchUrlPreview(
   return res.json();
 }
 
-// Preserve the existing time limit even if the caller supplies a cancellation signal.
-function withDeadline(ms: number, signal?: AbortSignal) {
-  if (signal?.aborted) return signal;
-  const timeout = AbortSignal.timeout(ms);
-  if (!signal) return timeout;
-  if (typeof AbortSignal.any === 'function') return AbortSignal.any([signal, timeout]);
-  const controller = new AbortController();
-  const abort = () => {
-    signal.removeEventListener('abort', abort);
-    timeout.removeEventListener('abort', abort);
-    controller.abort(signal.aborted ? signal.reason : timeout.reason);
-  };
-  signal.addEventListener('abort', abort);
-  timeout.addEventListener('abort', abort);
-  return controller.signal;
-}
-
 /** Send a synchronous chat/translate/summarize request. */
 export async function postChat(
   baseUrl: string,
@@ -446,6 +430,7 @@ export async function discoverUpstreamModels(
   upstream: UpstreamRequestConfig,
   token?: string,
   tenantId?: string,
+  signal?: AbortSignal,
 ): Promise<DiscoverModelsResult> {
   const res = await fetchBackend(apiUrl(baseUrl, '/models/discover'), {
     method: 'POST',
@@ -454,7 +439,7 @@ export async function discoverUpstreamModels(
       protocol: upstream.protocol,
       baseUrl: upstream.baseUrl,
     }),
-    signal: AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
+    signal: withDeadline(DEFAULT_TIMEOUT_MS, signal),
   });
   if (!res) return { ...blockedRedirectResult(), models: [] };
   const body = await readJsonError(res);

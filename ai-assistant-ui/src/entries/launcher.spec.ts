@@ -6,7 +6,12 @@ const mounted = vi.hoisted(() => vi.fn());
 vi.mock('./launcherView', () => ({ mountLauncher: mounted }));
 
 function newView() {
-  return { open: vi.fn().mockResolvedValue(undefined), close: vi.fn(), destroy: vi.fn() };
+  return {
+    open: vi.fn().mockResolvedValue(undefined),
+    prepareDraft: vi.fn().mockReturnValue(true),
+    close: vi.fn(),
+    destroy: vi.fn(),
+  };
 }
 
 describe('on-demand assistant', () => {
@@ -35,6 +40,19 @@ describe('on-demand assistant', () => {
     expect(await launched.open()).toBe(true);
     expect(mounted).toHaveBeenCalledOnce();
     expect(view.open).toHaveBeenCalledTimes(2);
+  });
+
+  it('offers a question only to the currently opened login and respects a busy editor', async () => {
+    expect(await launched.openDraft('  ')).toBe(false);
+    expect(mounted).not.toHaveBeenCalled();
+    expect(await launched.openDraft('3 人 2 晚')).toBe(true);
+    expect(view.prepareDraft).toHaveBeenCalledWith('3 人 2 晚');
+    view.prepareDraft.mockReturnValueOnce(false);
+    expect(await launched.openDraft('第二问')).toBe(false);
+    const stale = launched.openDraft('不会出现');
+    launched.close();
+    expect(await stale).toBe(false);
+    expect(view.prepareDraft).toHaveBeenCalledTimes(2);
   });
 
   it('closing before the dynamic import settles cannot open a late panel', async () => {

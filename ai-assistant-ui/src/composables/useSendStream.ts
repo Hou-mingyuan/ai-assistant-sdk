@@ -25,7 +25,8 @@ import type { AiAssistantOptions } from '../index';
 import type { ChatPayload, ChatRuntimeMeta, UrlPreviewResult } from '../utils/api';
 import type { I18nMessages } from '../utils/i18n';
 import { type Message, extractThinking } from '../types/message';
-import { isDatabaseQuestion } from './privateDatabaseHistory';
+import { isDatabaseQuestion, isPageTurn } from './privateDatabaseHistory';
+import type { PageConsent } from './usePageReview';
 import { historyPayload, recentChatContext, type HistoryChoice } from './chatContext';
 import { parseDatabaseTable } from '../utils/databaseResult';
 import { AiAssistantApiError } from '../utils/apiErrors';
@@ -33,17 +34,11 @@ import { MAX_QUERY_FRAME } from '../utils/chatStreamReader';
 import {
   hasVisibleAssistantContent,
   isAssistantAbortError,
-  isScreenshotAnalysisRequest,
   normalizeAssistantServiceError,
   sanitizeAssistantContent,
   shouldWarnForVisionModel,
 } from './sendStreamHelpers';
-import { collectPageContextText, collectSmartPageContext } from '../utils/pageContextDom';
-import {
-  collectPageSnapshotMarkdown,
-  isDirectPageSnapshotRequest,
-  isPageSnapshotContextRequest,
-} from '../utils/pageSnapshotDom';
+import { collectPageSnapshotMarkdown, isDirectPageSnapshotRequest } from '../utils/pageSnapshotDom';
 // R3 (2026-06): the pure model-capability + content-sanitisation helpers moved
 // to ./sendStreamHelpers. Re-export them here so './useSendStream' (and the
 // existing spec) keep their public surface unchanged.
@@ -156,13 +151,6 @@ export interface UseSendStreamDeps {
   getStreamStoppedByUser: () => boolean;
   /** Set the stop flag (true on user-stop, false on each new send). */
   setStreamStoppedByUser: (stopped: boolean) => void;
-  /**
-   * User-toggled override for page-context attachment. When `false`, the
-   * automatic `pageContextBlocks` collection is skipped for this send even if
-   * `options.pageContextBlocks` is configured. Defaults to enabled when this
-   * ref is omitted.
-   */
-  pageContextEnabled?: Ref<boolean>;
 }
 
 // eslint-disable-next-line max-lines-per-function
@@ -320,15 +308,6 @@ export function useSendStream(deps: UseSendStreamDeps) {
     }
   }
 
-  // A short follow-up can need the conversation without needing a new DOM snapshot.
-  function skipPageCapture(text: string) {
-    const normalized = text.trim().replace(/\s+/g, '');
-    if (!normalized || normalized.length > 32) return false;
-    return !/(分析|总结|翻译|页面|截图|文件|代码|为什么|如何|怎么|列出|报告|搜索|联网|http|https)/i.test(
-      normalized,
-    );
-  }
-
   const historyChoice = ref<HistoryChoice>('include');
   const chatContext = computed(() =>
     recentChatContext(deps.messages.value, deps.options.maxHistoryChars),
@@ -383,38 +362,6 @@ export function useSendStream(deps: UseSendStreamDeps) {
     return caps.some((cap) => cap.toLowerCase() === capability.toLowerCase());
   }
 
-  function applyPageContextPayloadOptions(
-    payload: ChatPayload,
-    text: string,
-    hasImageInput = false,
-  ) {
-    const pageContextEnabled = deps.pageContextEnabled?.value ?? true;
-    if (!pageContextEnabled) return;
-    if (!hasImageInput && skipPageCapture(text)) return;
-    const minChars = deps.options.pageContextMinUserChars ?? 0;
-    if (text.length < minChars) return;
-    let ctx = '';
-    if (deps.options.pageContextBlocks?.length) {
-      const ctxOpts = {
-        blocks: deps.options.pageContextBlocks,
-        maxCharsPerBlock: deps.options.pageContextMaxCharsPerBlock,
-        maxTotalChars: deps.options.pageContextMaxTotalChars,
-      };
-      ctx = deps.options.smartPageContext
-        ? collectSmartPageContext(ctxOpts)
-        : collectPageContextText(ctxOpts);
-    }
-    if (
-      !ctx &&
-      (isPageSnapshotContextRequest(text) || (hasImageInput && isScreenshotAnalysisRequest(text)))
-    ) {
-      ctx = collectPageSnapshotMarkdown({
-        maxChars: deps.options.pageContextMaxTotalChars ?? 12000,
-      });
-    }
-    if (ctx) payload.pageContext = ctx;
-  }
-
   function completeLocalPageSnapshot(text: string): boolean {
     if (!isDirectPageSnapshotRequest(text)) return false;
     const requestStartedAt = Date.now();
@@ -429,12 +376,18 @@ export function useSendStream(deps: UseSendStreamDeps) {
         ? deps.selectedChatModel.value.trim()
         : undefined;
     const completedAt = Date.now();
-    deps.messages.value.push({ role: 'user', content: text, timestamp: requestStartedAt });
+    deps.messages.value.push({
+      role: 'user',
+      content: text,
+      timestamp: requestStartedAt,
+      meta: { historyScope: 'page' },
+    });
     deps.messages.value.push({
       role: 'assistant',
       content: snapshot,
       timestamp: completedAt,
       meta: {
+        historyScope: 'page',
         model: requestModel,
         requestedModel: requestModel,
         elapsedMs: completedAt - requestStartedAt,
@@ -447,15 +400,15 @@ export function useSendStream(deps: UseSendStreamDeps) {
     deps.clearRenderCache();
     deps.trimMessagesForMemoryCap();
     deps.scrollToBottom(true);
-    if (!deps.sessionTitle.value && text.trim()) {
-      const raw = text.replace(/\n+/g, ' ').trim();
-      deps.sessionTitle.value = raw.length > 20 ? raw.slice(0, 20) + '…' : raw;
-      deps.updateActiveSessionTitle(deps.sessionTitle.value);
-    }
     return true;
   }
 
-  function prepareSendRequest(text: string, replayIndex?: number, correction = false) {
+  function prepareSendRequest(
+    text: string,
+    replayIndex?: number,
+    correction = false,
+    page?: PageConsent,
+  ) {
     const replay = replayIndex === undefined ? undefined : deps.messages.value[replayIndex];
     const userEntry: Message = { role: 'user', content: text, timestamp: Date.now() };
     const action =
@@ -463,13 +416,22 @@ export function useSendStream(deps: UseSendStreamDeps) {
         ? (replay.request.payload.action ?? 'chat')
         : deps.mode.value;
     const databaseTurn = action === 'chat' && isDatabaseQuestion(text);
+    const pageTurn =
+      !!page &&
+      page.question === text &&
+      !!page.text &&
+      !databaseTurn &&
+      !replay &&
+      !correction &&
+      action === 'chat';
     const choice = replay ? (replay.meta?.historyChoice ?? 'include') : historyChoice.value;
     const before = replayIndex ?? deps.messages.value.length;
     if (databaseTurn) userEntry.meta = { historyScope: 'database' };
+    else if (pageTurn) userEntry.meta = { historyScope: 'page', historyChoice: choice };
     else if (choice === 'separate') userEntry.meta = { historyChoice: choice };
     if (!replay) deps.messages.value.push(userEntry);
 
-    if (!replay && !databaseTurn) attachDirectImageUrlsToUserEntry(userEntry, text);
+    if (!replay && !databaseTurn && !pageTurn) attachDirectImageUrlsToUserEntry(userEntry, text);
     if (!replay && !correction) deps.input.value = '';
     deps.loading.value = true;
     deps.scrollToBottom(true);
@@ -524,11 +486,22 @@ export function useSendStream(deps: UseSendStreamDeps) {
       if (deps.mode.value === 'chat' && deps.webSearchEnabled?.value) {
         payload.webSearch = true;
       }
-      applyPageContextPayloadOptions(payload, text, imageDataListForPayload.length > 0);
+      // Context is an immutable one-send choice, never re-collected from the live DOM here.
+      delete payload.pageContext;
+      if (pageTurn && page) {
+        payload.pageContext = page.text;
+        delete payload.sessionId;
+        delete payload.webSearch;
+      }
     }
 
     if (!replay) {
-      const { history: _history, sessionId: _sessionId, ...original } = payload;
+      const {
+        history: _history,
+        sessionId: _sessionId,
+        pageContext: _pageContext,
+        ...original
+      } = payload;
       userEntry.request = { kind: 'chat', payload: original };
     }
 
@@ -541,6 +514,7 @@ export function useSendStream(deps: UseSendStreamDeps) {
       timestamp: requestStartedAt,
       meta: {
         ...(databaseTurn && { historyScope: 'database' as const }),
+        ...(pageTurn && { historyScope: 'page' as const }),
         model: requestModel,
         requestedModel: requestModel,
         webSearchEnabled: payload.webSearch === true ? true : undefined,
@@ -619,7 +593,7 @@ export function useSendStream(deps: UseSendStreamDeps) {
       if (
         hasContent &&
         reply?.meta &&
-        reply.meta.historyScope !== 'database' &&
+        !reply.meta.historyScope &&
         (deps.options.maxHistoryChars ?? 1) > 0
       ) {
         reply.meta.answerChars = visibleContent.length;
@@ -628,7 +602,7 @@ export function useSendStream(deps: UseSendStreamDeps) {
     }
     if (urlPreviewImgs.length) deps.scrollToBottom(false);
     if (
-      deps.messages.value[msgIndex]?.meta?.historyScope !== 'database' &&
+      !deps.messages.value[msgIndex]?.meta?.historyScope &&
       !deps.sessionTitle.value &&
       text.trim()
     ) {
@@ -720,7 +694,7 @@ export function useSendStream(deps: UseSendStreamDeps) {
     return { controller, release };
   }
 
-  async function send(replayIndex?: number, correction?: string) {
+  async function send(replayIndex?: number, correction?: string, page?: PageConsent) {
     if (
       correction !== undefined &&
       (deps.mode.value !== 'chat' ||
@@ -752,6 +726,7 @@ export function useSendStream(deps: UseSendStreamDeps) {
         : (replay.contentArchive ?? replay.content).replace(/^🖼️\s*/, '')
       : (correction ?? normalizeUserTextForSend());
     if (!text) return;
+    if (replay && isPageTurn(replay)) return;
     if (replay && (replay.meta?.historyScope === 'database' || isDatabaseQuestion(text))) {
       if (isDatabaseQuestion(text)) await send(undefined, text);
       return;
@@ -776,7 +751,7 @@ export function useSendStream(deps: UseSendStreamDeps) {
       requestStartedAt,
       msgIndex: initialIndex,
       databaseTurn,
-    } = prepareSendRequest(text, replayIndex, correction !== undefined);
+    } = prepareSendRequest(text, replayIndex, correction !== undefined, page);
     let msgIndex = initialIndex;
     const slot = deps.messages.value[msgIndex];
     let urlPreviewImgs: string[] = [];
@@ -820,7 +795,7 @@ export function useSendStream(deps: UseSendStreamDeps) {
     try {
       deps.emitSend({ action: deps.mode.value, text });
       if (!canApply()) return;
-      if (!databaseTurn) {
+      if (!databaseTurn && !payload.pageContext) {
         startUrlPreviewSideChannel(
           text,
           () => (canApply() && !controller.signal.aborted ? msgIndex : -1),
@@ -914,6 +889,7 @@ export function useSendStream(deps: UseSendStreamDeps) {
     showChatContext,
     historyChoice,
     send: (replayIndex?: number) => send(replayIndex),
+    sendWithPage: (page: PageConsent) => send(undefined, undefined, page),
     reviseDatabase: (question: string) => send(undefined, question),
     resend: (userIndex: number) => send(userIndex),
     streamStartedAt,

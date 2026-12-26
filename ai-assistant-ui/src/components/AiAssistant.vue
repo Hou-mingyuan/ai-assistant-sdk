@@ -239,6 +239,7 @@
           :key="accountEpoch"
           ref="chatInputRef"
           v-model="input"
+          :reviewing-page="pageReview.expanded"
           :loading="loading"
           :ctrl-enter-to-send="false"
           :color="color"
@@ -278,9 +279,18 @@
           @update:reasoning-effort="effortByModel[selectedChatModel] = $event"
           @update:selected-model="selectedChatModel = $event"
         >
+          <PageContextReview
+            v-if="pageReview.available"
+            ref="pagePicker"
+            :review="pageReview"
+            :direct="isDirectMode && !isRelayViaBackend"
+            :uid="uid"
+            :locale="options.locale"
+            @resume="chatInputRef?.focusInput()"
+          />
           <div v-if="loading" class="ai-prompts ai-prompts-waiting" aria-hidden="true" />
           <ChatContextReview
-            v-else-if="showChatContext && !pendingFile"
+            v-else-if="showChatContext && !pendingFile && !pageReview.expanded"
             ref="contextReview"
             :uid="uid"
             :locale="options.locale"
@@ -290,6 +300,7 @@
           />
           <PromptStrip
             v-else-if="
+              !pageReview.expanded &&
               !isDatabaseQuestion(input) &&
               ((!messages.length && !quickPrompts.length) || canFollowUp)
             "
@@ -446,7 +457,13 @@ import { useSendStream } from '../composables/useSendStream';
 import { useImagePasteAndDrop } from '../composables/useImagePasteAndDrop';
 import { useImageLightbox } from '../composables/useImageLightbox';
 import { usePromptHistory } from '../composables/usePromptHistory';
-import { isDatabaseQuestion, withoutDatabaseTurns } from '../composables/privateDatabaseHistory';
+import {
+  isDatabaseQuestion,
+  isPageTurn,
+  withoutPrivateTurns,
+} from '../composables/privateDatabaseHistory';
+import { usePageReview } from '../composables/usePageReview';
+import PageContextReview from './PageContextReview.vue';
 import { databaseQuestion } from '../utils/databaseResult';
 import DatabaseEditor from './DatabaseEditor.vue';
 import { useReplyAnnouncement } from '../composables/useReplyAnnouncement';
@@ -542,6 +559,7 @@ const bodyRef = ref<HTMLElement>();
 const fabButtonRef = ref<InstanceType<typeof FabButton> | null>(null);
 const chatInputRef = ref<InstanceType<typeof ChatInputArea> | null>(null);
 const contextReview = ref<InstanceType<typeof ChatContextReview>>();
+const pagePicker = ref<InstanceType<typeof PageContextReview>>();
 
 const isOpen = ref(false);
 const knowledgeOpen = ref(false);
@@ -615,6 +633,7 @@ const {
   effectiveBackendUrl,
   effectiveBackendToken,
   isRelayViaBackend,
+  missingRelay,
   upstreamRequestConfig,
   hasSavedConfig,
   effectiveBaseUrl,
@@ -809,9 +828,9 @@ watch(
 function clearPrivateResults() {
   replyAnnouncement.reset();
   databaseEdit.value = undefined;
-  const publicMessages = withoutDatabaseTurns(messages.value);
+  const publicMessages = withoutPrivateTurns(messages.value);
   for (const session of multiSessions.sessions.value) {
-    const clean = withoutDatabaseTurns(session.messages);
+    const clean = withoutPrivateTurns(session.messages);
     if (clean.length !== session.messages.length) session.messages = clean;
   }
   if (publicMessages.length !== messages.value.length) {
@@ -1162,9 +1181,38 @@ const { charCountLabel, charCountNearLimit, charLimitWarningText, overLimit } = 
 );
 
 const streamingNowMs = ref(Date.now());
+const pageReview = reactive(
+  usePageReview(
+    options,
+    input,
+    () =>
+      isOpen.value &&
+      !knowledgeOpen.value &&
+      !pendingFile.value &&
+      !pendingImageDataList.value.length &&
+      mode.value === 'chat' &&
+      !loading.value &&
+      !databaseEdit.value,
+  ),
+);
+watch(
+  [
+    accountEpoch,
+    multiSessions.activeSessionId,
+    effectiveBaseUrl,
+    effectiveToken,
+    selectedChatModel,
+    activeProtocol,
+    isRelayViaBackend,
+    isDirectMode,
+  ],
+  () => pageReview.clear(),
+  { flush: 'sync' },
+);
 let streamingTickHandle: number | null = null;
 const {
   send: sendChatRaw,
+  sendWithPage,
   chatContext,
   showChatContext,
   historyChoice,
@@ -1218,7 +1266,6 @@ const {
   setStreamStoppedByUser: (v) => {
     streamStoppedByUser = v;
   },
-  pageContextEnabled: computed(() => true),
 });
 
 watch(streamStartedAt, (v) => {
@@ -1237,11 +1284,19 @@ const promptHistory = usePromptHistory({
   max: 50,
   storageKey: 'ai-assistant.prompt-history.v1',
   canPersist: canShareStorage,
-  shouldRemember: (prompt) => !isDatabaseQuestion(prompt),
+  shouldRemember: (prompt) => !isDatabaseQuestion(prompt) && !isDirectPageSnapshotRequest(prompt),
 });
 
 function send() {
   if (overLimit.value) return;
+  if (missingRelay.value && !isDirectPageSnapshotRequest(input.value)) {
+    showStatusToast(
+      options.locale === 'zh'
+        ? '请先填写后端地址，草稿已保留。'
+        : 'Set the backend address to continue. Your draft is safe.',
+    );
+    return;
+  }
   const prompt = input.value;
   const trimmed = prompt.trim();
   if (isDatabaseQuestion(trimmed) && (pendingFile.value || pendingImageDataList.value.length)) {
@@ -1254,13 +1309,18 @@ function send() {
     void runFormFillText(inlinePayload);
     return;
   }
-  if (trimmed) promptHistory.record(prompt);
+  const page = pageReview.take();
+  if (page === false) {
+    pagePicker.value?.focus();
+    return;
+  }
+  if (trimmed && !page) promptHistory.record(prompt);
   else promptHistory.reset();
 
   if (pendingFile.value) {
     return submitPendingFileQuestion(pendingFile.value, prompt);
   }
-  return sendChatRaw();
+  return page ? sendWithPage(page) : sendChatRaw();
 }
 
 function isActiveStreamingAssistant(globalIdx: number, msg: Message): boolean {
@@ -1350,12 +1410,34 @@ const { copiedIndex, copyMessage } = useMessageCopy({
 const editingMsgIdx = ref<number | null>(null);
 const editingText = ref('');
 
+function reviewPageAgain(text: string) {
+  if (
+    (input.value.trim() && input.value.trim() !== text) ||
+    pendingFile.value ||
+    pendingImageDataList.value.length
+  ) {
+    showStatusToast(
+      options.locale === 'zh'
+        ? '已保留当前草稿。请先处理草稿或附件。'
+        : 'Your draft and attachments are safe. Finish them first.',
+    );
+    return false;
+  }
+  if (isDatabaseQuestion(text) || /^\/fill(?:\s|$)/i.test(text)) return false;
+  pageReview.clear();
+  input.value = text;
+  if (pageReview.available) pageReview.review();
+  else void nextTick(() => chatInputRef.value?.focusInput());
+  return true;
+}
+
 // Editing is a replay of the selected turn. Never borrow a new draft's file,
 // image, or choice about sharing history.
 function submitEditedQuestion(index: number, text: string) {
   const user = messages.value[index];
   if (!user || user.role !== 'user' || loading.value || user.meta?.historyScope === 'database')
     return false;
+  if (isPageTurn(user)) return reviewPageAgain(text);
   const limit = options.maxUserMessageChars;
   if (limit && limit > 0 && text.length > limit) {
     showStatusToast(t.value.inputOverLimitWarning.replace('{max}', String(limit)));
@@ -1411,6 +1493,14 @@ const {
   submitEdit: submitEditedQuestion,
   resend: async (userIndex) => {
     const user = messages.value[userIndex];
+    if (user && isPageTurn(user)) {
+      reviewPageAgain(
+        user.request?.kind === 'chat'
+          ? user.request.payload.text
+          : (user.contentArchive ?? user.content),
+      );
+      return;
+    }
     if (user?.request?.kind === 'file' || user?.content.startsWith('📄 ')) {
       const file = originalFiles.get(toRaw(user));
       if (!file) {
@@ -1647,7 +1737,8 @@ const panelGeo = usePanelGeometry({
   contentHeight: () => (edgeDockSettingsOpen.value ? undefined : fitHeight.value),
   reviewingResults: () =>
     !knowledgeOpen.value &&
-    (contextReview.value?.expanded === true ||
+    (pageReview.expanded ||
+      contextReview.value?.expanded === true ||
       messages.value[messages.value.length - 1]?.meta?.historyScope === 'database'),
   fabLeft,
   fabTop,
@@ -1931,7 +2022,8 @@ const { trapFocus, onEscKeydown } = useAssistantKeyboard({
   edgeDockSettingsOpen,
   formAutoFillDialogOpen: formAutoFill.dialogOpen,
   onCloseFormAutoFillDialog: () => formAutoFill.closeDialog(),
-  closeContextPreview: () => contextReview.value?.closePreview() ?? false,
+  closeContextPreview: () =>
+    pagePicker.value?.closePreview() || contextReview.value?.closePreview() || false,
   clearMessages: () => (knowledgeOpen.value ? startCurrentSession() : clearMessages()),
   startNewSession: startCurrentSession,
 });
@@ -1973,7 +2065,32 @@ onUnmounted(() => {
   document.removeEventListener('mousedown', onDocPointerDown, true);
 });
 
-defineExpose({ isOpen, messages, clearMessages });
+function prepareDraft(text: string): boolean {
+  const limit = options.maxUserMessageChars ?? 120000;
+  if (
+    typeof text !== 'string' ||
+    !text.trim() ||
+    (limit > 0 && text.length > limit) ||
+    !isOpen.value ||
+    input.value ||
+    mode.value !== 'chat' ||
+    loading.value ||
+    pendingFile.value ||
+    pendingImageDataList.value.length ||
+    knowledgeOpen.value ||
+    databaseEdit.value ||
+    editingMsgIdx.value !== null ||
+    sessionsDrawerOpen.value ||
+    edgeDockSettingsOpen.value ||
+    formAutoFill.dialogOpen.value
+  )
+    return false;
+  input.value = text;
+  void nextTick(() => chatInputRef.value?.focusInput());
+  return true;
+}
+
+defineExpose({ isOpen, messages, clearMessages, prepareDraft });
 </script>
 
 <style src="./styles/00-enterprise-tokens.css"></style>

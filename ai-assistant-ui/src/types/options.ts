@@ -75,16 +75,16 @@ export interface AiAssistantOptions {
    */
   visionCapableModels?: RegExp[];
   /**
-   * DOM 选择器列表，每个条目匹配页面上的一个区块，发送时自动采集其文本作为上下文
-   * 注入 LLM 系统提示，让助手"看到"当前页面内容。
+   * 候选页面正文区域。由用户查看、编辑并确认后才附到本轮对话。
+   * 只读取可见正文。排除表单值和 data-ai-private 等私密区域。指定范围为空时不会改读整页。
    */
   pageContextBlocks?: PageContextBlock[];
   /**
-   * 为 true 时，除了 block 文本还附带 URL 和 document.title。默认 false。
+   * 指定正文区域后，空间足够时在正文末尾加上网站来源和页面标题。网址省略路径、查询参数和片段。默认 false。
    */
   smartPageContext?: boolean;
   /**
-   * 用户输入少于此字符数时跳过页面上下文采集（避免简短闲聊也携带大段上下文）。默认 0（始终采集）。
+   * 对普通提问显示页面资料入口的最短字符数。默认 0。明确要求分析页面时仍需核对。
    */
   pageContextMinUserChars?: number;
   /** 每个 block 最大采集字符，默认 3000 */

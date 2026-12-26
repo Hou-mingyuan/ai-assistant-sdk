@@ -5,7 +5,13 @@
  * so users can ask "当前页面有什么内容" and get a concrete local answer.
  */
 
-import { hostText, isInsideAssistant } from './pageContextDom';
+import {
+  boundedPageText,
+  contextLimit,
+  hostText,
+  isVisiblePageElement,
+  pageOrigin,
+} from './pageContextDom';
 
 export interface PageSnapshotOptions {
   maxTextItems?: number;
@@ -24,7 +30,7 @@ const DEFAULT_MAX_TABLE_ROWS = 8;
 const DEFAULT_MAX_CHARS = 12000;
 
 const SENSITIVE_RE =
-  /password|passwd|pwd|token|secret|api[-_ ]?key|authorization|cookie|session|credential/i;
+  /password|passwd|pwd|token|secret|api[-_ ]?key|authorization|cookie|session|credential|one-time-code|cc-(?:number|csc|exp)|密码|密碼|密钥|密鑰|验证码|驗證碼|口令|令牌|安全码|安全碼|身份证|身分證|银行卡|銀行卡|信用卡/i;
 
 function collapseWhitespace(text: string): string {
   return text.replace(/\s+/g, ' ').trim();
@@ -45,9 +51,8 @@ function firstNonEmpty(...values: Array<string | null | undefined>): string {
 function labelForControl(
   control: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement,
 ): string {
-  const id = control.id;
-  const escapedId = id && typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(id) : id;
-  const explicit = escapedId ? document.querySelector(`label[for="${escapedId}"]`) : null;
+  // Native label associations avoid interpreting arbitrary IDs as CSS selectors.
+  const explicit = control.labels?.[0];
   const wrapping = control.closest('label');
   return firstNonEmpty(
     visibleText(explicit),
@@ -88,14 +93,11 @@ function controlValue(control: HTMLInputElement | HTMLSelectElement | HTMLTextAr
   }
   if (control instanceof HTMLSelectElement) {
     return Array.from(control.selectedOptions)
+      .filter(isVisiblePageElement)
       .map((option) => firstNonEmpty(option.textContent, option.value))
       .join(', ');
   }
   return control.value;
-}
-
-function truncate(text: string, maxChars: number): string {
-  return text.length > maxChars ? `${text.slice(0, maxChars)}...(truncated)` : text;
 }
 
 function escapeMarkdownCell(text: string): string {
@@ -104,8 +106,8 @@ function escapeMarkdownCell(text: string): string {
 
 function collectMainText(maxItems: number): string[] {
   const root =
-    Array.from(document.querySelectorAll('main, article, [role="main"]')).find(
-      (el) => !isInsideAssistant(el),
+    Array.from(document.querySelectorAll('main, article, [role="main"]')).find((el) =>
+      isVisiblePageElement(el),
     ) ?? document.body;
   const candidates = Array.from(
     root.querySelectorAll('h1,h2,h3,h4,p,li,th,td,[data-ai-page-summary]'),
@@ -113,7 +115,7 @@ function collectMainText(maxItems: number): string[] {
   const seen = new Set<string>();
   const items: string[] = [];
   for (const el of candidates) {
-    if (!(el instanceof Element) || isInsideAssistant(el)) continue;
+    if (!(el instanceof Element) || !isVisiblePageElement(el)) continue;
     const text = visibleText(el);
     if (!text || text.length < 2 || seen.has(text)) continue;
     seen.add(text);
@@ -132,7 +134,7 @@ function collectForms(maxItems: number): string[] {
       (el instanceof HTMLInputElement ||
         el instanceof HTMLSelectElement ||
         el instanceof HTMLTextAreaElement) &&
-      !isInsideAssistant(el),
+      isVisiblePageElement(el),
   );
   const lines: string[] = [];
   for (const control of controls) {
@@ -150,7 +152,7 @@ function collectActions(maxItems: number): string[] {
   const actions = Array.from(document.querySelectorAll('button,a[href]')).filter(
     (el): el is HTMLButtonElement | HTMLAnchorElement =>
       (el instanceof HTMLButtonElement || el instanceof HTMLAnchorElement) &&
-      !isInsideAssistant(el),
+      isVisiblePageElement(el),
   );
   const lines: string[] = [];
   const seen = new Set<string>();
@@ -161,8 +163,7 @@ function collectActions(maxItems: number): string[] {
       action.title,
     );
     if (!label) continue;
-    const suffix = action instanceof HTMLAnchorElement ? ` -> ${action.href}` : '';
-    const line = `- ${label}${suffix}`;
+    const line = `- ${label}`;
     if (seen.has(line)) continue;
     seen.add(line);
     lines.push(line);
@@ -173,12 +174,12 @@ function collectActions(maxItems: number): string[] {
 
 function collectTables(maxTables: number, maxRows: number): string[] {
   const tables = Array.from(document.querySelectorAll('table')).filter(
-    (el): el is HTMLTableElement => el instanceof HTMLTableElement && !isInsideAssistant(el),
+    (el): el is HTMLTableElement => el instanceof HTMLTableElement && isVisiblePageElement(el),
   );
   const blocks: string[] = [];
   for (const table of tables.slice(0, maxTables)) {
     const rows = Array.from(table.querySelectorAll('tr'))
-      .filter((row) => !isInsideAssistant(row))
+      .filter((row) => isVisiblePageElement(row))
       .map((row) =>
         Array.from(row.querySelectorAll('th,td'))
           .map((cell) => escapeMarkdownCell(visibleText(cell)))
@@ -201,11 +202,13 @@ function collectTables(maxTables: number, maxRows: number): string[] {
 
 export function collectPageSnapshotMarkdown(options: PageSnapshotOptions = {}): string {
   if (typeof document === 'undefined') return '';
-  const maxChars = options.maxChars ?? DEFAULT_MAX_CHARS;
+  const maxChars = contextLimit(options.maxChars, DEFAULT_MAX_CHARS);
+  if (!maxChars) return '';
   const parts: string[] = ['# 当前页面内容'];
 
   if (document.title) parts.push(`- 页面标题: ${document.title}`);
-  if (typeof location !== 'undefined' && location.href) parts.push(`- 页面URL: ${location.href}`);
+  const origin = pageOrigin();
+  if (origin) parts.push(`- 页面来源: ${origin}`);
 
   const textItems = collectMainText(options.maxTextItems ?? DEFAULT_MAX_TEXT_ITEMS);
   const forms = collectForms(options.maxFormItems ?? DEFAULT_MAX_FORM_ITEMS);
@@ -240,17 +243,21 @@ export function collectPageSnapshotMarkdown(options: PageSnapshotOptions = {}): 
     parts.push('', '## 可交互元素', ...actions);
   }
 
-  return truncate(parts.join('\n'), maxChars);
+  return boundedPageText(parts.join('\n'), maxChars);
 }
 
 export function isDirectPageSnapshotRequest(text: string): boolean {
   const normalized = collapseWhitespace(text).toLowerCase();
   if (/^\/(?:page|inspect)(?:\s|$)/i.test(normalized)) return true;
+  if (
+    /(分析|总结|提取|解释|归纳|审查).{0,8}(?:当前|本|这个|此)?页面/.test(normalized) ||
+    /\bsummari[sz]e (this|the|current) page\b/.test(normalized)
+  )
+    return false;
   return (
     /(当前|本|这个|此).{0,6}页面.{0,8}(有什么|内容|结构|字段|信息)/.test(normalized) ||
     /页面.{0,4}(有什么|内容|结构|字段|信息).{0,8}(当前|本|这个|此)?/.test(normalized) ||
-    /what('| i)?s on (this|current) page/.test(normalized) ||
-    /summari[sz]e (this|current) page content/.test(normalized)
+    /what('| i)?s on (this|current) page/.test(normalized)
   );
 }
 
@@ -258,6 +265,7 @@ export function isPageSnapshotContextRequest(text: string): boolean {
   const normalized = collapseWhitespace(text).toLowerCase();
   return (
     isDirectPageSnapshotRequest(normalized) ||
-    /(分析|总结|提取).{0,8}(当前|本|这个|此)?页面/.test(normalized)
+    /(分析|总结|提取|解释|归纳|审查).{0,8}(当前|本|这个|此)?页面/.test(normalized) ||
+    /\b(analy[sz]e|review|explain|summari[sz]e) (this|the|current) page\b/.test(normalized)
   );
 }

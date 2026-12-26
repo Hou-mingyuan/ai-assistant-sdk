@@ -1,0 +1,355 @@
+<!doctype html>
+<html lang="zh-CN">
+    <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width,initial-scale=1" />
+        <title>差旅工作台 · 核对本页资料</title>
+        <style>
+            :root {
+                font-family: system-ui, 'Microsoft YaHei UI', sans-serif;
+                background: #f4f6fa;
+                color: #17233b;
+            }
+            body {
+                margin: 0;
+            }
+            #travel {
+                box-sizing: border-box;
+                margin: auto;
+                padding: 26px clamp(22px, 6vw, 88px) 90px;
+                max-width: 1440px;
+                font-size: 15px;
+                line-height: 1.65;
+                color: #15223b;
+            }
+            #travel * {
+                box-sizing: border-box;
+            }
+            #travel button {
+                font-family: inherit;
+                font-size: 14px;
+                font-weight: 580;
+                border: 0;
+                border-radius: 10px;
+                background: none;
+                cursor: pointer;
+                min-height: 42px;
+                color: #244ea0;
+            }
+            #travel button:focus-visible,
+            #travel textarea:focus-visible {
+                outline: 3px solid #6f94e5;
+                outline-offset: 3px;
+            }
+            #travel header,
+            #travel .bar,
+            #travel .actions,
+            #travel .sheet-title,
+            #travel .line,
+            #travel .row {
+                display: flex;
+                align-items: center;
+                gap: 12px;
+            }
+            #travel header {
+                border-bottom: 1px solid #d9e0ee;
+                padding-bottom: 19px;
+            }
+            #travel header b {
+                font-size: 16px;
+                letter-spacing: -0.02em;
+            }
+            #travel header span {
+                margin-left: auto;
+                color: #5e6c82;
+                font-size: 13px;
+            }
+            #travel article {
+                padding-top: clamp(24px, 6vh, 62px);
+                width: min(555px, calc(100% - 490px));
+            }
+            #travel h1 {
+                font-size: clamp(28px, 3vw, 40px);
+                line-height: 1.3;
+                margin: 0 0 8px;
+                letter-spacing: -0.045em;
+            }
+            #travel p {
+                margin: 0;
+                color: #566780;
+            }
+            #travel .sheet {
+                background: white;
+                border-radius: 18px;
+                padding: 20px 23px 18px;
+                margin: 22px 0 18px;
+                border: 1px solid #dce3ef;
+                box-shadow: 0 6px 28px #253d6a05;
+            }
+            #travel .sheet-title {
+                justify-content: space-between;
+                margin-bottom: 8px;
+            }
+            #travel .sheet-title b {
+                font-size: 15px;
+            }
+            #travel .scope {
+                border-radius: 6px;
+                color: #175e58;
+                background: #e2f4f0;
+                font-weight: 570;
+                font-size: 12px;
+                padding: 4px 9px;
+            }
+            #travel #public {
+                margin: 14px 0;
+            }
+            #travel #public .row {
+                border-left: 3px solid #3a927f;
+                padding-left: 12px;
+            }
+            #travel .row {
+                justify-content: space-between;
+                align-items: baseline;
+                gap: 6px;
+                flex-wrap: wrap;
+                padding: 6px 0;
+            }
+            #travel .row span {
+                color: #657186;
+                font-size: 14px;
+            }
+            #travel .row strong {
+                font-weight: 590;
+                font-variant-numeric: tabular-nums;
+            }
+            #travel #amount {
+                font-size: 22px;
+                font-weight: 650;
+                color: #152c60;
+                letter-spacing: -0.03em;
+            }
+            #travel .private {
+                border-top: 1px solid #e2e7ee;
+                padding-top: 13px;
+            }
+            #travel .private label {
+                display: flex;
+                align-items: center;
+                gap: 6px;
+                font-size: 13px;
+                font-weight: 560;
+                color: #465973;
+            }
+            #travel .private label span {
+                margin-left: auto;
+                font-size: 12px;
+                color: #69768b;
+                font-weight: 420;
+            }
+            #travel textarea {
+                border: 1px solid #e1e7ef;
+                border-radius: 9px;
+                resize: vertical;
+                display: block;
+                width: 100%;
+                padding: 9px 12px;
+                min-height: 42px;
+                font: 14px/1.55 system-ui;
+                font-family: inherit;
+                color: #475a77;
+                background: #f6f8fb;
+                margin-top: 8px;
+            }
+            #travel .actions {
+                flex-wrap: wrap;
+            }
+            #travel #ask {
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                gap: 10px;
+                background: #1d478f;
+                color: #fff;
+                min-height: 46px;
+                padding: 9px 19px;
+            }
+            #travel #ask:disabled {
+                opacity: 0.75;
+                cursor: wait;
+            }
+            #travel #ask:hover {
+                background: #143976;
+            }
+            #travel #change {
+                padding: 8px 13px;
+                border: 1px solid #d4ddec;
+                background: white;
+            }
+            #travel #change:hover {
+                background: #edf4ff;
+            }
+            #travel #status {
+                font-size: 14px;
+                color: #1d458d;
+                font-weight: 550;
+                min-height: 24px;
+                margin-top: 15px;
+            }
+            #travel footer {
+                margin-top: 7px;
+                font-size: 12.5px;
+                line-height: 1.65;
+                color: #5a6981;
+            }
+            #travel .demo-only-hidden {
+                display: none;
+            }
+            @media (min-width: 780px) and (max-width: 1050px) {
+                #travel {
+                    padding-inline: 20px;
+                }
+                #travel article {
+                    width: calc(100% - 504px);
+                }
+                #travel h1 {
+                    font-size: 26px;
+                }
+                #travel .sheet {
+                    padding: 16px;
+                }
+                #travel .private label {
+                    flex-wrap: wrap;
+                }
+            }
+            @media (max-width: 779px) {
+                #travel article {
+                    width: min(560px, 100%);
+                }
+            }
+            @media (max-width: 540px) {
+                #travel {
+                    padding: 18px 18px 94px;
+                }
+                #travel header {
+                    padding-bottom: 14px;
+                }
+                #travel header b {
+                    font-size: 15px;
+                }
+                #travel header span {
+                    font-size: 11.5px;
+                }
+                #travel article {
+                    padding-top: 22px;
+                }
+                #travel .sheet {
+                    margin: 15px 0;
+                    padding: 16px;
+                }
+                #travel h1 {
+                    font-size: 26px;
+                }
+                #travel .actions {
+                    gap: 8px;
+                }
+                #travel .row strong {
+                    font-size: 14px;
+                }
+                #travel .row span {
+                    font-size: 13px;
+                }
+                #travel #amount {
+                    font-size: 19px;
+                }
+                #travel #ask,
+                #travel #change {
+                    padding: 8px 12px;
+                    font-size: 14px;
+                }
+                #travel .private label span {
+                    font-size: 11px;
+                }
+                #travel form {
+                    margin: 0;
+                }
+                #travel #status,
+                #travel footer {
+                    padding-right: 56px;
+                }
+            }
+        </style>
+    </head>
+    <body>
+        <main id="travel">
+            <header>
+                <svg viewBox="0 0 36 36" width="35" height="35" aria-hidden="true">
+                    <rect width="36" height="36" rx="10" fill="#214578" />
+                    <g stroke="white" fill="none" stroke-width="1.7" stroke-linejoin="round">
+                        <rect x="8" y="13" width="20" height="14" rx="3" />
+                        <path d="M14 13v-3a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v3m-14 6h20M18 18v3" />
+                    </g>
+                </svg>
+                <b>差旅工作台</b><span>本机演示 · 合成资料</span>
+            </header>
+            <article>
+                <h1>出差申请 · 苏州</h1>
+                <p>只把需要的几行发给小助手。你可以先删掉金额，再问这次有几人同行。</p>
+                <section class="sheet">
+                    <div class="sheet-title">
+                        <b>申请详情</b><span class="scope">可选正文</span>
+                    </div>
+                    <div id="public">
+                        <div class="row">
+                            <span>目的地</span> <strong>苏州 · 客户现场交付</strong>
+                        </div>
+                        <div class="row">
+                            <span>人员与住宿</span> <strong>3 人同行，住 2 晚</strong>
+                        </div>
+                        <div class="row">
+                            <span>预计住宿费</span> <strong id="amount">2,160.00 元</strong>
+                        </div>
+                        <div hidden>HIDDEN-DEMO</div>
+                        <div class="demo-only-hidden">COLLAPSED-DEMO</div>
+                        <div aria-hidden="true" hidden>ARIA-DEMO</div>
+                        <script type="application/json">
+                            { "fixture": "SCRIPT-DEMO" }
+                        </script>
+                        <div class="private" data-ai-private>
+                            <label for="internal"
+                                ><svg
+                                    width="16"
+                                    height="16"
+                                    viewBox="0 0 20 20"
+                                    fill="none"
+                                    stroke="currentColor"
+                                    stroke-width="1.5"
+                                    aria-hidden="true"
+                                >
+                                    <rect x="4" y="8" width="12" height="9" rx="2" />
+                                    <path d="M7 8V6a3 3 0 0 1 6 0v2m-3 3v3" />
+                                </svg>
+                                内部备注<span>仅本机，不附上</span></label
+                            >
+                            <textarea id="internal" rows="1" autocomplete="off">
+请先与项目经理核对预算。</textarea>
+                        </div>
+                    </div>
+                </section>
+                <div class="actions">
+                    <button type="button" class="assistant-loader-fab" id="ask">
+                        问小助手 <span aria-hidden="true">↗</span>
+                    </button>
+                    <button type="button" class="assistant-loader-fab" id="change">
+                        修改示例金额
+                    </button>
+                </div>
+                <p id="status" role="status">点击“问小助手”只会打开草稿。</p>
+                <footer>
+                    点“本页资料”核对文字，再点“附到本轮”。确认后再发送，也可以选择“不带资料”。
+                </footer>
+            </article>
+        </main>
+        <script type="module" src="/src/page-review.ts"></script>
+    </body>
+</html>

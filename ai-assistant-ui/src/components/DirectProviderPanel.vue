@@ -255,7 +255,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import AssistantIcon from './AssistantIcon.vue';
 import {
   createCustomProvider,
@@ -273,8 +273,7 @@ import {
   protocolShortLabel,
 } from '../composables/directProviderUi';
 import DirectRelayToggle from './DirectRelayToggle.vue';
-import { discoverUpstreamModels } from '../utils/api';
-import { fetchProviderModels } from '../utils/directOpenAi';
+import { useProviderDiscovery } from '../composables/useProviderDiscovery';
 
 const props = defineProps<{
   providers: DirectProviderConfig[];
@@ -315,7 +314,6 @@ function onToggleProxy(checked: boolean) {
 
 const showAddPicker = ref(false);
 const showKey = ref(false);
-const fetchingModels = ref(false);
 const manualModelInput = ref('');
 
 const current = computed(
@@ -416,63 +414,22 @@ function toggleModel(modelId: string) {
   });
 }
 
-async function fetchModelsForCurrent() {
-  if (!current.value || !current.value.baseUrl.trim() || fetchingModels.value) return;
-  fetchingModels.value = true;
-  const { id, baseUrl, protocol, apiKey } = current.value;
-  emit('status', { ok: true, text: '' });
-  try {
-    const relayUrl = isProxyChecked.value ? effectiveRelayUrl.value : '';
-    const res = relayUrl
-      ? await discoverUpstreamModels(
-          relayUrl,
-          {
-            protocol: current.value.protocol,
-            baseUrl: current.value.baseUrl,
-            apiKey: current.value.apiKey,
-          },
-          effectiveRelayToken.value || undefined,
-        )
-      : await fetchProviderModels(
-          current.value.protocol,
-          current.value.baseUrl,
-          current.value.apiKey,
-        );
-    if (
-      current.value?.id !== id ||
-      current.value.baseUrl !== baseUrl ||
-      current.value.protocol !== protocol ||
-      current.value.apiKey !== apiKey
-    )
-      return;
-    if (res.success) {
-      const availableModels = Array.from(
-        new Set([...res.models, ...current.value.models].filter(Boolean)),
-      );
-      const models = current.value.models.length
-        ? current.value.models
-        : availableModels.slice(0, 1);
-      patchCurrent({
-        availableModels,
-        models,
-        activeModel: current.value.activeModel || models[0] || '',
-      });
-      emit('status', {
-        ok: true,
-        text: props.isZh
-          ? `连接成功，获取到 ${res.models.length} 个模型${relayUrl ? '（后端代理）' : ''}`
-          : `Connected (${res.models.length} models${relayUrl ? ' via backend relay' : ''})`,
-      });
-    } else {
-      emit('status', {
-        ok: false,
-        text: res.error || (props.isZh ? '获取模型失败' : 'Failed to fetch models'),
-      });
-    }
-  } finally {
-    fetchingModels.value = false;
-  }
-}
+const { fetchingModels, fetchModelsForCurrent } = useProviderDiscovery(
+  current,
+  isProxyChecked,
+  effectiveRelayUrl,
+  effectiveRelayToken,
+  () => props.isZh,
+  patchCurrent,
+  (ok, text) => emit('status', { ok, text }),
+);
+watch(
+  () => current.value?.id,
+  () => {
+    showKey.value = false;
+    manualModelInput.value = '';
+  },
+);
 </script>
 
 <style scoped>

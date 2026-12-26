@@ -5,6 +5,7 @@ import type { AiAssistantOptions } from '../types/options';
 
 export interface LauncherView {
   open(): Promise<void>;
+  prepareDraft(text: string): boolean;
   close(): void;
   destroy(): void;
 }
@@ -33,6 +34,9 @@ export function mountLauncher(options: AiAssistantOptions): LauncherView {
       async open() {
         panel.isOpen = true;
         await nextTick();
+      },
+      prepareDraft(text) {
+        return panel.prepareDraft(text);
       },
       close() {
         panel.isOpen = false;

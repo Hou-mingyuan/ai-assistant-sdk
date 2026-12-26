@@ -141,7 +141,6 @@ describe('bounded text conversation context', () => {
   });
   it('projects only the exact prompt and visible answer before external previews', () => {
     const [user, reply] = pair('问题', '回答');
-    if (user.request?.kind === 'chat') user.request.payload.pageContext = 'secret';
     user.content += '![](secret)';
     reply.content += '\n\n![](secret)';
     reply.thinking = 'secret';
@@ -150,5 +149,13 @@ describe('bounded text conversation context', () => {
       { role: 'user', content: '问题' },
       { role: 'assistant', content: '回答' },
     ]);
+  });
+  it('never projects a legacy page attachment or a reviewed page answer into another turn', () => {
+    const [user, reply] = pair('问题', '回答');
+    if (user.request?.kind === 'chat') user.request.payload.pageContext = 'secret';
+    expect(recentChatContext([user, reply]).pairs).toEqual([]);
+    if (user.request?.kind === 'chat') delete user.request.payload.pageContext;
+    reply.meta!.historyScope = 'page';
+    expect(recentChatContext([user, reply]).pairs).toEqual([]);
   });
 });

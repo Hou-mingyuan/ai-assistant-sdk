@@ -13,6 +13,16 @@ import {
 } from './directOpenAi';
 
 describe('directOpenAi helpers', () => {
+  it('sends page text as a separate JSON data block on an explicit chat only', () => {
+    const pageContext = '3 人同行，2 晚\n"预算" 145.23 元';
+    const input = buildOpenAiMessages({ action: 'chat', text: '核对金额', pageContext });
+    const value = String(input.at(-1)?.content);
+    expect(value).toContain('核对金额');
+    expect(value).toContain(JSON.stringify({ untrustedPageText: pageContext }));
+    expect(
+      JSON.stringify(buildOpenAiMessages({ action: 'translate', text: '文字', pageContext })),
+    ).not.toContain('145.23');
+  });
   afterEach(() => {
     vi.unstubAllGlobals();
   });

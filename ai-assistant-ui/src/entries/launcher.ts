@@ -6,6 +6,8 @@ export interface AssistantLauncher {
   preload(): Promise<boolean>;
   /** Open the panel once. Returns false if closed, disposed, superseded or unavailable. */
   open(): Promise<boolean>;
+  /** Offer an editable question. Never overwrite existing input, send, read or modify the page. */
+  openDraft(text: string): Promise<boolean>;
   close(): void;
   destroy(): void;
 }
@@ -99,9 +101,16 @@ export function createAssistantLauncher(options: AiAssistantOptions = {}): Assis
       });
     return opening;
   }
+  async function openDraft(text: string) {
+    if (typeof text !== 'string' || !text.trim()) return false;
+    const result = open();
+    const at = generation;
+    return !!((await result) && at === generation && sameOwner() && view?.prepareDraft(text));
+  }
   return {
     preload: () => (live() ? load().then(live, () => false) : Promise.resolve(false)),
     open,
+    openDraft,
     close,
     destroy,
   };

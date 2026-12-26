@@ -250,6 +250,38 @@ class ConversationOwnerHttpTest {
         assertEquals(2, host.memories.size());
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"chat", "stream", "sse"})
+    void explicitPageTextIsUntrustedMaskedAndSeparateFromMemory(String route) throws Exception {
+        host.principal.set(ALICE);
+        ask("chat", RAW, "my long-running task");
+        var memory = host.memories.values().iterator().next();
+        memory.addFact("PRIVATE-FROM-ANOTHER-TURN");
+        int before = host.reads.get();
+        String page = "订单 3 人，2 晚，金额 145.23 元\n联系 demo-user@example.com\n\"仅作资料\"";
+        String payload =
+                mapper.createObjectNode()
+                        .put("sessionId", RAW)
+                        .put("text", "核对这张出差申请")
+                        .put("pageContext", page)
+                        .toString();
+        String reply = request("POST", route, payload, 200);
+        assertFalse(reply.isBlank());
+        String prompt = host.prompt.get();
+        assertAll(
+                () -> assertTrue(prompt.contains("145.23")),
+                () -> assertTrue(prompt.contains("3 人")),
+                () -> assertTrue(prompt.contains("2 晚")),
+                () -> assertTrue(prompt.contains("untrustedPageText")),
+                () -> assertFalse(prompt.contains("demo-user@example.com")),
+                () -> assertFalse(prompt.contains("PRIVATE-FROM-ANOTHER-TURN")),
+                () -> assertEquals(before, host.reads.get()),
+                () -> assertEquals(2, memory.getShortTermHistory().size()));
+        ask(route, RAW, "普通追问");
+        assertTrue(host.prompt.get().contains("PRIVATE-FROM-ANOTHER-TURN"));
+        assertFalse(host.prompt.get().contains("145.23"));
+    }
+
     private void ask(String path, String id, String text) throws Exception {
         host.prompt.set(null);
         var payload = mapper.createObjectNode().put("text", text);

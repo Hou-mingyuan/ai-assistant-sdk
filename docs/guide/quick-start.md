@@ -89,6 +89,46 @@ console.log(reply.result)
 
 页面出现代理错误时，先检查 Service 的 `/ai-assistant/health`、Vite 代理地址与 `baseUrl`，不要为本地演示放宽公网 CORS。生产接入请看 [生产上线清单](./production-checklist)。
 
+## 核对页面资料
+
+在有正文的页面上输入“请分析当前页面，核对金额和人数”。第一次发送时请先看“本页资料”。点“附到本轮”后仍能移除，只有再次发送才会把核对后的文字随问题交给模型。点“不带资料”可只发问题。Demo 服务返回固定内容，适合核对发送过程。
+
+为已有业务页面接入时，先指定允许分享的正文。以下示例只提供报销摘要，排除内部备注。选区不能为空。明确配置空数组可关闭页面正文提取，选择器没有匹配也不会扩大范围。
+
+```html
+<section id="expense-summary">
+  <p>上海出差，2 人，住宿 3 晚，合计 1,800 元。</p>
+  <p data-ai-private>内部备注，仅在本页查看。</p>
+</section>
+```
+
+在 Vue 组件的 `<script setup lang="ts">` 内创建一个启动器。将业务按钮绑定到 `askAboutExpense`，避免与之前的悬浮实例重复挂载。
+
+```ts
+import { onBeforeUnmount } from 'vue'
+import { createAssistantLauncher } from '@ai-assistant/vue/launcher'
+
+const helper = createAssistantLauncher({
+  baseUrl: '/ai-assistant',
+  locale: 'zh',
+  pageContextBlocks: [{ selector: '#expense-summary', label: '报销摘要' }],
+})
+
+function askAboutExpense() {
+  return helper.openDraft('请分析当前页面，核对金额和人数')
+}
+
+onBeforeUnmount(() => helper.destroy())
+```
+
+`openDraft` 返回的布尔值表示是否放入了新草稿。已有文字、正在处理附件、登录身份改变等情况下可能返回 `false`。请保留用户已有的输入。涉及登录切换的页面应同步更新响应式 `scopeKey`，或销毁旧实例再创建。
+
+普通问题默认不附加正文。设置 `pageContextMinUserChars` 可减少简短问题旁的入口。每块默认最多 3,000 个 UTF-16 单元，合计默认 6,000，界面最高 12,000。可分别用 `pageContextMaxCharsPerBlock` 和 `pageContextMaxTotalChars` 调低。启用 `smartPageContext` 时，已配置的正文还有余量才附上网站来源和页面标题。页面标题也可能含敏感信息。
+
+用户可以先改写或移除待发送的文字。修改问题会清除选择。若确认或发送前正文或网址已变化，请重新核对。页面资料不会进入组件的持久化聊天记录。后端的日志、模型供应商的保留策略及宿主自定义存储需要单独管理。直接使用 HTTP 接口的宿主负责在传入 `pageContext` 前取得用户确认。
+
+只想在本机查看页面时使用 `/page`。本地快照可能显示可见表单的值。“本页资料”提取正文时会跳过表单值、可编辑区、助手本身、带 `data-ai-private` 或 `data-ai-context-ignore` 的区域。若内容不应出现在浏览器中，服务端也应限制其返回。
+
 ## 已有 Spring Boot 后端或已核验的内部包
 
 - **已有 Spring Boot 3 Servlet Web 宿主**：宿主需显式依赖 `spring-boot-starter-web`，以及提供 `WebClient` 的 `spring-boot-starter-webflux` 或等效依赖。两项对 SDK 都是可选依赖，不会由 Starter 自动带入；只有 Servlet Web 依赖时，`WebClient` 缺失会让自动配置不生效。两者并存时，Spring Boot 默认仍按 Servlet Web 启动。以 [`ai-assistant-demo/pom.xml`](https://github.com/Hou-mingyuan/ai-assistant-sdk/blob/main/ai-assistant-demo/pom.xml) 的版本管理为参考（Boot `3.5.16`、Spring Framework `6.2.19-ltslab.1`，及其中的 Netty/Jackson 等版本配置）；使用 Boot 父 POM 时设置 `spring-framework.version`，自行导入 BOM 时在 Boot BOM 前导入对应 Framework BOM。先按第 1 步安装回移补丁，再在相同源码运行 `mvn -B -pl ai-assistant-server -am -DskipTests install`，将 Starter 安装到本机 Maven 仓库。宿主添加 `com.aiassistant:ai-assistant-spring-boot-starter` 并使用刚安装的版本，这不是发布。启用 `ai-assistant.provider: demo` 后，前端走相同路径。

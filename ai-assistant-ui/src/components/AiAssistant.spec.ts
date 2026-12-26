@@ -524,7 +524,7 @@ describe('AiAssistant streamlined widget', () => {
       await wrapper.find('.ai-conn-secret-wrap input.ai-conn-input').setValue('sk-byok-relay');
       await wrapper.find('.ai-conn-mini-btn').trigger('click');
       await flushPromises();
-      expect(wrapper.find('.ai-conn-status').text()).toContain('后端代理');
+      expect(wrapper.find('.ai-conn-status').text()).toContain('后端转发');
 
       const gpt54MiniChip = wrapper
         .findAll('.ai-conn-chip')

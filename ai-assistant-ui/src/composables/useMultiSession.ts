@@ -1,7 +1,7 @@
 /** 多会话标签页管理：创建/切换/删除/分叉会话，localStorage 持久化。 */
 import { ref, onUnmounted, getCurrentInstance } from 'vue';
 import { persistableChatHistory, type PersistableChatMessage } from './useChatHistoryPersistence';
-import { isDatabaseQuestion } from './privateDatabaseHistory';
+import { isDatabaseQuestion, isPageTurn } from './privateDatabaseHistory';
 
 export interface SessionEntry {
   id: string;
@@ -54,7 +54,17 @@ export function useMultiSession(storageKey = STORAGE_KEY, canPersist = () => tru
     return input
       .map((session) => ({
         ...session,
-        title: isDatabaseQuestion(session.title ?? '') ? '' : session.title,
+        title:
+          typeof session.title !== 'string' ||
+          isDatabaseQuestion(session.title) ||
+          session.messages.some(
+            (m) =>
+              isValidSessionMessage(m) &&
+              isPageTurn(m) &&
+              session.title.startsWith(m.content.slice(0, 20)),
+          )
+            ? ''
+            : session.title,
         messages: cleanMessages(session.messages),
       }))
       .slice(0, MAX_SESSIONS);
