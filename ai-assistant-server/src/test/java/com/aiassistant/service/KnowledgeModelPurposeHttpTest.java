@@ -15,6 +15,7 @@ import com.aiassistant.knowledge.KnowledgeService;
 import com.aiassistant.observability.ExecutionProgress;
 import com.aiassistant.routing.ModelRouter;
 import com.aiassistant.service.llm.KnowledgeModelPolicy;
+import com.aiassistant.service.llm.KnowledgeOutputLimitException;
 import com.aiassistant.service.llm.OpenAiCompatibleChatClient;
 import com.aiassistant.service.llm.UpstreamConfigResolver;
 import com.aiassistant.service.llm.UpstreamTarget;
@@ -178,6 +179,8 @@ class KnowledgeModelPurposeHttpTest {
                         List.of(interceptor),
                         null)) {
             owner.set(fixture);
+            // Provider reasoning is separate from both the proposal and the review JSON.
+            fixture.replies = requestBody -> supportedReply(requestBody, true);
             fixture.knowledgeProperties
                     .getGrounding()
                     .setReviewModel(explicitReviewModel ? REVIEW_MODEL : "");
@@ -686,6 +689,41 @@ class KnowledgeModelPurposeHttpTest {
         }
     }
 
+    @ParameterizedTest
+    @CsvSource({"false,1", "false,2", "true,1", "true,2"})
+    void evenValidJsonCannotPublishWhenProviderReportsTruncation(boolean relay, int stage)
+            throws Exception {
+        try (var fixture = new Fixture(settings -> settings.setClientUpstreamAllowPrivate(relay))) {
+            if (relay) {
+                request.addHeader(UpstreamConfigResolver.HEADER_PROTOCOL, "openai");
+                request.addHeader(
+                        UpstreamConfigResolver.HEADER_BASE_URL,
+                        fixture.server.url("/v1").toString());
+                request.addHeader(UpstreamConfigResolver.HEADER_API_KEY, "simulator-key");
+                request.addHeader(UpstreamConfigResolver.HEADER_MODEL, "simulator-model");
+            }
+            var turn = new AtomicInteger();
+            fixture.replies =
+                    request -> {
+                        var response = supportedReply(request);
+                        if (turn.incrementAndGet() == stage) {
+                            response.setBody(
+                                    response.getBody()
+                                            .readUtf8()
+                                            .replace("\"stop\"", "\"length\""));
+                        }
+                        return response;
+                    };
+            var failure =
+                    assertThrows(KnowledgeOutputLimitException.class, () -> fixture.answer(null));
+            assertEquals(HttpStatus.BAD_GATEWAY, failure.getStatusCode());
+            assertFalse(failure.toString().contains(QUOTE));
+            assertEquals(stage, fixture.server.getRequestCount());
+            assertEquals("claims_model_checked", fixture.answer(null).groundingStatus());
+            assertEquals(stage + 2, fixture.server.getRequestCount());
+        }
+    }
+
     private static void purposeSettings(AiAssistantProperties properties) {
         properties.getKnowledgeModels().getAnswer().setModel(PURPOSE_ANSWER_MODEL);
         properties.getKnowledgeModels().getReview().setModel(PURPOSE_REVIEW_MODEL);
@@ -725,6 +763,10 @@ class KnowledgeModelPurposeHttpTest {
     }
 
     private static MockResponse supportedReply(RecordedRequest request) {
+        return supportedReply(request, false);
+    }
+
+    private static MockResponse supportedReply(RecordedRequest request, boolean reasoning) {
         try {
             var body = JSON.readTree(request.getBody().clone().readUtf8());
             if (!userText(body).startsWith("{")) {
@@ -750,19 +792,25 @@ class KnowledgeModelPurposeHttpTest {
                         .put("source", context.path("sources").get(0).path("citation").asText())
                         .put("quote", QUOTE);
             }
-            return textReply(content.toString());
+            return textReply(content.toString(), reasoning);
         } catch (Exception failure) {
             throw new AssertionError("Invalid actual knowledge model request", failure);
         }
     }
 
     private static MockResponse textReply(String content) {
+        return textReply(content, false);
+    }
+
+    private static MockResponse textReply(String content, boolean reasoning) {
         var envelope = JSON.createObjectNode();
-        envelope.putArray("choices")
-                .addObject()
-                .put("finish_reason", "stop")
-                .putObject("message")
-                .put("content", content);
+        var message =
+                envelope.putArray("choices")
+                        .addObject()
+                        .put("finish_reason", "stop")
+                        .putObject("message")
+                        .put("content", content);
+        if (reasoning) message.put("reasoning_content", "private-draft");
         envelope.putObject("usage").put("prompt_tokens", 7).put("completion_tokens", 3);
         return new MockResponse()
                 .addHeader("Content-Type", "application/json")

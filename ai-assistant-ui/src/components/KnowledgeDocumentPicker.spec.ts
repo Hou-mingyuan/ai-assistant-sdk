@@ -146,6 +146,43 @@ describe('choosing one source for knowledge answers', () => {
       expect(request).toHaveBeenCalledTimes(3);
     },
   );
+  it('keeps the question, date and document until an explicit retry after a length stop', async () => {
+    const w = view();
+    await select(w);
+    const date = w.get<HTMLInputElement>('input[type=date]');
+    await date.setValue('2025-08-10');
+    await draft(w).setValue(question);
+    request.mockResolvedValueOnce(
+      Response.json(
+        { errorCode: 'KNOWLEDGE_OUTPUT_LIMIT', message: 'private-partial' },
+        { status: 502 },
+      ),
+    );
+    await w.get('.ai-send').trigger('click');
+    await flushPromises();
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(w.get('.ai-kb-hint').text()).toContain(copy.outputLimit);
+    expect(w.text()).not.toContain('private-partial');
+    expect(w.findAll('.ai-kb-turn')).toHaveLength(0);
+    expect(draft(w).element.value).toBe(question);
+    expect(date.element.value).toBe('2025-08-10');
+    expect(w.get('.ai-kb-pick-toggle').text()).toContain('v3');
+    request.mockResolvedValueOnce(Response.json(result));
+    await w.get('.ai-kb-hint button').trigger('click');
+    await flushPromises();
+    expect(request).toHaveBeenCalledTimes(3);
+    expect(request.mock.calls[2]?.[0]).toBe(
+      '/svc/knowledge/documents/' + first.id + '/versions/3/answer',
+    );
+    expect(JSON.parse(String(request.mock.calls[2]?.[1]?.body))).toEqual({
+      question,
+      collection: 'finance',
+      asOf: '2025-08-10',
+    });
+    expect(w.get('.ai-kb-answer').text()).toContain('123');
+    expect(w.text()).not.toContain(copy.outputLimit);
+  });
+
   it('keeps invalid versions disabled when reselected from an earlier answer', async () => {
     const w = view();
     await select(w);

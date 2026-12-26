@@ -82,6 +82,50 @@ class BlockingLlmCallExecutorTest {
     }
 
     @Test
+    void knowledgeLengthStopDoesNotRetryRotateKeysOrChangeOrdinaryChat() {
+        var client = mock(ChatCompletionClient.class);
+        String raw =
+                """
+                {"choices":[{"finish_reason":"length","message":{"content":"partial"}}]}
+                """;
+        when(client.completeRaw(any(), anyString())).thenReturn(raw);
+        var rotator = mock(ApiKeyRotator.class);
+        when(rotator.nextKey()).thenReturn("key-A");
+        var router = mock(ModelRouter.class);
+        var outcome = new AtomicReference<AuditEvent.Outcome>();
+        var executor =
+                new BlockingLlmCallExecutor(
+                        simpleRequestBuilder(),
+                        rotator,
+                        client,
+                        postProcessor(),
+                        noopToolLoop(client),
+                        router,
+                        null,
+                        (op, model, p, c, ms, result) -> outcome.set(result));
+        assertThatThrownBy(
+                        () ->
+                                executor.execute(
+                                        "system",
+                                        "query",
+                                        null,
+                                        "knowledge_answer",
+                                        "primary",
+                                        (List<String>) null))
+                .isInstanceOf(KnowledgeOutputLimitException.class)
+                .hasMessageNotContaining("partial");
+        verify(client, times(1)).completeRaw(any(), anyString());
+        verify(router, never()).nextFallback(anyString());
+        verify(rotator, never()).markFailed(anyString());
+        assertThat(outcome.get()).isEqualTo(AuditEvent.Outcome.ERROR);
+        assertThat(
+                        executor.execute(
+                                "system", "query", null, "chat", "primary", (List<String>) null))
+                .isEqualTo("partial");
+        assertThat(outcome.get()).isEqualTo(AuditEvent.Outcome.SUCCESS);
+    }
+
+    @Test
     void primaryFailureFallsBackToSecondaryModelAndSucceeds() {
         ChatCompletionClient client = mock(ChatCompletionClient.class);
         when(client.completeRaw(argMatcherModel("primary"), anyString()))

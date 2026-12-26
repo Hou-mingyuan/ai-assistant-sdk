@@ -23,12 +23,16 @@ public final class KnowledgeAnswerService {
                     + "只用sources中能直接支持的事实回答question；证据不足时明确说当前知识库没有足够依据，不得猜测。"
                     + "关键事实使用对应的[来源1]、[来源2]等编号标注，编号只能来自sources的citation字段。"
                     + "不输出未经证据支持的数字和结论，不把证据的存在描述为已经验证答案正确。"
-                    + "直接用问题的语言回答；不要自行补充外部知识，也不要列出JSON内容。";
+                    + "用问题的语言，只回答所问。优先摘录能直接回答的原句，保留原文措辞、标点、适用条件、否定和例外。"
+                    + "每句末尾紧跟引用。通常一句即可，答完即停。不要加开场白、无关背景、相邻类别、推算、外部知识或JSON。"
+                    + "问组成、期间或多项对比时，逐项列全对应名称或数值，勿用范围或举例代替清单。缺少依据的项要说清楚。"
+                    + "读表要对齐行名、列名和日期，分清合计和分项、余额和变动。按原文保留单位、币种、正负号与精度，不换算。";
     static final String NO_EVIDENCE = "当前知识库没有找到可支持此问题的依据，请调整问题或补充相关文档。";
     private static final String NO_DOCUMENT_EVIDENCE = "在所选资料中没有找到可用依据。请调整问题、核对适用日期或更换资料。";
     private static final int MAX_ANSWER_SOURCES = 6;
     private static final String GROUNDING_LIMITATION =
-            "Evidence was provided to the model; claim support and citation accuracy have not been independently verified";
+            "Evidence was provided to the model; claim support and citation accuracy have not been"
+                    + " independently verified";
     private final KnowledgeService knowledge;
     private final LlmService llm;
     private final UpstreamConfigResolver upstreamResolver;

@@ -522,6 +522,62 @@ describe('knowledge chat', () => {
     expect(input.element.value).toBe(rule);
     expect(fetchMock).toHaveBeenCalledOnce();
   });
+  it.each([true, false])(
+    'waits for the draft choice before offering retry (keep=%s)',
+    async (keep) => {
+      fetchMock
+        .mockResolvedValueOnce(Response.json(checked))
+        .mockResolvedValueOnce(
+          Response.json({ errorCode: 'KNOWLEDGE_OUTPUT_LIMIT' }, { status: 502 }),
+        )
+        .mockResolvedValueOnce(Response.json(checked));
+      const { wrapper, input, send } = open();
+      await input.setValue(rule);
+      await send();
+      await flushPromises();
+      const next = '只问餐费限额';
+      await input.setValue(next);
+      await send();
+      await flushPromises();
+      expect(wrapper.get('.ai-kb-hint button').text()).toBe(props.copy.again);
+      await wrapper.get('.ai-kb-actions button').trigger('click');
+      expect(wrapper.find('.ai-kb-hint button').exists()).toBe(false);
+      await wrapper.findAll('.ai-kb-replace button')[keep ? 0 : 1]!.trigger('click');
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(input.element.value).toBe(keep ? next : rule);
+      if (keep) {
+        await wrapper.get('.ai-kb-hint button').trigger('click');
+        await flushPromises();
+        expect(fetchMock).toHaveBeenCalledTimes(3);
+        expect(fetchMock.mock.calls[2]![1]!.body).toBe(fetchMock.mock.calls[1]![1]!.body);
+      } else {
+        expect(wrapper.text()).not.toContain(props.copy.outputLimit);
+        expect(wrapper.find('.ai-kb-hint button').exists()).toBe(false);
+      }
+    },
+  );
+  it('lets the user narrow a long question without repeating an earlier request', async () => {
+    const { wrapper, input, send } = open();
+    fetchMock.mockResolvedValueOnce(
+      Response.json({ errorCode: 'KNOWLEDGE_OUTPUT_LIMIT' }, { status: 502 }),
+    );
+    await input.setValue(rule);
+    await send();
+    await flushPromises();
+    expect(input.element.value).toBe(rule);
+    expect(wrapper.text()).toContain(props.copy.outputLimit);
+    await input.setValue('只问住宿');
+    expect(wrapper.text()).not.toContain(props.copy.outputLimit);
+    expect(wrapper.find('.ai-kb-hint button').exists()).toBe(false);
+    expect(fetchMock).toHaveBeenCalledOnce();
+    fetchMock.mockResolvedValueOnce(Response.json({ message: 'private detail' }, { status: 502 }));
+    await send();
+    await flushPromises();
+    expect(wrapper.text()).toContain(props.copy.failure);
+    expect(wrapper.text()).not.toContain('private detail');
+    expect(input.element.value).toBe('只问住宿');
+  });
+
   it('ignores a late cancelled answer while retrying, preserving the original draft on error', async () => {
     let resolve!: (r: Response) => void;
     fetchMock

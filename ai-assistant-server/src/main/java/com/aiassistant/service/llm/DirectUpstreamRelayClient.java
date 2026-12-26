@@ -227,7 +227,9 @@ public class DirectUpstreamRelayClient {
                 if (boundary != null) {
                     boundary.check();
                 }
-                return task.callback(() -> extractBlockingResponse(target.protocol(), raw));
+                boolean knowledge = boundary != null || requestedOutputTokens != null;
+                return task.callback(
+                        () -> extractBlockingResponse(target.protocol(), raw, knowledge));
             } catch (RuntimeException failure) {
                 task.checkFailure(failure);
                 if (boundary != null) {
@@ -383,7 +385,8 @@ public class DirectUpstreamRelayClient {
                                         .switchIfEmpty(
                                                 Flux.error(
                                                         new IllegalStateException(
-                                                                "Upstream returned no assistant text")))
+                                                                "Upstream returned no assistant"
+                                                                        + " text")))
                                         .concatWith(
                                                 Flux.defer(
                                                         () -> {
@@ -983,7 +986,8 @@ public class DirectUpstreamRelayClient {
         return body;
     }
 
-    private String extractBlockingResponse(String protocol, String raw) {
+    private String extractBlockingResponse(String protocol, String raw, boolean knowledge) {
+        if (knowledge) return KnowledgeModelResponse.answerText(protocol, raw);
         if (raw == null || raw.isBlank()) {
             return "";
         }

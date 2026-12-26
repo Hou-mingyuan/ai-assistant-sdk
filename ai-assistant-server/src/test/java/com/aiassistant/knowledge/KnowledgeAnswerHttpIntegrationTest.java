@@ -303,6 +303,127 @@ class KnowledgeAnswerHttpIntegrationTest {
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"server", "openai", "openai-responses", "anthropic", "gemini"})
+    void outputLimitDiscardsPartialAnswerAndAllowsExplicitRetry(String provider) throws Exception {
+        boolean relay = !provider.equals("server");
+        String protocol = relay ? provider : "openai";
+        String partial = "private-partial [来源1]";
+        var raw = (ObjectNode) mapper.readTree(jsonReply(protocol, partial).getBody().readUtf8());
+        switch (protocol) {
+            case "openai-responses" -> {
+                raw.put("status", "incomplete");
+                raw.putObject("incomplete_details").put("reason", "max_output_tokens");
+            }
+            case "anthropic" -> raw.put("stop_reason", "max_tokens");
+            case "gemini" ->
+                    ((ObjectNode) raw.at("/candidates/0")).put("finishReason", "MAX_TOKENS");
+            default -> ((ObjectNode) raw.at("/choices/0")).put("finish_reason", "length");
+        }
+        try (var upstream = new MockWebServer()) {
+            upstream.start();
+            var assistant = new AiAssistantProperties();
+            assistant.setProvider("openai");
+            assistant.setApiKey("simulator-only");
+            assistant.setBaseUrl(upstream.url("/v1").toString());
+            assistant.setClientUpstreamAllowPrivate(relay);
+            assistant.setLlmMaxRetries(0);
+            var client = new OpenAiCompatibleChatClient(assistant);
+            try {
+                var llm =
+                        LlmService.builder()
+                                .properties(assistant)
+                                .chatCompletionClient(client)
+                                .upstreamRelayClient(
+                                        new DirectUpstreamRelayClient(
+                                                null, assistant, null, mapper))
+                                .build();
+                var settings = knowledgeProperties();
+                settings.setAllowClientUpstream(relay);
+                var store = knowledge(settings);
+                var doc =
+                        store.ingest(
+                                new KnowledgeModels.Scope("default", "alice"),
+                                null,
+                                "policy.txt",
+                                "住宿报销上限600元。",
+                                null);
+                var api = mvc(store, llm, assistant, settings);
+                for (String path :
+                        List.of(
+                                "/answer",
+                                "/documents/"
+                                        + doc.id()
+                                        + "/versions/"
+                                        + doc.version()
+                                        + "/answer")) {
+                    upstream.enqueue(
+                            new MockResponse()
+                                    .addHeader("Content-Type", "application/json")
+                                    .setBody(raw.toString()));
+                    upstream.enqueue(jsonReply(protocol, "住宿报销上限600元。[来源1]"));
+                    var request =
+                            post("/ai-assistant/knowledge" + path)
+                                    .principal(() -> "alice")
+                                    .contentType("application/json")
+                                    .content("{\"question\":\"住宿报销上限\"}");
+                    if (relay) {
+                        request.header("X-AI-Upstream-Protocol", protocol)
+                                .header("X-AI-Upstream-Base-Url", upstream.url("/v1").toString())
+                                .header("X-AI-Upstream-Key", "simulator-client-key")
+                                .header("X-AI-Upstream-Model", "simulator-client-model");
+                    }
+                    int count = upstream.getRequestCount();
+                    var failure =
+                            api.perform(request)
+                                    .andExpect(status().isBadGateway())
+                                    .andExpect(
+                                            jsonPath("$.errorCode").value("KNOWLEDGE_OUTPUT_LIMIT"))
+                                    .andExpect(jsonPath("$.status").value(502))
+                                    .andExpect(jsonPath("$.answer").doesNotExist())
+                                    .andExpect(jsonPath("$.evidence").doesNotExist())
+                                    .andReturn()
+                                    .getResponse()
+                                    .getContentAsString(StandardCharsets.UTF_8);
+                    assertFalse(failure.contains("private-partial"));
+                    assertFalse(failure.contains("policy.txt"));
+                    assertEquals(count + 1, upstream.getRequestCount());
+                    api.perform(request)
+                            .andExpect(status().isOk())
+                            .andExpect(
+                                    jsonPath("$.answer")
+                                            .value(org.hamcrest.Matchers.containsString("600元")))
+                            .andExpect(jsonPath("$.evidence[0].documentId").value(doc.id()));
+                    assertEquals(count + 2, upstream.getRequestCount());
+                    if ("openai".equals(protocol)) {
+                        var onlyReasoning =
+                                new MockResponse()
+                                        .addHeader("Content-Type", "application/json")
+                                        .setBody(
+                                                """
+                                            {"choices":[{"finish_reason":"stop","message":{
+                                              "reasoning_content":"private-draft","content":""}}]}
+                                            """);
+                        upstream.enqueue(onlyReasoning);
+                        String rejected =
+                                api.perform(request)
+                                        .andExpect(status().isBadGateway())
+                                        .andExpect(jsonPath("$.answer").doesNotExist())
+                                        .andExpect(jsonPath("$.evidence").doesNotExist())
+                                        .andReturn()
+                                        .getResponse()
+                                        .getContentAsString(StandardCharsets.UTF_8);
+                        assertFalse(rejected.contains("private-draft"));
+                        assertFalse(rejected.contains("KNOWLEDGE_OUTPUT_LIMIT"));
+                        assertEquals(count + 3, upstream.getRequestCount());
+                    }
+                }
+            } finally {
+                client.destroy();
+            }
+        }
+    }
+
     private MockResponse jsonReply(String protocol, String text) throws Exception {
         ObjectNode body = mapper.createObjectNode();
         switch (protocol) {
