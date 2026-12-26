@@ -420,7 +420,7 @@ import { writeClipboardText } from '../composables/useMessageCopy';
 import { useThemePalette } from '../composables/useThemePalette';
 import { useThemePreference } from '../composables/useThemePreference';
 import { useRelativeTime } from '../composables/useRelativeTime';
-import { useAiMarkdownRenderer } from '../composables/useAiMarkdownRenderer';
+import { useDeferredChatRenderer } from '../composables/useDeferredChatRenderer';
 import { useBubbleRenderer } from '../composables/useBubbleRenderer';
 import { useCodeBlockActions } from '../composables/useCodeBlockActions';
 import { useQuickPromptOptions } from '../composables/useQuickPromptOptions';
@@ -529,7 +529,11 @@ const themePref = useThemePreference(computed(() => options.theme));
 const isDark = themePref.isDark;
 const toggleManualTheme = themePref.toggleManualTheme;
 const { formatRelativeTime } = useRelativeTime(t, () => options.locale || 'en');
-const { renderContent, clearRenderCache } = useAiMarkdownRenderer(t, options);
+const {
+  renderContent,
+  clearRenderCache,
+  prepare: prepareFormatting,
+} = useDeferredChatRenderer(t, options);
 const { quickPrompts } = useQuickPromptOptions(options);
 
 const wrapperRef = ref<HTMLElement>();
@@ -545,6 +549,12 @@ const knowledgeEpoch = ref(0);
 const knowledgeCopy = computed(() => knowledgeLabels[options.locale || 'en']);
 const fabHidden = ref(false);
 const input = ref('');
+watch(
+  () => Boolean(input.value),
+  (hasDraft) => {
+    if (hasDraft) void prepareFormatting();
+  },
+);
 const loading = ref(false);
 const pendingFile = ref<File | null>(null);
 const sessionsDrawerOpen = ref(false);

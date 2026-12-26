@@ -18,6 +18,7 @@ const packageDir = path.join(root, "ai-assistant-ui");
 const EXPORTS = [
     "@ai-assistant/vue",
     "@ai-assistant/vue/core",
+    "@ai-assistant/vue/launcher",
     "@ai-assistant/vue/controls",
     "@ai-assistant/vue/controls.css",
     "@ai-assistant/vue/form-fill",
@@ -30,6 +31,7 @@ export function buildConsumerProbe(packageName) {
     const imports = [
         packageName,
         `${packageName}/core`,
+        `${packageName}/launcher`,
         `${packageName}/controls`,
         `${packageName}/controls.css`,
         `${packageName}/form-fill`,
@@ -40,6 +42,11 @@ export function buildConsumerProbe(packageName) {
     return [
         "import { createRequire } from 'node:module';",
         "const require = createRequire(import.meta.url);",
+        `for (const entry of [await import('${packageName}/launcher'), require('${packageName}/launcher')]) {`,
+        "  const launcher = entry.createAssistantLauncher({ locale: 'zh' });",
+        "  if (await launcher.preload() || await launcher.open()) throw new Error('The launcher requires a browser document');",
+        "  launcher.destroy();",
+        "}",
         `for (const controls of [await import('${packageName}/controls'), require('${packageName}/controls')]) {`,
         "  if (!controls.ColorThemeSwitcher || !controls.CommandPalette || typeof controls.useCommandPalette !== 'function') throw new Error('Missing host controls');",
         "}",
@@ -59,6 +66,7 @@ export function buildTypeProbe(packageName) {
 /// <reference types="vite/client" />
 import { postChat, useAiAssistant, type ChatPayload } from '${packageName}';
 import { streamChat, useAiAssistant as useCore, type ChatResult } from '${packageName}/core';
+import { createAssistantLauncher, type AssistantLauncher } from '${packageName}/launcher';
 import { ColorThemeSwitcher, CommandPalette, useCommandPalette } from '${packageName}/controls';
 import type { AiAssistantOptions } from '${packageName}/core';
 import '${packageName}/controls.css';
@@ -77,6 +85,13 @@ useCommandPalette({ shouldHandleShortcut: event => !event.defaultPrevented });
 useCommandPalette({ shouldHandleShortcut: (event: number) => !!event });
 const reply: Promise<ChatResult> = postChat('/ai-assistant', chat);
 const account: AiAssistantOptions = { tenantId: 'east', scopeKey: 'login-1' };
+const launcher: AssistantLauncher = createAssistantLauncher(account);
+const warm: Promise<boolean> = launcher.preload();
+const opened: Promise<boolean> = launcher.open();
+launcher.close();
+launcher.destroy();
+// @ts-expect-error Opening the widget never accepts a request payload or submits text.
+launcher.open({ text: 'send automatically' });
 const abortable: Promise<ChatResult> = postChat('/ai-assistant', chat, undefined, account.tenantId, new AbortController().signal);
 const cancelMain: () => void = useAiAssistant().cancel;
 const cancelCore: () => void = useCore().cancel;
@@ -183,6 +198,11 @@ if (isCli) {
     let keep = false;
     try {
         npm(["pack", "--pack-destination", tempDir], packageDir);
+        // Install the example first, before the outer consumer can supply its
+        // own devDependencies (such as @types/node) through parent resolution.
+        if (process.argv.includes("--check-playground")) {
+            checkPlayground(tempDir, tarballName);
+        }
         fs.writeFileSync(
             path.join(tempDir, "package.json"),
             JSON.stringify({ private: true, type: "module" }),
@@ -235,9 +255,6 @@ if (isCli) {
             tempDir,
         );
 
-        if (process.argv.includes("--check-playground")) {
-            checkPlayground(tempDir, tarballName);
-        }
         if (process.argv.includes("--prepare-knowledge")) {
             const script = path.join(tempDir, "knowledge-package.mjs");
             fs.copyFileSync(path.join(root, "e2e/knowledge-package.mjs"), script);

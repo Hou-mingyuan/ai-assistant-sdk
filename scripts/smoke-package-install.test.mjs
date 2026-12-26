@@ -5,6 +5,8 @@ import { buildConsumerProbe } from "./smoke-package-install.mjs";
 
 test("buildConsumerProbe resolves every published package entry from a consumer project", () => {
     const probe = buildConsumerProbe("@ai-assistant/vue");
+    assert.ok(probe.includes("import('@ai-assistant/vue/launcher')"));
+    assert.ok(probe.includes("require('@ai-assistant/vue/launcher')"));
 
     assert.match(probe, /import\.meta\.resolve\('@ai-assistant\/vue'\)/);
     assert.match(

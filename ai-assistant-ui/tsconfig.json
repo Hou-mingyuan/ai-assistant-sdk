@@ -4,6 +4,7 @@
     "module": "ESNext",
     "moduleResolution": "bundler",
     "strict": true,
+    "rootDir": "./src",
     "jsx": "preserve",
     "resolveJsonModule": true,
     "isolatedModules": true,

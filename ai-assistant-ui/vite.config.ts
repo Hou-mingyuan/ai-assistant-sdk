@@ -7,6 +7,7 @@ const preserveDist = process.env.PRESERVE_DIST === 'true';
 const libEntries = {
   'ai-assistant': resolve(__dirname, 'src/index.ts'),
   core: resolve(__dirname, 'src/entries/core.ts'),
+  launcher: resolve(__dirname, 'src/entries/launcher.ts'),
   'form-fill': resolve(__dirname, 'src/entries/form-fill.ts'),
   plugin: resolve(__dirname, 'src/vite-plugin.ts'),
 };
@@ -123,7 +124,9 @@ export default defineConfig(({ command, mode }) => ({
              `useMermaidRenderer` when the host project has it installed.
              Externalizing keeps the library bundle small and avoids the
              "cannot resolve mermaid" build error when the host opts out. */
-              external: ['vue', 'mermaid'],
+              // Only the on-demand view imports this stylesheet. Leave it for the
+              // consumer bundler so loading the launcher does not eagerly load widget CSS.
+              external: ['vue', 'mermaid', '@ai-assistant/vue/dist/style.css'],
               output: {
                 exports: 'named',
                 globals: { vue: 'Vue', mermaid: 'mermaid' },

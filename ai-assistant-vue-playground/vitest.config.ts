@@ -11,6 +11,8 @@ export default defineConfig({
   },
   test: {
     environment: 'jsdom',
+    // Let Vite transform the lazy view's stylesheet instead of handing CSS to Node.
+    server: { deps: { inline: ['@ai-assistant/vue'] } },
     globals: false,
     setupFiles: ['./src/test/setup.ts'],
   },

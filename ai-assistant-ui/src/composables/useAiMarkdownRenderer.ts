@@ -6,8 +6,8 @@ import DOMPurify from 'dompurify';
 import type { AiAssistantOptions } from '../index';
 import type { I18nMessages } from '../utils/i18n';
 
-const renderCache = new Map<string, string>();
 const CACHE_CAP = 250;
+const MAX_CACHE_CHARS = 256 * 1024;
 
 /**
  * Mermaid sentinel：highlight 阶段无法直接返回非高亮内容（marked-highlight 会
@@ -36,6 +36,39 @@ function extractMermaidBlocks(src: string): string {
   });
 }
 
+// Markdown must not trigger network requests or introduce controls in a host form.
+// Image links are inert until the user chooses the displayed destination.
+function imageLink(href: string, title: string | null, text: string) {
+  const label = escapeHtml(text || title || '');
+  try {
+    const target = new URL(href);
+    if (!['https:', 'http:'].includes(target.protocol) || target.username || target.password)
+      return label;
+    return `<a href="${escapeAttr(target.href)}" rel="noopener noreferrer">${label ? label + ' · ' : ''}${escapeHtml(target.host)}</a>`;
+  } catch {
+    return label;
+  }
+}
+
+function messageHtml(source: string) {
+  const pre = /^\s*<pre>([\s\S]*)<\/pre>\s*$/i.exec(source);
+  if (pre) return '<pre>' + escapeHtml(pre[1]) + '</pre>';
+  if (/^<\/?(?:br|kbd|mark|sup|sub|b|i|em|strong|code)\s*\/?>$/i.test(source)) return source;
+  // extractMermaidBlocks emits this exact wrapper with escaped body text.
+  if (
+    /^<div class="ai-mermaid-placeholder" data-mermaid-src="[A-Za-z0-9+/=%._~-]+">[^<>]*<\/div>\s*$/.test(
+      source,
+    )
+  )
+    return source;
+  return escapeHtml(source);
+}
+
+const markdownOptions = {
+  gfm: true,
+  breaks: true,
+  renderer: { image: imageLink, html: messageHtml },
+};
 const markedFull = new Marked(
   markedHighlight({
     emptyLangClass: 'hljs',
@@ -50,10 +83,10 @@ const markedFull = new Marked(
       }
     },
   }),
-  { gfm: true, breaks: true },
+  markdownOptions,
 );
 
-const markedStreamOnly = new Marked({ gfm: true, breaks: true });
+const markedStreamOnly = new Marked(markdownOptions);
 
 function escapeHtml(s: string): string {
   return s
@@ -114,6 +147,35 @@ function wrapPreBlocks(
 }
 
 const PURIFY = {
+  FORBID_TAGS: [
+    'img',
+    'image',
+    'svg',
+    'style',
+    'iframe',
+    'form',
+    'input',
+    'video',
+    'audio',
+    'source',
+    'object',
+    'embed',
+    'link',
+    'base',
+  ],
+  FORBID_ATTR: [
+    'style',
+    'src',
+    'srcset',
+    'poster',
+    'background',
+    'ping',
+    'form',
+    'formaction',
+    'autofocus',
+    'name',
+    'id',
+  ],
   ADD_TAGS: ['button', 'mark'],
   ADD_ATTR: [
     'data-ide',
@@ -131,6 +193,9 @@ const PURIFY = {
 };
 
 export function useAiMarkdownRenderer(t: ComputedRef<I18nMessages>, options: AiAssistantOptions) {
+  // Keep rendered content local to this instance. Bound the source and HTML together.
+  const renderCache = new Map<string, string>();
+  let cacheChars = 0;
   function getFoldLabel(): string {
     return t.value.codeFold || 'Fold';
   }
@@ -143,8 +208,11 @@ export function useAiMarkdownRenderer(t: ComputedRef<I18nMessages>, options: AiA
     const ide = Boolean(options.openCodeInIde);
     const foldLabel = getFoldLabel();
     /* 流式最后一气泡每帧变化，不进缓存，避免缓存膨胀与逐帧淘汰 */
-    if (!isStreamingLast) {
-      const cacheKey = `${src}\0${copyCodeLabel}\0${ide}\0${foldLabel}`;
+    const cacheKey =
+      !isStreamingLast && src.length <= MAX_CACHE_CHARS
+        ? `${src}\0${copyCodeLabel}\0${ide}\0${foldLabel}`
+        : null;
+    if (cacheKey !== null) {
       const hit = renderCache.get(cacheKey);
       if (hit !== undefined) {
         renderCache.delete(cacheKey);
@@ -154,7 +222,7 @@ export function useAiMarkdownRenderer(t: ComputedRef<I18nMessages>, options: AiA
     }
 
     /* 非流式时把 mermaid 围栏先抽走，避免被 marked-highlight 当成普通代码块。
-       流式期间不抽：内容尚未闭合，提前替换会渲染半截图谋反而更糟。 */
+       流式期间保留未闭合的代码，等回复完成后再生成图表。 */
     const preprocessed = isStreamingLast ? src : extractMermaidBlocks(src);
 
     let html: string;
@@ -176,15 +244,17 @@ export function useAiMarkdownRenderer(t: ComputedRef<I18nMessages>, options: AiA
 
     html = String(DOMPurify.sanitize(html, PURIFY));
 
-    if (!isStreamingLast) {
-      const cacheKey = `${src}\0${copyCodeLabel}\0${ide}\0${foldLabel}`;
-      if (renderCache.size >= CACHE_CAP) {
-        const k = renderCache.keys().next().value;
-        if (k !== undefined) {
-          renderCache.delete(k);
-        }
+    if (cacheKey !== null) {
+      const size = cacheKey.length + html.length;
+      if (size > MAX_CACHE_CHARS) return html;
+      while (renderCache.size >= CACHE_CAP || cacheChars + size > MAX_CACHE_CHARS) {
+        const oldest = renderCache.entries().next().value;
+        if (!oldest) break;
+        cacheChars -= oldest[0].length + oldest[1].length;
+        renderCache.delete(oldest[0]);
       }
       renderCache.set(cacheKey, html);
+      cacheChars += size;
     }
     return html;
   }
@@ -242,6 +312,7 @@ export function useAiMarkdownRenderer(t: ComputedRef<I18nMessages>, options: AiA
 
   function clearRenderCache() {
     renderCache.clear();
+    cacheChars = 0;
     resetStreamState();
   }
 

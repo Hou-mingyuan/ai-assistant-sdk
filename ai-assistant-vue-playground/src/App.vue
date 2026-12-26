@@ -441,95 +441,7 @@
       </section>
     </main>
 
-    <button
-      v-if="!assistantMounted"
-      ref="loaderFabRef"
-      type="button"
-      class="assistant-loader-fab"
-      :class="{
-        'is-loading': assistantLoading,
-        'has-error': assistantLoadError,
-      }"
-      :aria-label="
-        assistantLoadError
-          ? '加载助手失败，点击重试'
-          : assistantLoading
-            ? '正在加载 AI 助手'
-            : '打开 AI 助手'
-      "
-      :aria-busy="assistantLoading"
-      :disabled="assistantLoading"
-      @click="requestAssistantOpen"
-      @pointermove="onLoaderFabPointerMove"
-      @pointerleave="resetLoaderEyes"
-      @pointercancel="resetLoaderEyes"
-    >
-      <LoaderCircle
-        v-if="assistantLoading"
-        :size="22"
-        class="assistant-loader-spin"
-        aria-hidden="true"
-      />
-      <TriangleAlert
-        v-else-if="assistantLoadError"
-        :size="22"
-        aria-hidden="true"
-      />
-      <svg
-        v-else
-        class="assistant-loader-bot"
-        width="27"
-        height="27"
-        viewBox="0 0 24 24"
-        fill="none"
-        aria-hidden="true"
-      >
-        <rect
-          x="3.5"
-          y="5.5"
-          width="17"
-          height="13"
-          rx="6"
-          stroke="currentColor"
-          stroke-width="1.75"
-          fill="currentColor"
-          fill-opacity="0.14"
-        />
-        <path
-          d="M12 3V5.5"
-          stroke="currentColor"
-          stroke-width="1.7"
-          stroke-linecap="round"
-        />
-        <circle
-          class="assistant-loader-beacon"
-          cx="12"
-          cy="2.6"
-          r="1.15"
-          fill="currentColor"
-        />
-        <g class="assistant-loader-eyes-track" :style="loaderEyeStyle">
-          <g class="assistant-loader-eyes">
-            <rect
-              x="8.1"
-              y="10.3"
-              width="2.2"
-              height="3.5"
-              rx="1.1"
-              fill="currentColor"
-            />
-            <rect
-              x="13.7"
-              y="10.3"
-              width="2.2"
-              height="3.5"
-              rx="1.1"
-              fill="currentColor"
-            />
-          </g>
-        </g>
-      </svg>
-    </button>
+    <AssistantEntry :launcher="props.launcher" />
 
     <CommandPalette
       v-if="cmd.open.value"
@@ -541,7 +453,6 @@
 
 <script setup lang="ts">
 import {
-  computed,
   ref,
   onMounted,
   onBeforeUnmount,
@@ -554,97 +465,19 @@ import {
   Copy,
   ExternalLink,
   GitFork,
-  LoaderCircle,
-  TriangleAlert,
 } from "@lucide/vue";
 import { ColorThemeSwitcher, CommandPalette, useCommandPalette } from "@ai-assistant/vue/controls";
 import "@ai-assistant/vue/controls.css";
 
-const assistantMounted = ref(false);
-const assistantLoading = ref(false);
-const assistantLoadError = ref(false);
-const loaderFabRef = ref<HTMLButtonElement>();
-const loaderEyeX = ref(0);
-const loaderEyeY = ref(0);
-const loaderEyeStyle = computed(() => ({
-  transform: `translate(${loaderEyeX.value}px, ${loaderEyeY.value}px)`,
-}));
+import type { AssistantLauncher } from "@ai-assistant/vue/launcher";
+import AssistantEntry from "./AssistantEntry.vue";
 
-function resetLoaderEyes(): void {
-  loaderEyeX.value = 0;
-  loaderEyeY.value = 0;
-}
-
-function onLoaderFabPointerMove(event: PointerEvent): void {
-  if (assistantLoading.value || assistantLoadError.value) {
-    resetLoaderEyes();
-    return;
-  }
-  if (
-    typeof window !== "undefined" &&
-    window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
-  ) {
-    resetLoaderEyes();
-    return;
-  }
-  const el = loaderFabRef.value;
-  if (!el) return;
-  const rect = el.getBoundingClientRect();
-  if (!rect.width || !rect.height) return;
-  const nx = Math.max(
-    -1,
-    Math.min(1, ((event.clientX - rect.left) / rect.width - 0.5) * 2),
-  );
-  const ny = Math.max(
-    -1,
-    Math.min(1, ((event.clientY - rect.top) / rect.height - 0.5) * 2),
-  );
-  loaderEyeX.value = Number((nx * 2.1).toFixed(2));
-  loaderEyeY.value = Number((ny * 1.6).toFixed(2));
-}
-
-function requestAssistantOpen(): void {
-  if (assistantLoading.value || assistantMounted.value) return;
-  assistantLoading.value = true;
-  assistantLoadError.value = false;
-  window.dispatchEvent(
-    new CustomEvent("ai-assistant-load", { detail: { open: true } }),
-  );
-}
-
-function onAssistantReady(): void {
-  assistantMounted.value = true;
-  assistantLoading.value = false;
-  assistantLoadError.value = false;
-}
-
-function onAssistantLoadError(): void {
-  assistantLoading.value = false;
-  assistantLoadError.value = true;
-}
-
-function onAssistantLoaderShortcut(event: KeyboardEvent): void {
-  if (assistantMounted.value || event.repeat) return;
-  if ((event.ctrlKey || event.metaKey) && event.key === "/") {
-    event.preventDefault();
-    requestAssistantOpen();
-  }
-}
-
+const props = defineProps<{ launcher?: AssistantLauncher }>();
 onMounted(() => {
-  window.addEventListener("ai-assistant-ready", onAssistantReady);
-  window.addEventListener("ai-assistant-load-error", onAssistantLoadError);
   window.addEventListener("ai-assistant-theme-change", onAssistantThemeChange);
-  window.addEventListener("keydown", onAssistantLoaderShortcut);
 });
 onBeforeUnmount(() => {
-  window.removeEventListener("ai-assistant-ready", onAssistantReady);
-  window.removeEventListener("ai-assistant-load-error", onAssistantLoadError);
-  window.removeEventListener(
-    "ai-assistant-theme-change",
-    onAssistantThemeChange,
-  );
-  window.removeEventListener("keydown", onAssistantLoaderShortcut);
+  window.removeEventListener("ai-assistant-theme-change", onAssistantThemeChange);
 });
 
 /* Historical palette ids remain stable for localStorage compatibility. The default
@@ -1162,60 +995,6 @@ async function runSmokeChecks() {
 
 .page-main {
   min-width: 0;
-}
-
-.assistant-loader-fab {
-  position: fixed;
-  right: 24px;
-  bottom: 24px;
-  z-index: 2147483000;
-  display: grid;
-  place-items: center;
-  box-sizing: border-box;
-  width: 56px;
-  height: 56px;
-  padding: 0;
-  border: 1px solid rgba(255, 255, 255, 0.55);
-  border-radius: 999px;
-  color: #fff;
-  background: linear-gradient(135deg, #171717, #404040);
-  box-shadow:
-    0 12px 28px rgba(17, 17, 17, 0.32),
-    0 2px 8px rgba(17, 17, 17, 0.18);
-  font:
-    700 1.35rem/1 system-ui,
-    sans-serif;
-  cursor: pointer;
-  transition:
-    transform 160ms ease,
-    box-shadow 160ms ease;
-}
-
-.assistant-loader-fab:hover {
-  transform: translateY(-2px);
-  box-shadow:
-    0 16px 34px rgba(17, 17, 17, 0.38),
-    0 3px 10px rgba(17, 17, 17, 0.2);
-}
-
-.assistant-loader-fab:focus-visible {
-  outline: 3px solid rgba(17, 17, 17, 0.5);
-  outline-offset: 3px;
-}
-
-.assistant-loader-fab:disabled {
-  cursor: wait;
-  opacity: 0.82;
-}
-
-.assistant-loader-fab.has-error {
-  background: linear-gradient(135deg, #dc2626, #f97316);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .assistant-loader-fab {
-    transition: none;
-  }
 }
 
 .page-nav {
@@ -2135,143 +1914,6 @@ code {
   border-radius: 0;
   color: #525252;
   background: transparent;
-}
-
-.assistant-loader-fab {
-  width: 58px;
-  height: 58px;
-  border: 2px solid transparent;
-  border-radius: 999px;
-  color: #ffffff;
-  background:
-    linear-gradient(145deg, #30384f, #101220 75%) padding-box,
-    linear-gradient(111deg, #79cafa, #9686fc 33%, #e3a4dc 63%, #ffbc83 90%) border-box;
-  background-size: 100% 100%, 160% 160%;
-  box-shadow:
-    0 8px 20px #18285530,
-    -3px 1px 14px #6e8cf855,
-    4px -1px 12px #ffa38655;
-  animation:
-    assistantLoaderFloat 3.8s ease-in-out infinite,
-    assistantLoaderAurora 5.2s ease-in-out infinite;
-}
-
-.assistant-loader-fab::before {
-  content: none;
-  display: none;
-}
-
-.assistant-loader-fab:hover {
-  color: #ffffff;
-  transform: translateY(-3px) scale(1.06);
-  box-shadow:
-    0 20px 36px -10px rgba(17, 17, 17, 0.52),
-    inset 0 2px 4px rgba(255, 255, 255, 0.62),
-    inset 0 -6px 12px rgba(0, 0, 0, 0.28);
-}
-
-.assistant-loader-fab > svg {
-  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.28));
-  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.assistant-loader-fab:not(:disabled):hover > svg {
-  transform: scale(1.06);
-}
-
-.assistant-loader-eyes-track {
-  transition: transform 95ms ease-out;
-  will-change: transform;
-}
-
-.assistant-loader-eyes,
-.assistant-loader-beacon {
-  transform-box: fill-box;
-  transform-origin: center;
-}
-
-.assistant-loader-eyes {
-  animation: assistantLoaderBlink 4.6s ease-in-out infinite;
-}
-
-.assistant-loader-beacon {
-  animation: assistantLoaderGlow 3.2s ease-in-out infinite;
-}
-
-.assistant-loader-fab:focus-visible {
-  border-radius: 999px;
-  outline: 2px solid var(--demo-primary-from, #171717);
-  outline-offset: 3px;
-}
-
-.assistant-loader-fab.has-error {
-  color: #ffffff;
-  background: linear-gradient(135deg, #dc2626, #f97316);
-}
-
-@keyframes assistantLoaderFloat {
-  0%,
-  100% {
-    transform: translateY(0);
-  }
-  50% {
-    transform: translateY(-4px);
-  }
-}
-
-@keyframes assistantLoaderAurora {
-  0%,
-  100% {
-    background-position: 0% 50%;
-  }
-  50% {
-    background-position: 100% 50%;
-  }
-}
-
-@keyframes assistantLoaderBlink {
-  0%,
-  44%,
-  48%,
-  92%,
-  96%,
-  100% {
-    transform: scaleY(1);
-  }
-  46%,
-  94% {
-    transform: scaleY(0.12);
-  }
-}
-
-@keyframes assistantLoaderGlow {
-  0%,
-  100% {
-    transform: scale(0.75);
-    opacity: 0.48;
-  }
-  50% {
-    transform: scale(1.25);
-    opacity: 1;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .assistant-loader-fab,
-  .assistant-loader-eyes,
-  .assistant-loader-beacon {
-    animation: none;
-  }
-}
-
-.assistant-loader-spin {
-  animation: assistantLoaderSpin 800ms linear infinite;
-}
-
-@keyframes assistantLoaderSpin {
-  to {
-    transform: rotate(360deg);
-  }
 }
 
 .formfill-page {
