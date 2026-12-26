@@ -2105,6 +2105,286 @@
         }
       }
     },
+    "/knowledge/documents/{id}/versions/{version}/answer": {
+      "post": {
+        "operationId": "answerKnowledgeDocument",
+        "summary": "Ask about exactly one authorized document version",
+        "description": "Only the selected document in the specified collection is eligible for this question. This never falls back to another file. An inaccessible or missing document returns 404. A replacement returns 409. Private knowledge answers require ai-assistant.knowledge.enabled=true and a verified tenant and user. A shared service token is not sufficient. No URL fetching, database queries or tool calls. Client-selected upstreams also require ai-assistant.knowledge.allow-client-upstream=true. Ambiguous dates and unsupported audiences request clarification before retrieval. Up to six evidence snippets are returned. The default answer is unverified. With grounding enabled, each published claim must have an exact quote and a separate model review; this does not establish business accuracy.",
+        "tags": [
+          "Knowledge"
+        ],
+        "x-host-authenticated-principal-required": true,
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Document ID returned by the verified collection listing.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"
+            }
+          },
+          {
+            "name": "version",
+            "in": "path",
+            "required": true,
+            "description": "Storage version displayed to the user. Not a policy date.",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 1,
+              "maximum": 2147483647
+            }
+          },
+          {
+            "name": "X-AI-Token",
+            "in": "header",
+            "required": false,
+            "description": "Assistant service access token when configured. Does not create an authenticated user Principal.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-AI-Upstream-Protocol",
+            "in": "header",
+            "required": false,
+            "description": "Optional dynamic model protocol; must be consistent with the other upstream headers.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "openai",
+                "openai-responses",
+                "anthropic",
+                "gemini"
+              ]
+            }
+          },
+          {
+            "name": "X-AI-Upstream-Base-Url",
+            "in": "header",
+            "required": false,
+            "description": "Required when any dynamic upstream configuration is supplied; validated with the existing SSRF policy.",
+            "schema": {
+              "type": "string",
+              "format": "uri"
+            }
+          },
+          {
+            "name": "X-AI-Upstream-Key",
+            "in": "header",
+            "required": false,
+            "description": "Optional model-provider API key, forwarded per request; never user identity.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-AI-Upstream-Model",
+            "in": "header",
+            "required": false,
+            "description": "Dynamic model name, or use request.model as fallback.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-AI-Upstream-Reasoning-Effort",
+            "in": "header",
+            "required": false,
+            "description": "Optional for openai/openai-responses only.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "low",
+                "medium",
+                "high",
+                "xhigh",
+                "max"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Answer or clarification. All returned evidence belongs to the chosen ID and version.",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Request id when supplied by the host request-id filter.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeAnswerResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request or collection/document id.",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Request id when supplied by the host request-id filter.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing authenticated host principal or failed configured assistant token check.",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Request id when supplied by the host request-id filter.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Unverified tenant, client upstream not explicitly enabled for knowledge, or disallowed endpoint.",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Request id when supplied by the host request-id filter.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Document is absent or not owned by the resolved scope/collection.",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Request id when supplied by the host request-id filter.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The selected version is no longer current, or a policy conflict occurred while generating the answer. Request a fresh document list and ask the user to select a version."
+          },
+          "413": {
+            "description": "No complete evidence chunk fits the configured answer context budget.",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Request id when supplied by the host request-id filter.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Host request or quota limit exceeded.",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Request id when supplied by the host request-id filter.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeApiError"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Model call failed or returned an empty/oversized answer; no successful answer is synthesized.",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Request id when supplied by the host request-id filter.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Storage or document parser unavailable.",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Request id when supplied by the host request-id filter.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeApiError"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KnowledgeAnswerRequest"
+              }
+            }
+          }
+        }
+      }
+    },
     "/knowledge/answer": {
       "post": {
         "operationId": "answerKnowledge",

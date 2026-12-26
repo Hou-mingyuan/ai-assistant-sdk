@@ -2,10 +2,16 @@ import { createApp, nextTick } from 'vue';
 import AiAssistant from '../components/AiAssistant.vue';
 import '@ai-assistant/vue/dist/style.css';
 import type { AiAssistantOptions } from '../types/options';
+import type { KnowledgeDraftDocument } from './launcher';
 
 export interface LauncherView {
   open(): Promise<void>;
   prepareDraft(text: string): boolean;
+  prepareKnowledgeDraft(
+    text: string,
+    document: KnowledgeDraftDocument,
+    active: () => boolean,
+  ): Promise<boolean>;
   close(): void;
   destroy(): void;
 }
@@ -37,6 +43,9 @@ export function mountLauncher(options: AiAssistantOptions): LauncherView {
       },
       prepareDraft(text) {
         return panel.prepareDraft(text);
+      },
+      prepareKnowledgeDraft(text, document, active) {
+        return panel.prepareKnowledgeDraft(text, document, active);
       },
       close() {
         panel.isOpen = false;

@@ -13,6 +13,7 @@ const operations = [
   ['documents/{id}', 'delete', 204],
   ['search', 'post', 200, 'KnowledgeSearchResult'],
   ['answer', 'post', 200, 'KnowledgeAnswerResult'],
+  ['documents/{id}/versions/{version}/answer', 'post', 200, 'KnowledgeAnswerResult'],
   ['ingestions', 'get', 200, 'KnowledgeIngestionJob'],
   ['ingestions', 'post', 202, 'KnowledgeIngestionJob'],
   ['ingestions/{id}', 'get', 200, 'KnowledgeIngestionJob'],
@@ -32,6 +33,16 @@ for (const [route, method, status, type] of operations) {
     assert.equal((list ? schema.items : schema).$ref, '#/components/schemas/' + type)
   })
 }
+
+test('document questions require an explicit version and cannot widen to a collection', () => {
+  const op = spec.paths['/knowledge/documents/{id}/versions/{version}/answer'].post
+  const selected = op.parameters.filter(p => p.in === 'path')
+  assert.deepEqual(selected.map(p => p.name), ['id', 'version'])
+  assert.ok(selected.every(p => p.required))
+  assert.equal(selected[1].schema.minimum, 1)
+  assert.ok(op.responses[404] && op.responses[409])
+  assert.equal(op.requestBody.content['application/json'].schema.$ref, '#/components/schemas/KnowledgeAnswerRequest')
+})
 
 test('metadata and ingestion state are available on the published wire contract', () => {
   for (const name of ['policyKey', 'effectiveFrom', 'effectiveUntil', 'policyAudience']) {

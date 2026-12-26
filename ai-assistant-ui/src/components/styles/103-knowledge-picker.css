@@ -1,0 +1,223 @@
+/* The file list replaces the panel contents so its search field can use a mobile keyboard. */
+.ai-fluid.ai-assistant-wrapper .ai-panel .ai-kb-offstage {
+  display: none !important;
+}
+.ai-fluid .ai-panel .ai-kb-picker {
+  flex: none;
+  color: var(--dock-ink);
+  min-width: 0;
+  padding: 3px 16px 6px;
+  font-size: 13px;
+}
+.ai-fluid .ai-panel .ai-kb-picker.is-open {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 9px;
+  flex: 1 1 0;
+  min-height: 0;
+  padding-bottom: 14px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.ai-fluid .ai-panel .ai-kb-picker button,
+.ai-fluid .ai-panel .ai-kb-ask-file {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  padding: 6px 9px;
+  min-height: 34px;
+  cursor: pointer;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  color: var(--dock-ink);
+  line-height: 1.45;
+  font: inherit;
+  text-align: start;
+  min-width: 0;
+}
+.ai-fluid .ai-panel .ai-kb-picker button:focus-visible,
+.ai-fluid .ai-panel .ai-kb-ask-file:focus-visible {
+  outline: 2px solid var(--dock-accent);
+  outline-offset: -2px;
+}
+.ai-fluid .ai-panel .ai-kb-picker button:hover:not(:disabled),
+.ai-fluid .ai-panel .ai-kb-picker button[aria-pressed='true'],
+.ai-fluid .ai-panel .ai-kb-ask-file:hover {
+  color: var(--dock-accent);
+  background: color-mix(in srgb, var(--dock-accent) 8%, var(--dock-paper));
+}
+.ai-fluid .ai-panel .ai-kb-picker button:disabled {
+  cursor: default;
+  opacity: 0.72;
+}
+.ai-fluid .ai-kb-pick-header,
+.ai-fluid .ai-kb-pick-bar,
+.ai-fluid .ai-kb-pick-search {
+  flex: none;
+  display: flex;
+  gap: 9px;
+  min-width: 0;
+  align-items: center;
+}
+.ai-fluid .ai-kb-pick-bar > span,
+.ai-fluid .ai-kb-picker p {
+  flex: none;
+  color: var(--dock-muted);
+  font-size: 12px;
+}
+.ai-fluid .ai-panel button.ai-kb-pick-toggle {
+  max-width: 76%;
+  flex: 0 1 auto;
+  color: var(--dock-accent);
+  background: var(--dock-paper);
+  border-color: var(--dock-line);
+  border-radius: 18px;
+  font-size: 12px;
+  padding-inline: 11px;
+  overflow: hidden;
+}
+.ai-fluid .ai-panel .ai-kb-picker.is-pinned .ai-kb-pick-toggle {
+  background: color-mix(in srgb, var(--dock-accent) 7%, var(--dock-paper));
+  border-color: color-mix(in srgb, var(--dock-accent) 30%, var(--dock-line));
+}
+.ai-fluid .ai-panel .ai-kb-picker.is-stale .ai-kb-pick-toggle {
+  border-style: dashed;
+  border-color: currentColor;
+}
+.ai-fluid .ai-kb-picker svg,
+.ai-fluid .ai-kb-picker small {
+  flex-shrink: 0;
+}
+.ai-fluid .ai-kb-picker small {
+  font-size: 12px;
+}
+.ai-fluid .ai-kb-picker b {
+  font-weight: 570;
+  overflow: hidden;
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ai-fluid .ai-panel .ai-kb-pick-clear {
+  margin-inline-start: -6px;
+}
+.ai-fluid .ai-panel .ai-kb-pick-header {
+  justify-content: space-between;
+  padding-inline-start: 4px;
+  font-size: 15px;
+}
+.ai-fluid .ai-kb-pick-search {
+  background: var(--dock-paper);
+  padding: 0 5px 0 13px;
+  border: 1px solid var(--dock-line);
+  border-radius: 13px;
+  color: var(--dock-muted);
+  min-height: 44px;
+}
+.ai-fluid .ai-kb-pick-search:focus-within {
+  border-color: var(--dock-accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--dock-accent) 12%, transparent);
+}
+.ai-fluid .ai-panel .ai-kb-pick-search input {
+  background: transparent;
+  color: var(--dock-ink);
+  padding: 0;
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.4;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  outline: 0;
+  box-shadow: none;
+  flex: 1;
+  min-width: 0;
+  height: 39px;
+}
+/* Use the single focus ring around the search control, including its icon and clear button. */
+.ai-assistant-wrapper.ai-fluid .ai-panel .ai-kb-pick-search input:focus-visible {
+  outline: none !important;
+}
+@media (forced-colors: active) {
+  .ai-fluid .ai-kb-pick-search:focus-within {
+    outline: 2px solid Highlight;
+  }
+}
+.ai-fluid .ai-kb-pick-search input::placeholder {
+  color: var(--dock-muted);
+}
+.ai-fluid .ai-panel .ai-kb-pick-all {
+  font-size: 14px;
+  min-height: 40px;
+  padding-inline: 12px;
+}
+.ai-fluid .ai-panel .ai-kb-pick-all b {
+  flex: 1;
+}
+.ai-fluid .ai-kb-pick-files {
+  display: flex;
+  flex-direction: column;
+  min-height: 54px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-top: 1px solid var(--dock-line);
+  padding-block: 5px;
+  gap: 2px;
+}
+.ai-fluid .ai-panel .ai-kb-pick-files button {
+  gap: 11px;
+  min-height: 57px;
+  padding-block: 8px;
+}
+.ai-fluid .ai-kb-pick-files button > span:not(.ai-kb-file-icon) {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  line-height: 1.4;
+  font-size: 14px;
+}
+.ai-fluid .ai-kb-pick-files small {
+  color: var(--dock-muted);
+}
+.ai-fluid .ai-kb-file-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 34px;
+  background: var(--dock-paper);
+  border: 1px solid var(--dock-line);
+  border-radius: 9px;
+  color: var(--dock-accent);
+}
+.ai-fluid .ai-panel .ai-kb-ask-file,
+.ai-fluid .ai-panel .ai-kb-picker p button {
+  color: var(--dock-accent);
+  font-size: 13px;
+  padding-inline: 7px;
+  font-weight: 550;
+}
+.ai-fluid .ai-panel .ai-kb-turn-doc {
+  display: flex;
+  margin: 0 0 4px;
+  align-items: center;
+  gap: 4px;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 520px) {
+  .ai-fluid .ai-panel .ai-kb-picker {
+    padding-inline: 12px;
+  }
+  .ai-fluid .ai-panel .ai-kb-picker button {
+    min-height: 40px;
+  }
+  .ai-fluid .ai-panel .ai-kb-pick-search input {
+    font-size: 16px;
+  }
+}

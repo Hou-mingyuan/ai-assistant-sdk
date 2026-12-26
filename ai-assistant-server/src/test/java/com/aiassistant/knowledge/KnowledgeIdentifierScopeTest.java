@@ -200,6 +200,41 @@ class KnowledgeIdentifierScopeTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"lexical", "hybrid"})
+    void selectingOneOfTwoManualsWithTheSameCodeIncludesItsActualWarrantyOnly(String mode) {
+        config.setRetrievalMode(mode);
+        config.getEmbedding().setDimensions(2);
+        var engine =
+                new KnowledgeService(
+                        config,
+                        new FileKnowledgeStore(config, json),
+                        mode.equals("hybrid") ? embeddings() : null);
+        var second =
+                engine.ingest(ALICE, "catalog", "other.md", MANUAL.replace("37个月", "17个月"), null);
+        var selected = DAY.within(new KnowledgeDocumentRef(id, 1));
+        var alternate = DAY.within(new KnowledgeDocumentRef(second.id(), second.version()));
+        // Prime a collection index with an ambiguous key, then alternate the two selections.
+        assertEquals(
+                2, engine.searchWithContext(ALICE, "catalog", TOPIC, 6, DAY).evidence().size());
+        for (var choice : List.of(selected, alternate, selected)) {
+            var result = engine.searchWithContext(ALICE, "catalog", TOPIC, 6, choice);
+            assertEquals(4, result.evidence().size());
+            assertTrue(result.evidence().stream().allMatch(choice.document()::matches));
+            String warranty = choice == selected ? "37个月" : "17个月";
+            assertTrue(result.evidence().stream().anyMatch(e -> e.text().contains(warranty)));
+            assertEquals(
+                    1,
+                    engine.searchWithContext(ALICE, "catalog", TOPIC, 2, choice).evidence().size());
+        }
+        assertEquals(
+                2, engine.searchWithContext(ALICE, "catalog", TOPIC, 6, DAY).evidence().size());
+        var retained = engine.searchWithContext(ALICE, "catalog", TOPIC, 6, selected);
+        engine.ingest(ALICE, "catalog", "water.md", MANUAL.replace("37个月", "24个月"), id);
+        var stale = assertThrows(ResponseStatusException.class, retained.validation()::run);
+        assertEquals(409, stale.getStatusCode().value());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"lexical", "hybrid"})
     void rejectsAPrefixCutOutByAChunkBoundaryAndAnEmbeddedSuffix(String mode) {
         config.setRetrievalMode(mode);
         config.setChunkChars(100);

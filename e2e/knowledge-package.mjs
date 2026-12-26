@@ -34,6 +34,26 @@ assert.equal(hit.documentId, first.id);
 assert.equal(hit.version, second.version);
 assert.equal(hit.text, 'ROOM-210 上海住宿 680 元');
 const ask = (question, asOf) => sdk.answerKnowledge(base, {collection, question, asOf}, options());
+// The installed package must use the versioned endpoint, including on errors. An older
+// host or a stale selection must never cause a fallback to collection-wide answers.
+const askFile = (document, question, name = collection) => sdk.answerKnowledge(
+  base, {collection: name, question, asOf: '2025-07-01'}, {...options(), document},
+);
+const status = code => error => error instanceof sdk.AiAssistantApiError && error.status === code;
+const scopedQuestion = '2人同行的上海住宿 ROOM-210';
+await assert.rejects(askFile(first, scopedQuestion), status(409));
+await assert.rejects(askFile(second, scopedQuestion, 'other-' + randomUUID()), status(404));
+const scopedAnswer = await askFile(second, scopedQuestion);
+assert.equal(scopedAnswer.refinement.query, scopedQuestion);
+assert.equal(scopedAnswer.refinement.asOf, '2025-07-01');
+assert.equal(scopedAnswer.modelCalled, true);
+assert.deepEqual(scopedAnswer.evidence.map(e => [e.documentId, e.version, e.text]),
+  [[second.id, second.version, hit.text]]);
+const scopedRange = await askFile(second, '昨天到今天的' + scopedQuestion);
+assert.equal(scopedRange.groundingStatus, 'date_clarification');
+assert.equal(scopedRange.modelCalled, false);
+assert.deepEqual(scopedRange.evidence, []);
+assert.ok(scopedRange.refinement.query.includes('2人同行'));
 const clarification = await ask('昨天到今天的住宿标准', '2025-07-01');
 assert.equal(clarification.groundingStatus,'date_clarification');
 assert.equal(clarification.modelCalled,false);
@@ -128,6 +148,7 @@ if (process.argv[3]) {
 }
 for(const doc of documents) await sdk.deleteKnowledgeDocument(base,doc.id,collection,options());
 await sdk.deleteKnowledgeDocument(base, first.id, collection, options());
+await assert.rejects(askFile(second, scopedQuestion), status(404));
 const missing = await ask('ROOM-210','2025-07-01');
 assert.equal(missing.groundingStatus,'no_evidence');
 assert.equal(missing.modelCalled,false);

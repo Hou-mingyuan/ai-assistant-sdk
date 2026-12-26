@@ -14,11 +14,24 @@ export function usePanelFit(panel: Ref<HTMLElement | undefined>) {
       }
       let blocks: HTMLElement[] = [];
       let menu: HTMLElement | null = null;
+      let filePicker: HTMLElement | null = null;
+      let knowledgeBody: HTMLElement | null = null;
       const measure = () => {
         const total = blocks.reduce((sum, block) => sum + block.offsetHeight, 0);
         // A tool menu opens above the bottom row. Leave the title and trigger reachable.
         const clearance = menu ? menu.offsetHeight + 170 : 0;
-        if (total) height.value = Math.max(total, clearance) + el.offsetHeight - el.clientHeight;
+        // A version picker replaces the thread and composer. Avoid using its flexed height
+        // as a measurement, otherwise the panel can collapse while the list is loading.
+        const choosing = filePicker?.classList.contains('is-open');
+        const inset = knowledgeBody && !choosing ? getComputedStyle(knowledgeBody) : undefined;
+        const padding = inset
+          ? (parseFloat(inset.paddingTop) || 0) + (parseFloat(inset.paddingBottom) || 0)
+          : 0;
+        if (total || choosing)
+          height.value =
+            Math.max(total + padding, clearance, choosing ? 464 : 0) +
+            el.offsetHeight -
+            el.clientHeight;
       };
       const sizes = new ResizeObserver(measure);
       const structure = new MutationObserver(() => observe());
@@ -28,9 +41,17 @@ export function usePanelFit(panel: Ref<HTMLElement | undefined>) {
         structure.observe(el, { childList: true });
         const footer = el.querySelector('.ai-footer');
         if (footer) structure.observe(footer, { childList: true, subtree: true });
+        filePicker = el.querySelector(':scope > .ai-kb-picker');
+        knowledgeBody = el.querySelector(':scope > .ai-kb-body');
+        if (filePicker)
+          structure.observe(filePicker, {
+            childList: true,
+            attributes: true,
+            attributeFilter: ['class'],
+          });
         blocks = Array.from(
           el.querySelectorAll<HTMLElement>(
-            ':scope > .ai-header, :scope > .ai-session-tabs, :scope > .ai-body > .ai-thread, :scope > .ai-status-toast, :scope > .ai-footer, :scope > .ai-db-editor',
+            ':scope > .ai-header, :scope > .ai-session-tabs, :scope > .ai-kb-picker:not(.is-open), :scope > .ai-body > .ai-thread, :scope > .ai-status-toast, :scope > .ai-footer, :scope > .ai-db-editor',
           ),
         );
         blocks.forEach((block) => sizes.observe(block));

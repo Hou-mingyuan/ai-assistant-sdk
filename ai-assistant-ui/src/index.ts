@@ -138,6 +138,7 @@ export type {
   KnowledgeSearchPayload,
   KnowledgeSearchResult,
   KnowledgeAnswerPayload,
+  KnowledgeDocumentRef,
   KnowledgeAnswerResult,
   KnowledgeAnswerOptions,
   KnowledgeRequestOptions,

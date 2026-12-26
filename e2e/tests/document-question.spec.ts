@@ -1,0 +1,109 @@
+import { expect, test, type Page } from '@playwright/test'
+
+const question = '这份月报里的净收入是多少？'
+async function start(page: Page, width: number, height: number) {
+  await page.setViewportSize({ width, height })
+  const remote: string[] = []
+  page.on('request', (r) => {
+    const url = new URL(r.url())
+    if (!['localhost', '127.0.0.1'].includes(url.hostname) && /^https?:/.test(url.protocol))
+      remote.push(url.origin)
+  })
+  await page.goto('/document-question.html' + (width === 390 ? '#dark' : ''))
+  await page.locator('#ask').click()
+  const prompt = page.locator('.ai-kb-footer textarea')
+  const scope = page.locator('.ai-kb-pick-toggle')
+  await expect(prompt).toHaveValue(question)
+  await expect(prompt).toBeFocused()
+  await expect(scope).toContainText('华东分部')
+  await expect(scope).toContainText('v3')
+  await expect(page.locator('.ai-kb-intro')).toBeInViewport({ ratio: 0.99 })
+  const results = page.locator('.ai-kb-answer')
+  await expect(results).toHaveCount(0)
+  return { prompt, scope, results, remote }
+}
+for (const [width, height] of [
+  [320, 640],
+  [390, 784],
+  [1280, 820],
+] as const) {
+  test(
+    'pick one source and switch without losing the unsent draft at ' + width,
+    async ({ page }) => {
+      const { prompt, scope, results, remote } = await start(page, width, height)
+      await prompt.press('Enter')
+      await expect(results).toHaveCount(1)
+      await expect(results.last()).toContainText('226.20')
+      await expect(results.last()).not.toContainText('170.50')
+      await expect(page.locator('.ai-kb-cite')).toHaveCount(0)
+      await page.locator('.ai-kb-source summary').first().click()
+      await expect(page.locator('.ai-kb-source[open] .ai-kb-excerpt')).toContainText('226.20')
+      await prompt.fill('本月净收入是多少？')
+      await scope.click()
+      const filter = page.locator('.ai-kb-pick-search input')
+      await expect(filter).toBeFocused()
+      await filter.fill('华南')
+      await expect(page.locator('.ai-kb-pick-files button')).toHaveCount(1)
+      await filter.press('Escape')
+      await expect(scope).toBeFocused()
+      await expect(prompt).toHaveValue('本月净收入是多少？')
+      await scope.click()
+      await filter.fill('华南')
+      await expect(page.locator('.ai-kb-pick-files button')).toHaveCount(1)
+      await filter.press('Enter')
+      await expect(scope).toContainText('华南分部')
+      await expect(prompt).toHaveValue('本月净收入是多少？')
+      await expect(results).toHaveCount(1)
+      await prompt.press('Enter')
+      await expect(results).toHaveCount(2)
+      await expect(results.last()).toContainText('170.50')
+      await expect(results.last()).not.toContainText('226.20')
+      await expect(page.locator('.ai-kb-turn-doc').last()).toContainText('华南分部')
+      expect(
+        await page.locator('.ai-panel').evaluate((e) => e.scrollWidth - e.clientWidth),
+      ).toBeLessThanOrEqual(1)
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
+      ).toBeLessThanOrEqual(1)
+      expect(remote).toEqual([])
+    },
+  )
+}
+test('preserve explicit selection and require a new version after the report changes', async ({
+  page,
+}) => {
+  const { prompt, scope, results } = await start(page, 1280, 840)
+  await page.locator('#revise').click()
+  await prompt.press('Enter')
+  await expect(page.locator('.ai-kb-hint')).toContainText('版本已变化')
+  await expect(page.locator('.ai-kb-footer .ai-send')).toBeDisabled()
+  await expect(prompt).toHaveValue(question)
+  await expect(scope).toContainText('v3')
+  await expect(results).toHaveCount(0)
+  await scope.click()
+  await page.locator('.ai-kb-pick-files button').filter({ hasText: '华东分部' }).click()
+  await expect(scope).toContainText('v4')
+  await expect(results).toHaveCount(0)
+  await prompt.press('Enter')
+  await expect(results).toContainText('220.20')
+  await expect(results).not.toContainText('226.20')
+})
+test('a host button cannot overwrite an existing document question', async ({ page }) => {
+  const { prompt, scope, results } = await start(page, 1280, 840)
+  await prompt.fill('这是手写的问题')
+  await page.locator('#south').click()
+  await expect(prompt).toBeVisible()
+  await expect(prompt).toHaveValue('这是手写的问题')
+  await page.locator('#ask').click()
+  await expect(page.locator('#status')).toContainText('请先处理当前草稿')
+  await expect(prompt).toHaveValue('这是手写的问题')
+  await expect(scope).toContainText('华东分部')
+  await expect(results).toHaveCount(0)
+  await page.locator('.ai-close').click()
+  await expect(page.locator('.ai-panel')).toHaveCount(0)
+  await page.locator('#ask').click()
+  await expect(scope).toContainText('华南分部')
+  await expect(prompt).toHaveValue(question)
+  await expect(results).toHaveCount(0)
+  expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain('这是手写的问题')
+})

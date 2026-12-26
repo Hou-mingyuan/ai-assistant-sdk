@@ -1,5 +1,11 @@
 import type { AiAssistantOptions } from '../types/options';
+import type { KnowledgeDocument } from '../utils/api';
 import type { LauncherView } from './launcherView';
+
+/** Use a document returned by the same collection's listing. */
+export type KnowledgeDraftDocument = Readonly<
+  Pick<KnowledgeDocument, 'id' | 'version' | 'sourceName' | 'collection'>
+>;
 
 export interface AssistantLauncher {
   /** Load UI code and styles only. Does not mount, read the page or contact a model. */
@@ -8,6 +14,8 @@ export interface AssistantLauncher {
   open(): Promise<boolean>;
   /** Offer an editable question. Never overwrite existing input, send, read or modify the page. */
   openDraft(text: string): Promise<boolean>;
+  /** Prepare a question for a single document version. The user still sends it. */
+  openKnowledgeDraft(text: string, source: KnowledgeDraftDocument): Promise<boolean>;
   close(): void;
   destroy(): void;
 }
@@ -107,10 +115,36 @@ export function createAssistantLauncher(options: AiAssistantOptions = {}): Assis
     const at = generation;
     return !!((await result) && at === generation && sameOwner() && view?.prepareDraft(text));
   }
+  async function openKnowledgeDraft(text: string, source: KnowledgeDraftDocument) {
+    if (
+      !options.knowledge ||
+      !source ||
+      typeof text !== 'string' ||
+      !text.trim() ||
+      text.length > 512
+    )
+      return false;
+    const selected = {
+      id: source.id,
+      version: source.version,
+      sourceName: source.sourceName,
+      collection: source.collection,
+    };
+    if (selected.collection !== (options.knowledge.collection?.trim() || 'default')) return false;
+    const opened = open();
+    const at = generation;
+    const active = () => at === generation && sameOwner() && live();
+    return !!(
+      (await opened) &&
+      active() &&
+      (await view?.prepareKnowledgeDraft(text, selected, active))
+    );
+  }
   return {
     preload: () => (live() ? load().then(live, () => false) : Promise.resolve(false)),
     open,
     openDraft,
+    openKnowledgeDraft,
     close,
     destroy,
   };

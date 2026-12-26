@@ -129,6 +129,74 @@ onBeforeUnmount(() => helper.destroy())
 
 只想在本机查看页面时使用 `/page`。本地快照可能显示可见表单的值。“本页资料”提取正文时会跳过表单值、可编辑区、助手本身、带 `data-ai-private` 或 `data-ai-context-ignore` 的区域。若内容不应出现在浏览器中，服务端也应限制其返回。
 
+## 只问这份资料
+
+在知识库里打开“提问范围”，按文件名搜索，选中文件后核对版本。也可以在回答下方展开原文，点“只问这份”。切换文件会保留没发出的问题，按 Esc 可退出选择。想重新查整个集合时，点“恢复全部资料”。
+
+如果宿主已有资料列表，可以给每份资料加一个提问按钮。下面的 Vue 组件可单独使用，无需再挂载前面的悬浮实例。请使用同一份源码构建的前后端，在服务端开启 `ai-assistant.knowledge.enabled`，配置私有存储、登录认证和问答模型。前面的免登录 Demo 不能读取私有资料。
+
+```vue
+<script setup lang="ts">
+import { onBeforeUnmount, ref, shallowRef } from 'vue'
+import { createAssistantLauncher, type KnowledgeDraftDocument } from '@ai-assistant/vue/launcher'
+
+const baseUrl = '/ai-assistant'
+const collection = 'travel'
+const helper = createAssistantLauncher({ baseUrl, locale: 'zh', knowledge: { collection } })
+const listAttrs = { 'aria-label': '差旅资料', 'data-ai-private': '' }
+const files = shallowRef<KnowledgeDraftDocument[]>([])
+const busy = ref(false)
+const status = ref('')
+const controller = new AbortController()
+
+async function loadFiles() {
+  if (busy.value) return
+  busy.value = true
+  files.value = []
+  status.value = '正在读取资料…'
+  try {
+    const { listKnowledgeDocuments } = await import('@ai-assistant/vue/core')
+    files.value = await listKnowledgeDocuments(baseUrl, collection, { signal: controller.signal })
+    status.value = files.value.length ? '' : '当前没有可选资料。'
+  } catch (error) {
+    if (controller.signal.aborted) return
+    if (error instanceof Error && 'status' in error && (error.status === 401 || error.status === 403)) {
+      helper.close()
+      status.value = '请重新确认登录和权限。'
+    } else {
+      status.value = '暂时读不到资料，请稍后重试。'
+    }
+  } finally {
+    busy.value = false
+  }
+}
+
+async function ask(file: KnowledgeDraftDocument) {
+  const ready = await helper.openKnowledgeDraft('2 人同行的上海住宿标准是多少？', file)
+  status.value = ready ? '' : '未放入新问题，请先检查当前草稿或稍后重试。'
+}
+
+onBeforeUnmount(() => {
+  controller.abort()
+  helper.destroy()
+})
+</script>
+
+<template>
+  <section v-bind="listAttrs">
+    <button type="button" :disabled="busy" @click="loadFiles">读取或刷新差旅资料</button>
+    <p role="status">{{ status }}</p>
+    <button v-for="file in files" :key="file.id" type="button" @click="ask(file)">
+      问这份 · {{ file.sourceName }} · v{{ file.version }} · {{ file.id.slice(-8) }}
+    </button>
+  </section>
+</template>
+```
+
+列表里的 `id` 和 `version` 一起确定范围，`sourceName` 用于显示，`collection` 必须与启动器一致。`openKnowledgeDraft` 返回 `true` 表示已接受草稿，**用户核对后点发送才会提问**。已有输入、集合不同或面板正在处理请求时可能返回 `false`。请保留原稿，不要改用普通聊天代发。
+
+登录或租户变化时，让宿主卸载此组件，清空旧列表，再为新身份挂载。可用随登录变化的非敏感值作为组件的 `:key`。服务端对每次请求重新鉴权。详见[指定资料问答的接口和错误处理](../api/reference#指定资料问答)。
+
 ## 已有 Spring Boot 后端或已核验的内部包
 
 - **已有 Spring Boot 3 Servlet Web 宿主**：宿主需显式依赖 `spring-boot-starter-web`，以及提供 `WebClient` 的 `spring-boot-starter-webflux` 或等效依赖。两项对 SDK 都是可选依赖，不会由 Starter 自动带入；只有 Servlet Web 依赖时，`WebClient` 缺失会让自动配置不生效。两者并存时，Spring Boot 默认仍按 Servlet Web 启动。以 [`ai-assistant-demo/pom.xml`](https://github.com/Hou-mingyuan/ai-assistant-sdk/blob/main/ai-assistant-demo/pom.xml) 的版本管理为参考（Boot `3.5.16`、Spring Framework `6.2.19-ltslab.1`，及其中的 Netty/Jackson 等版本配置）；使用 Boot 父 POM 时设置 `spring-framework.version`，自行导入 BOM 时在 Boot BOM 前导入对应 Framework BOM。先按第 1 步安装回移补丁，再在相同源码运行 `mvn -B -pl ai-assistant-server -am -DskipTests install`，将 Starter 安装到本机 Maven 仓库。宿主添加 `com.aiassistant:ai-assistant-spring-boot-starter` 并使用刚安装的版本，这不是发布。启用 `ai-assistant.provider: demo` 后，前端走相同路径。

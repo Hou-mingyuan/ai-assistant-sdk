@@ -98,6 +98,14 @@
             ><template v-else>{{ part.text }}</template></template
           >
         </p>
+        <button
+          v-if="canChoose"
+          type="button"
+          class="ai-kb-ask-file"
+          @click="emit('choose', source)"
+        >
+          <AssistantIcon name="message-circle" :size="14" />{{ copy.useFile }}
+        </button>
       </div>
     </details>
     <details v-if="result.limitations.length" class="ai-kb-notes" @toggle="reveal">
@@ -121,7 +129,12 @@ import AssistantIcon from './AssistantIcon.vue';
 import type { KnowledgeAnswerResult, KnowledgeEvidence } from '../utils/api';
 import type { KnowledgeLabels } from '../utils/knowledgeLabels';
 
-const props = defineProps<{ result: KnowledgeAnswerResult; copy: KnowledgeLabels }>();
+const props = defineProps<{
+  result: KnowledgeAnswerResult;
+  copy: KnowledgeLabels;
+  canChoose?: boolean;
+}>();
+const emit = defineEmits<{ choose: [source: KnowledgeEvidence] }>();
 const sources = ref<HTMLElement>();
 const view = computed(() => answerLinks(props.result));
 const active = shallowRef<{

@@ -532,8 +532,11 @@ export type KnowledgeAnswerPayload = Omit<ApiSchemas['KnowledgeAnswerRequest'], 
   collection?: string;
 };
 export type KnowledgeAnswerResult = JsonResponse<'/knowledge/answer', 'post'>;
+export type KnowledgeDocumentRef = Readonly<Pick<KnowledgeDocument, 'id' | 'version'>>;
 export interface KnowledgeAnswerOptions extends KnowledgeRequestOptions {
   upstream?: UpstreamRequestConfig;
+  /** Pin to the version chosen from this collection. Never retry against other documents. */
+  document?: KnowledgeDocumentRef;
 }
 export type KnowledgeIngestionJob = ApiSchemas['KnowledgeIngestionJob'];
 export interface KnowledgeIngestionOptions extends KnowledgeUploadOptions {
@@ -644,7 +647,7 @@ export async function listKnowledgeDocuments(
       headers: buildHeaders(options.token),
       credentials: 'same-origin',
       redirect: 'error',
-      signal: options.signal ?? AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
+      signal: withDeadline(DEFAULT_TIMEOUT_MS, options.signal),
     }),
     (value): value is KnowledgeDocument[] =>
       Array.isArray(value) && value.every((item) => isDocument(item, query)),
@@ -730,14 +733,30 @@ export async function searchKnowledge(
   );
 }
 
-/** Sends only declared question fields. Identity and evidence selection belong to the host. */
+/** Only the host grants access. An explicit document version can narrow that access. */
 export async function answerKnowledge(
   baseUrl: string,
   payload: KnowledgeAnswerPayload,
   options: KnowledgeAnswerOptions = {},
 ): Promise<KnowledgeAnswerResult> {
+  // Snapshot the caller's selection so that a later reactive update cannot redirect validation.
+  const ref = options.document;
+  const document = ref === undefined ? undefined : { id: ref?.id, version: ref?.version };
+  if (
+    document &&
+    (typeof document.id !== 'string' ||
+      !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(document.id) ||
+      !Number.isInteger(document.version) ||
+      document.version < 1 ||
+      document.version > 2147483647)
+  ) {
+    throw new TypeError('Invalid knowledge document reference');
+  }
+  const route = document
+    ? `/knowledge/documents/${knowledgeId(document.id)}/versions/${document.version}/answer`
+    : '/knowledge/answer';
   return knowledgeResponse(
-    await fetch(apiUrl(baseUrl, '/knowledge/answer'), {
+    await fetch(apiUrl(baseUrl, route), {
       method: 'POST',
       headers: buildHeaders(options.token, undefined, options.upstream),
       credentials: 'same-origin',
@@ -749,9 +768,14 @@ export async function answerKnowledge(
         model: payload.model,
         asOf: payload.asOf,
       }),
-      signal: options.signal ?? AbortSignal.timeout(FILE_UPLOAD_TIMEOUT_MS),
+      signal: withDeadline(FILE_UPLOAD_TIMEOUT_MS, options.signal),
     }),
-    isKnowledgeAnswerResult,
+    (value): value is KnowledgeAnswerResult =>
+      isKnowledgeAnswerResult(value) &&
+      (!document ||
+        value.evidence.every(
+          (source) => source.documentId === document.id && source.version === document.version,
+        )),
   );
 }
 

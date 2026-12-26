@@ -1,11 +1,32 @@
 package com.aiassistant.knowledge;
 
-/** One fixed applicable day and, optionally, a declared policy's effective-start year. */
+/** Per-request applicability and optional source restriction. Neither can expand host access. */
 public record KnowledgeApplicability(
         String asOf,
         Integer effectiveYear,
         KnowledgePolicy.Audience audience,
-        boolean declaredAudienceRequired) {
+        boolean declaredAudienceRequired,
+        KnowledgeDocumentRef document) {
+    public KnowledgeApplicability(
+            String asOf,
+            Integer effectiveYear,
+            KnowledgePolicy.Audience audience,
+            boolean declaredAudienceRequired) {
+        this(asOf, effectiveYear, audience, declaredAudienceRequired, null);
+    }
+
+    public KnowledgeApplicability within(KnowledgeDocumentRef selected) {
+        java.util.Objects.requireNonNull(selected, "Document selection is required");
+        if (document != null && !document.equals(selected))
+            throw new IllegalArgumentException("Incompatible knowledge document selections");
+        return new KnowledgeApplicability(
+                asOf, effectiveYear, audience, declaredAudienceRequired, selected);
+    }
+
+    boolean dayOnly() {
+        return effectiveYear == null && audience == null && document == null;
+    }
+
     public KnowledgeApplicability(String asOf, Integer effectiveYear) {
         this(asOf, effectiveYear, null, false);
     }

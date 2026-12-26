@@ -22,6 +22,12 @@ The launcher’s `openDraft(text)` opens the panel and offers an editable questi
 
 > Version `1.0.1` is a release candidate, not a blanket production-readiness claim. REST/SSE, the Starter, standalone service, Java client, Vue package, and Web Component are the stable core. See the [capability matrix](docs/CAPABILITY-MATRIX.md) for the current implementation scope.
 
+### Ask about one document version
+
+With private knowledge enabled and a signed-in user, select a file under **Search in**, or expand a source and choose **Ask only this file**. The [launcher example](docs/guide/quick-start.md#只问这份资料) uses `openKnowledgeDraft(text, source)` to prepare a draft. The user reviews the file, version and question before sending.
+
+For a custom UI, `answerKnowledge(baseUrl, { collection, question }, { document: { id, version } })` sends immediately. Keep the question on HTTP 404 or 409 and ask the user to select a document again. Never retry across the whole collection automatically. Clear private state on HTTP 401 or 403. The [HTTP and Java examples](docs/api/reference.md#指定资料问答) explain how to distinguish retrieved passages from quotes checked by a model. Both need human review for important decisions.
+
 ## Choose an integration path
 
 | Path | Best for | Entry point |

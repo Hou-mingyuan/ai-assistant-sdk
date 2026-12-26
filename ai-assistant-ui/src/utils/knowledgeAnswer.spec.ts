@@ -44,6 +44,56 @@ function respond(data: unknown, status = 200) {
 }
 afterEach(() => vi.unstubAllGlobals());
 describe('private knowledge answers', () => {
+  it('pins the original version and rejects any evidence outside it', async () => {
+    const chosen = { id, version: 3 };
+    const send = respond(checked);
+    const pending = answerKnowledge('/svc', payload, { document: chosen });
+    chosen.version = 4;
+    await expect(pending).resolves.toMatchObject({ answer: checked.answer });
+    expect(send.mock.calls[0][0]).toBe('/svc/knowledge/documents/' + id + '/versions/3/answer');
+    expect(send.mock.calls[0][1]).toMatchObject({
+      method: 'POST',
+      credentials: 'same-origin',
+      redirect: 'error',
+    });
+    expect(JSON.parse(send.mock.calls[0][1].body)).toEqual(payload);
+    for (const row of [
+      { ...snippet, version: 4 },
+      { ...snippet, documentId: 'another' },
+    ]) {
+      respond({ ...checked, evidence: [row] });
+      await expect(
+        answerKnowledge('/svc', payload, { document: { id, version: 3 } }),
+      ).rejects.toMatchObject({ errorCode: 'INVALID_KNOWLEDGE_RESPONSE' });
+    }
+  });
+  it('never widens a malformed, deleted or unsupported document request', async () => {
+    const send = respond(checked);
+    for (const ref of [
+      null,
+      {},
+      { id: '..', version: 1 },
+      { id: 'a/b', version: 1 },
+      { id: 'x?all', version: 1 },
+      { id: '', version: 1 },
+      { id, version: 0 },
+      { id, version: 2147483648 },
+      { id, version: 1.5 },
+      { id, version: '3' },
+    ]) {
+      await expect(answerKnowledge('/svc', payload, { document: ref as never })).rejects.toThrow(
+        'Invalid knowledge document',
+      );
+    }
+    expect(send).not.toHaveBeenCalled();
+    for (const status of [404, 409]) {
+      const fail = respond({}, status);
+      await expect(
+        answerKnowledge('/svc', payload, { document: { id, version: 3 } }),
+      ).rejects.toMatchObject({ status });
+      expect(fail).toHaveBeenCalledTimes(1);
+    }
+  });
   it('checks the date and the exact server appendix boundary without requiring it from older hosts', async () => {
     const refinement = {
       basis: 'TEXT',
