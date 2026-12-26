@@ -14,6 +14,12 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 @Setter
 @ConfigurationProperties("ai-assistant.knowledge")
 public class KnowledgeProperties {
+    /** Server-owned choice for hybrid answer candidates. Raw search always uses rank fusion. */
+    public enum AnswerFusion {
+        RANK,
+        RELATIVE_SCORE
+    }
+
     private boolean enabled;
 
     /** Private evidence stays on the host's configured route unless explicitly opted in. */
@@ -41,6 +47,7 @@ public class KnowledgeProperties {
     private int maxCachedIndexes = 16;
     private long maxCachedIndexChars = 4_000_000;
     private String retrievalMode = "auto";
+    private AnswerFusion answerFusion = AnswerFusion.RANK;
     private String businessTimezone = "UTC";
     private EmbeddingProperties embedding = new EmbeddingProperties();
     private RerankingProperties reranking = new RerankingProperties();
@@ -83,6 +90,7 @@ public class KnowledgeProperties {
                 || maxCachedIndexChars < 1000
                 || maxCachedIndexChars > 64_000_000
                 || retrievalMode == null
+                || answerFusion == null
                 || !java.util.Set.of("auto", "lexical", "hybrid").contains(retrievalMode)
                 || businessTimezone == null
                 || !ZoneId.getAvailableZoneIds().contains(businessTimezone)

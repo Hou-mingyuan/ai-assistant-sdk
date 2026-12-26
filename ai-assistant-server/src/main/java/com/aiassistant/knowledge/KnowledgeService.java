@@ -43,7 +43,7 @@ public class KnowledgeService {
             "Declared comparison anchors were retained before neighboring context under the source limit; the selected context may be incomplete";
     private static final List<String> LIMITATIONS =
             List.of(
-                    "Search returns lexical Chinese bigram and identifier anchors or optional embedding cosine anchors with reciprocal rank fusion; reranking applies only to answer candidates when enabled",
+                    "Raw hybrid search uses reciprocal rank fusion. Answer candidates can also use relative scores or reranking. Scores only order evidence within a single request.",
                     "Sources use normalized UTF-16 offsets with physical PDF pages or original spreadsheet coordinates for structured uploads; visual layout and OCR are not preserved",
                     "Legacy stored documents require reupload for reliable page or sheet locations; source positions are never inferred from document text",
                     "No OCR; scanned or empty documents require a text extraction source",
@@ -716,7 +716,8 @@ public class KnowledgeService {
                     null,
                     applicability,
                     key,
-                    expense);
+                    expense,
+                    properties.getAnswerFusion());
         }
         String selected = collection(collection);
         var candidates =
@@ -728,7 +729,8 @@ public class KnowledgeService {
                         null,
                         applicability,
                         key,
-                        expense);
+                        expense,
+                        properties.getAnswerFusion());
         java.util.Optional<String> revision;
         synchronized (this) {
             revision = store.revision(scope);
@@ -774,7 +776,8 @@ public class KnowledgeService {
                 requestedMode,
                 applicability,
                 null,
-                KnowledgeTravelExpense.ANY);
+                KnowledgeTravelExpense.ANY,
+                KnowledgeProperties.AnswerFusion.RANK);
     }
 
     private KnowledgeModels.SearchResult retrieve(
@@ -785,7 +788,8 @@ public class KnowledgeService {
             String requestedMode,
             KnowledgeApplicability applicability,
             String requiredKey,
-            KnowledgeTravelExpense expense) {
+            KnowledgeTravelExpense expense,
+            KnowledgeProperties.AnswerFusion fusion) {
         checkContextCancellation();
         String selected = collection(collection);
         if (query == null || query.isBlank() || query.length() > 512)
@@ -846,7 +850,7 @@ public class KnowledgeService {
                                         "hybrid",
                                         query,
                                         KnowledgeSemanticRetrieval.fuse(
-                                                lexical, vectors.evidence(), limit),
+                                                lexical, vectors.evidence(), limit, fusion),
                                         LIMITATIONS),
                                 revision,
                                 applicability);
