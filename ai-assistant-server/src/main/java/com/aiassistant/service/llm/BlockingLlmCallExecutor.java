@@ -358,8 +358,11 @@ public final class BlockingLlmCallExecutor {
                                                                         notifyAttemptObserver(
                                                                                 identity,
                                                                                 observation))
-                                                : responsePostProcessor.parseContentFromRaw(
-                                                        rawResponse));
+                                                : "knowledge_answer".equals(operation)
+                                                        ? KnowledgeModelResponse.chatContent(
+                                                                rawResponse)
+                                                        : responsePostProcessor.parseContentFromRaw(
+                                                                rawResponse));
                 String result =
                         callback(attempts, task, () -> responsePostProcessor.filterSync(parsed));
                 callback(

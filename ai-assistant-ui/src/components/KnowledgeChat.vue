@@ -136,7 +136,11 @@
       role="status"
     >
       {{ stale || (tooLong ? copy.limit : missingDate ? dateHint : notice) }}
-      <button v-if="retry && !tooLong && !editingParty" type="button" @click="ask">
+      <button
+        v-if="retry && !tooLong && !editingParty && !replacement && !browsing"
+        type="button"
+        @click="ask"
+      >
         {{ copy.again }}
       </button>
     </div>
@@ -624,6 +628,12 @@ function failed(error: unknown) {
       notice.value = copy.unavailable;
       return;
     }
+    if (error.status === 502 && error.errorCode === 'KNOWLEDGE_OUTPUT_LIMIT') {
+      notice.value = copy.outputLimit;
+      retry.value = true;
+      return;
+    }
+
     if (error.errorCode === 'INVALID_KNOWLEDGE_RESPONSE') {
       notice.value = copy.unsafe;
       return;

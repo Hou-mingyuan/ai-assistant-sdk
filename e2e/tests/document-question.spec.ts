@@ -69,6 +69,56 @@ for (const [width, height] of [
     },
   )
 }
+for (const width of [320, 1280]) {
+  test('retry only on request after a truncated document answer at ' + width, async ({ page }) => {
+    const { prompt, scope, results, remote } = await start(page, width, width === 320 ? 640 : 820)
+    const date = page.locator('.ai-kb-footer input[type=date]')
+    await date.fill('2026-07-01')
+    const sent: string[] = []
+    await page.exposeFunction('recordDocumentRequest', (payload: string) => sent.push(payload))
+    await page.evaluate(() => {
+      const offline = window.fetch
+      let first = true
+      window.fetch = async (input, init) => {
+        if (init?.method === 'POST') {
+          const record = (window as Window & {
+            recordDocumentRequest: (payload: string) => Promise<number>
+          }).recordDocumentRequest
+          await record(JSON.stringify([String(input), JSON.parse(String(init.body))]))
+          if (first) {
+            first = false
+            return Response.json(
+              { errorCode: 'KNOWLEDGE_OUTPUT_LIMIT', message: 'partial-private' },
+              { status: 502 },
+            )
+          }
+        }
+        return offline(input, init)
+      }
+    })
+    await prompt.press('Enter')
+    const hint = page.locator('.ai-kb-hint')
+    await expect(hint).toContainText('已保留问题')
+    await expect(page.locator('.ai-panel')).not.toContainText('partial-private')
+    await expect(results).toHaveCount(0)
+    await expect(scope).toContainText('v3')
+    await expect(prompt).toHaveValue(question)
+    await expect(date).toHaveValue('2026-07-01')
+    const retry = hint.getByRole('button')
+    await expect(retry).toBeInViewport({ ratio: 0.99 })
+    expect(sent).toHaveLength(1)
+    const [url, body] = JSON.parse(sent[0])
+    expect(url).toContain('/versions/3/answer')
+    expect(body).toEqual({ question, collection: 'monthly', asOf: '2026-07-01' })
+    await retry.click()
+    await expect(results).toHaveCount(1)
+    await expect(results).toContainText('226.20')
+    await expect(hint).toHaveCount(0)
+    expect(sent).toEqual([sent[0], sent[0]])
+    expect(remote).toEqual([])
+  })
+}
+
 test('preserve explicit selection and require a new version after the report changes', async ({
   page,
 }) => {

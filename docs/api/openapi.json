@@ -2337,7 +2337,7 @@
             }
           },
           "502": {
-            "description": "Model call failed or returned an empty/oversized answer; no successful answer is synthesized.",
+            "description": "Model failure, empty, oversized or incomplete answer. KNOWLEDGE_OUTPUT_LIMIT indicates an explicit model length stop during generation or review. No partial answer or evidence is returned. The user may refine the question or retry.",
             "headers": {
               "X-Request-Id": {
                 "description": "Request id when supplied by the host request-id filter.",
@@ -2577,7 +2577,7 @@
             }
           },
           "502": {
-            "description": "Model call failed or returned an empty/oversized answer; no successful answer is synthesized.",
+            "description": "Model failure, empty, oversized or incomplete answer. KNOWLEDGE_OUTPUT_LIMIT indicates an explicit model length stop during generation or review. No partial answer or evidence is returned. The user may refine the question or retry.",
             "headers": {
               "X-Request-Id": {
                 "description": "Request id when supplied by the host request-id filter.",

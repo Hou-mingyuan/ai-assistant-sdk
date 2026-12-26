@@ -1,7 +1,11 @@
 package com.aiassistant.knowledge;
 
+import com.aiassistant.service.llm.KnowledgeOutputLimitException;
 import jakarta.servlet.http.HttpServletRequest;
+import java.util.Map;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -80,6 +84,19 @@ public final class KnowledgeAnswerController {
         verifyIdentity.run();
         KnowledgeService.checkContextCancellation();
         return result;
+    }
+
+    @ExceptionHandler(KnowledgeOutputLimitException.class)
+    ResponseEntity<Map<String, Object>> outputLimit() {
+        return ResponseEntity.status(HttpStatus.BAD_GATEWAY)
+                .body(
+                        Map.of(
+                                "status",
+                                502,
+                                "errorCode",
+                                "KNOWLEDGE_OUTPUT_LIMIT",
+                                "message",
+                                "The answer was cut short. Try asking about one item at a time."));
     }
 
     private static void checkQuestion(AnswerRequest body) {
