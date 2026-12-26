@@ -1,5 +1,5 @@
 // Runs in the disposable, installed-tarball consumer with KnowledgeLifecycleHttpTest.
-// Only GET models and POST knowledge/answer reach the authenticated loopback host.
+// Only GET models and the expected knowledge answer routes reach the authenticated loopback host.
 import { chromium } from "@playwright/test";
 import { build } from "vite";
 import assert from "node:assert/strict";
@@ -44,7 +44,10 @@ export async function checkWidget(base, collection, travel) {
         });
         page.setDefaultTimeout(6000);
         const errors = [],
-            requests = [];
+            requests = [],
+            focused = [];
+        const selected = travel.at(-1);
+        const selectedPath = '/helper/knowledge/documents/' + selected.source.id + '/versions/1/answer';
         page.on("pageerror", (e) => errors.push(e.message));
         await page.route("**/*", (route) => {
             const request = route.request(),
@@ -64,6 +67,13 @@ export async function checkWidget(base, collection, travel) {
                 }
                 if (request.method() === "GET" && path === "/helper/models")
                     return route.continue();
+                if (
+                    request.method() === "POST" &&
+                    path === selectedPath
+                ) {
+                    focused.push(request.postDataJSON());
+                    return route.continue();
+                }
                 if (
                     request.method() === "POST" &&
                     path === "/helper/knowledge/answer"
@@ -254,6 +264,19 @@ export async function checkWidget(base, collection, travel) {
             assert.equal(await last.locator(".ai-kb-source p").innerText(), source.text);
             assert.equal(await input.inputValue(), "");
         }
+        assert.equal(requests.length, 14);
+        // Select the real source from the citation. A new question still requires a user action.
+        await get('.ai-kb-turn').last().locator('.ai-kb-ask-file').click();
+        await get('.ai-kb-pick-toggle').filter({hasText: 'v1'}).waitFor();
+        await input.fill(selected.question);
+        assert.deepEqual(focused, []);
+        const versioned = page.waitForResponse((res) => new URL(res.url()).pathname === selectedPath);
+        await input.press('Enter');
+        const result = await (await versioned).json();
+        assert.deepEqual(result.evidence.map(e => [e.documentId, e.version, e.text]),
+            [[selected.source.id, 1, selected.source.text]]);
+        await get('.ai-kb-turn').last().locator('.ai-kb-turn-doc').filter({hasText: 'v1'}).waitFor();
+        assert.deepEqual(focused, [{collection, question: selected.question}]);
         assert.equal(requests.length, 14);
         assert.ok(await get(".ai-kb-footer").evaluate(
             (el) => el.scrollWidth <= el.clientWidth + 1,

@@ -50,6 +50,17 @@ class KnowledgeEvidenceReadTest {
     }
 
     @Test
+    void aPinnedVersionChecksEachFileOnlyOncePerValidation() {
+        var filter =
+                new KnowledgeApplicability("2025-08-10", null)
+                        .within(new KnowledgeDocumentRef(id, 1));
+        service.validateApplicableEvidence(OWNER, null, evidence, filter);
+        verify(files, times(1)).get(OWNER, id);
+        service.validateApplicableEvidence(OWNER, null, evidence, filter);
+        verify(files, times(2)).get(OWNER, id);
+    }
+
+    @Test
     void adjacentChunksOfOneFileNeedOneReadPerValidation() {
         service.validateEvidence(OWNER, null, evidence);
         verify(files, times(1)).get(OWNER, id);

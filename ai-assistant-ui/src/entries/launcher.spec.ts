@@ -9,6 +9,7 @@ function newView() {
   return {
     open: vi.fn().mockResolvedValue(undefined),
     prepareDraft: vi.fn().mockReturnValue(true),
+    prepareKnowledgeDraft: vi.fn().mockResolvedValue(true),
     close: vi.fn(),
     destroy: vi.fn(),
   };
@@ -62,6 +63,35 @@ describe('on-demand assistant', () => {
     expect(mounted).not.toHaveBeenCalled();
     expect(await launched.open()).toBe(true);
     expect(mounted).toHaveBeenCalledOnce();
+  });
+
+  it('only offers a versioned knowledge draft in the current collection and account', async () => {
+    const source = { id: 'report', version: 3, sourceName: 'test.pdf', collection: 'finance' };
+    const topic = 'First question';
+    expect(await launched.openKnowledgeDraft(topic, source)).toBe(false);
+    const opts = { locale: 'zh' as const, knowledge: { collection: 'finance', scopeKey: 'a' } };
+    launched = createAssistantLauncher(opts);
+    expect(await launched.openKnowledgeDraft(topic, { ...source, collection: 'other' })).toBe(
+      false,
+    );
+    expect(mounted).not.toHaveBeenCalled();
+    const pending = launched.openKnowledgeDraft(topic, source);
+    source.version = 4;
+    expect(await pending).toBe(true);
+    expect(view.prepareKnowledgeDraft).toHaveBeenCalledWith(
+      topic,
+      { ...source, version: 3 },
+      expect.any(Function),
+    );
+    expect(view.prepareDraft).not.toHaveBeenCalled();
+    const active = view.prepareKnowledgeDraft.mock.calls[0]![2] as () => boolean;
+    expect(active()).toBe(true);
+    opts.knowledge.scopeKey = 'b';
+    expect(active()).toBe(false);
+    const stale = launched.openKnowledgeDraft(topic, source);
+    launched.close();
+    expect(await stale).toBe(false);
+    expect(view.prepareKnowledgeDraft).toHaveBeenCalledTimes(1);
   });
 
   it('destroy is final even if code is still loading', async () => {

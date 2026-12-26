@@ -405,7 +405,8 @@ onBeforeUnmount(() => {
   border-radius: 999px;
   color: #ffffff;
   background:
-    linear-gradient(145deg, #30384f, #101220 75%) padding-box,
+    linear-gradient(145deg, var(--demo-primary-from, #30384f), #101220 75%)
+      padding-box,
     linear-gradient(111deg, #79cafa, #9686fc 33%, #e3a4dc 63%, #ffbc83 90%)
       border-box;
   background-size:

@@ -515,7 +515,7 @@ public class KnowledgeService {
             String requestedMode,
             KnowledgeApplicability applicability) {
         Objects.requireNonNull(applicability);
-        if (applicability.effectiveYear() == null && applicability.audience() == null) {
+        if (applicability.dayOnly()) {
             return search(
                     scope, collection, query, requestedLimit, requestedMode, applicability.asOf());
         }
@@ -598,7 +598,7 @@ public class KnowledgeService {
         if (declaredComparison(applicability)) {
             return searchForComparison(scope, collection, query, requestedLimit, applicability);
         }
-        if (applicability.effectiveYear() == null && applicability.audience() == null) {
+        if (applicability.dayOnly()) {
             return searchForAnswer(scope, collection, query, requestedLimit, applicability.asOf());
         }
         return searchForAnswerAt(scope, collection, query, requestedLimit, applicability);
@@ -626,7 +626,8 @@ public class KnowledgeService {
                                 applicability.asOf(),
                                 applicability.effectiveYear(),
                                 KnowledgePolicy.Audience.PROBATION,
-                                true));
+                                true,
+                                applicability.document()));
         java.util.Optional<String> revision;
         synchronized (this) {
             // A first hybrid search may durably prepare embeddings. Capture the revision only
@@ -644,7 +645,8 @@ public class KnowledgeService {
                                 applicability.asOf(),
                                 applicability.effectiveYear(),
                                 KnowledgePolicy.Audience.PERMANENT,
-                                true));
+                                true,
+                                applicability.document()));
         Map<EvidenceKey, KnowledgeModels.Evidence> merged = new LinkedHashMap<>();
         // With one source slot, a shared ALL declaration is the only possible complete coverage.
         if (limit == 1) {
@@ -810,12 +812,19 @@ public class KnowledgeService {
         // Notifications are host callbacks and must run outside store/index lifecycle monitors.
         try (var phase = ExecutionProgress.phase(ExecutionProgress.Stage.RETRIEVAL)) {
             checkContextCancellation();
-            if (hybrid) {
+            var ref = applicability.document();
+            // Check access even on cache hits. The document is part of both bounded index keys.
+            var pinned = ref == null ? null : selectedDocument(scope, selected, ref);
+            if (pinned != null && !applicability.applies(pinned.policy())) {
+                retrieved =
+                        new KnowledgeModels.SearchResult(
+                                hybrid ? "hybrid" : "lexical", query, List.of(), LIMITATIONS);
+            } else if (hybrid) {
                 int candidates = Math.max(20, limit * 4);
                 java.util.function.Predicate<KnowledgeModels.Evidence> exact =
                         requiredKey == null
                                 ? evidence -> true
-                                : index(scope, selected)
+                                : index(scope, selected, ref)
                                         .exactEvidence(
                                                 requiredKey,
                                                 doc -> applicability.applies(doc.policy()));
@@ -825,16 +834,17 @@ public class KnowledgeService {
                                 selected,
                                 query,
                                 candidates,
-                                () -> documents(scope, selected),
+                                () -> documents(scope, selected, ref),
                                 prepared -> refreshEmbeddings(scope, prepared),
                                 () -> store.revision(scope),
                                 evidence ->
                                         applicability.applies(evidence.policy())
                                                 && exact.test(evidence)
                                                 && expense.matches(
-                                                        evidence.text(), evidence.heading()));
+                                                        evidence.text(), evidence.heading()),
+                                ref);
                 var lexical =
-                        index(scope, selected)
+                        index(scope, selected, ref)
                                 .search(
                                         queryTerms,
                                         candidates,
@@ -864,7 +874,7 @@ public class KnowledgeService {
                                         query,
                                         queryTerms.isEmpty()
                                                 ? List.of()
-                                                : index(scope, selected)
+                                                : index(scope, selected, ref)
                                                         .search(
                                                                 queryTerms,
                                                                 limit,
@@ -915,7 +925,7 @@ public class KnowledgeService {
             int requestedLimit,
             KnowledgeApplicability applicability) {
         Objects.requireNonNull(applicability);
-        if (applicability.effectiveYear() == null && applicability.audience() == null) {
+        if (applicability.dayOnly()) {
             return expandContext(scope, collection, anchors, requestedLimit, applicability.asOf());
         }
         return expandApplicableContextAt(scope, collection, anchors, requestedLimit, applicability);
@@ -946,7 +956,7 @@ public class KnowledgeService {
         if (revision.isEmpty()) return java.util.Optional.empty();
         CachedIndex cached;
         synchronized (this) {
-            cached = indexes.get(new IndexKey(scope, selected));
+            cached = indexes.get(new IndexKey(scope, selected, applicability.document()));
         }
         if (cached == null || !revision.get().equals(cached.revision()))
             return java.util.Optional.empty();
@@ -1065,7 +1075,7 @@ public class KnowledgeService {
             List<KnowledgeModels.Evidence> evidence,
             KnowledgeApplicability applicability) {
         Objects.requireNonNull(applicability);
-        if (applicability.effectiveYear() == null && applicability.audience() == null) {
+        if (applicability.dayOnly()) {
             validateEvidence(scope, collection, evidence, applicability.asOf());
             return;
         }
@@ -1094,8 +1104,27 @@ public class KnowledgeService {
             throw new java.util.concurrent.CancellationException("Knowledge context cancelled");
     }
 
+    private synchronized KnowledgeModels.Document selectedDocument(
+            KnowledgeModels.Scope scope, String collection, KnowledgeDocumentRef reference) {
+        checkContextCancellation();
+        var read = store.get(scope, reference.id());
+        checkContextCancellation();
+        var current =
+                read.filter(
+                                document ->
+                                        document.collection().equals(collection)
+                                                && reference.id().equals(document.id()))
+                        .orElseThrow(KnowledgeService::notFound);
+        if (!reference.matches(current))
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Knowledge document version changed. Select the current version before asking again.");
+        return current;
+    }
+
     private synchronized List<KnowledgeModels.Document> documents(
-            KnowledgeModels.Scope scope, String collection) {
+            KnowledgeModels.Scope scope, String collection, KnowledgeDocumentRef reference) {
+        if (reference != null) return List.of(selectedDocument(scope, collection, reference));
         return store.list(scope).stream()
                 .filter(document -> document.collection().equals(collection))
                 .toList();
@@ -1126,6 +1155,10 @@ public class KnowledgeService {
             KnowledgeApplicability applicability,
             boolean directLexicalLookup) {
         checkContextCancellation();
+        var ref = applicability.document();
+        var pinned = ref == null ? null : selectedDocument(scope, collection, ref);
+        if (ref != null && result.evidence().stream().anyMatch(e -> !ref.matches(e)))
+            throw searchChanged();
         if (revision.isPresent() && !revision.equals(store.revision(scope))) throw searchChanged();
         Set<String> limitations = new LinkedHashSet<>();
         Set<String> policyKeys = new LinkedHashSet<>();
@@ -1163,7 +1196,10 @@ public class KnowledgeService {
                     sameRun
                             && i + 1 < sources.size()
                             && documentId.equals(sources.get(i + 1).documentId());
-            if (!interior && !(reuseAdjacent && adjacent)) {
+            if (i == 0 && pinned != null && store instanceof FileKnowledgeStore) {
+                // Selection already read exactly this version within the current validation.
+                current = pinned;
+            } else if (!interior && !(reuseAdjacent && adjacent)) {
                 var read =
                         store.get(scope, documentId).orElseThrow(KnowledgeService::searchChanged);
                 checkContextCancellation();
@@ -1259,11 +1295,12 @@ public class KnowledgeService {
         }
     }
 
-    private KnowledgeLexicalIndex index(KnowledgeModels.Scope scope, String collection) {
+    private KnowledgeLexicalIndex index(
+            KnowledgeModels.Scope scope, String collection, KnowledgeDocumentRef ref) {
         var control = com.aiassistant.execution.TaskExecutionControl.current();
-        if (control == null) return indexLegacy(scope, collection);
+        if (control == null) return indexLegacy(scope, collection, ref);
         control.check();
-        var key = new IndexKey(scope, collection);
+        var key = new IndexKey(scope, collection, ref);
         var revision = store.revision(scope);
         control.check();
         var initialRevision = revision;
@@ -1282,7 +1319,10 @@ public class KnowledgeService {
         if (cachedIndex.get() != null) return cachedIndex.get();
         for (int attempt = 0; attempt < 2; attempt++) {
             control.check();
-            var documents = store.list(scope);
+            var documents =
+                    ref == null
+                            ? store.list(scope)
+                            : List.of(selectedDocument(scope, collection, ref));
             control.check();
             var built = new KnowledgeLexicalIndex(documents, collection);
             control.check();
@@ -1322,14 +1362,19 @@ public class KnowledgeService {
     }
 
     private synchronized KnowledgeLexicalIndex indexLegacy(
-            KnowledgeModels.Scope scope, String collection) {
-        var key = new IndexKey(scope, collection);
+            KnowledgeModels.Scope scope, String collection, KnowledgeDocumentRef ref) {
+        var key = new IndexKey(scope, collection, ref);
         var revision = store.revision(scope);
         var cached = indexes.get(key);
         if (revision.isPresent() && cached != null && cached.revision().equals(revision.get()))
             return cached.index();
         for (int attempt = 0; attempt < 2; attempt++) {
-            var built = new KnowledgeLexicalIndex(store.list(scope), collection);
+            var built =
+                    new KnowledgeLexicalIndex(
+                            ref == null
+                                    ? store.list(scope)
+                                    : List.of(selectedDocument(scope, collection, ref)),
+                            collection);
             var after = store.revision(scope);
             if (revision.isPresent() && !revision.equals(after)) {
                 revision = after;
@@ -1481,7 +1526,8 @@ public class KnowledgeService {
             KnowledgeModels.Document previous,
             String ingestionId) {}
 
-    private record IndexKey(KnowledgeModels.Scope scope, String collection) {}
+    private record IndexKey(
+            KnowledgeModels.Scope scope, String collection, KnowledgeDocumentRef document) {}
 
     private record CachedIndex(String revision, KnowledgeLexicalIndex index) {}
 

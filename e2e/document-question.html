@@ -1,0 +1,610 @@
+<!doctype html>
+<html lang="zh-CN">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width,initial-scale=1" />
+        <title>经营月报 · 选定一份资料提问</title>
+        <style>
+            :root {
+                color-scheme: light;
+                --paper: #fff;
+                --page: #f4f7fa;
+                --line: #e1e7ec;
+                --sub: #526476;
+                --text: #182c40;
+                --brand: #174662;
+                --tint: #edf6f7;
+                --accent: #146758;
+                --shade: #edf1f5;
+                --white: #fff;
+                --hover: #12384e;
+            }
+            body {
+                margin: 0;
+                background: var(--page);
+                font:
+                    15px/1.6 system-ui,
+                    'Microsoft YaHei UI',
+                    sans-serif;
+                color: var(--text);
+            }
+            .workspace,
+            .workspace * {
+                box-sizing: border-box;
+            }
+            .workspace {
+                width: min(1180px, 100% - 52px);
+                margin: 0 auto;
+                padding: 25px 0 68px;
+                font-variant-numeric: tabular-nums;
+            }
+            .workspace header,
+            .workspace nav,
+            .workspace .actions,
+            .workspace .byline,
+            .workspace .row,
+            .workspace .metric,
+            .workspace .tag,
+            .workspace .sum,
+            .workspace .identity {
+                display: flex;
+                align-items: center;
+            }
+            .workspace header {
+                border-bottom: 1px solid var(--line);
+                padding: 2px 0 20px;
+                gap: 11px;
+                font-size: 17px;
+                font-weight: 650;
+            }
+            .workspace header svg,
+            .workspace .doc-icon {
+                border-radius: 10px;
+                background: var(--brand);
+                color: var(--white);
+                flex: none;
+            }
+            .workspace .tag {
+                gap: 7px;
+                margin-left: auto;
+                font-weight: 480;
+                color: var(--sub);
+                font-size: 13px;
+            }
+            .workspace .tag::before {
+                content: '';
+                width: 7px;
+                height: 7px;
+                background: var(--accent);
+                border-radius: 50%;
+            }
+            .workspace h1,
+            .workspace h2,
+            .workspace p {
+                margin: 0;
+            }
+            .workspace h1 {
+                margin: 30px 0 8px;
+                font-weight: 680;
+                letter-spacing: -0.03em;
+                line-height: 1.28;
+                font-size: clamp(25px, 3vw, 34px);
+            }
+            .workspace .lead {
+                color: var(--sub);
+                font-size: 15px;
+                max-width: 650px;
+            }
+            .workspace .layout {
+                display: grid;
+                grid-template-columns: minmax(430px, 1.44fr) minmax(340px, 1fr);
+                gap: clamp(36px, 7.6vw, 106px);
+                align-items: start;
+                margin-top: 27px;
+            }
+            .workspace .sheet,
+            .workspace .shelf {
+                border: 1px solid var(--line);
+                background: var(--paper);
+                border-radius: 21px;
+                box-shadow: 0 6px 15px #12304c06;
+            }
+            .workspace button {
+                background: transparent;
+                border: 0;
+                min-height: 43px;
+                border-radius: 11px;
+                cursor: pointer;
+                font: inherit;
+                color: inherit;
+                padding: 0 15px;
+                line-height: 1.4;
+            }
+            .workspace button:disabled {
+                opacity: 0.54;
+                cursor: default;
+            }
+            .workspace button:focus-visible {
+                outline: 3px solid #4882b6;
+                outline-offset: 3px;
+            }
+            .workspace nav {
+                gap: 6px;
+                border-bottom: 1px solid var(--line);
+                padding: 9px 17px;
+            }
+            .workspace nav button {
+                color: var(--sub);
+                position: relative;
+                font-size: 14px;
+            }
+            .workspace nav button:hover {
+                background: var(--shade);
+            }
+            .workspace nav button[aria-pressed='true'] {
+                font-weight: 660;
+                color: var(--accent);
+            }
+            .workspace nav button[aria-pressed='true']::after {
+                content: '';
+                height: 3px;
+                background: currentColor;
+                position: absolute;
+                bottom: -10px;
+                left: 13px;
+                right: 13px;
+                border-radius: 2px;
+            }
+            .workspace .version {
+                margin-left: auto;
+                border-radius: 7px;
+                background: var(--shade);
+                padding: 4px 9px;
+                color: var(--sub);
+                font-size: 13px;
+                white-space: nowrap;
+            }
+            .workspace .pad {
+                padding: 26px 28px 21px;
+            }
+            .workspace .identity {
+                gap: 12px;
+            }
+            .workspace .identity b {
+                overflow-wrap: anywhere;
+                font-weight: 660;
+                line-height: 1.45;
+                font-size: 16px;
+            }
+            .workspace .doc-icon {
+                display: grid;
+                place-items: center;
+                width: 39px;
+                height: 43px;
+                background: var(--tint);
+                color: var(--accent);
+            }
+            .workspace small {
+                display: block;
+                color: var(--sub);
+                font-size: 13px;
+            }
+            .workspace .sum {
+                justify-content: space-between;
+                margin-top: 24px;
+                gap: 18px;
+                padding: 11px 0 24px;
+                align-items: end;
+            }
+            .workspace .metric {
+                gap: 9px;
+                align-items: baseline;
+            }
+            .workspace .metric strong {
+                font-size: clamp(36px, 4.7vw, 53px);
+                line-height: 1.15;
+                letter-spacing: -0.045em;
+            }
+            .workspace .metric span {
+                font-size: 15px;
+                color: var(--sub);
+            }
+            .workspace .caption {
+                font-weight: 560;
+                margin-bottom: 6px;
+                color: var(--sub);
+            }
+            .workspace .trend {
+                height: 80px;
+                min-width: 140px;
+                width: 39%;
+                max-width: 213px;
+            }
+            .workspace .row {
+                color: var(--sub);
+                font-size: 14px;
+                justify-content: space-between;
+                border-top: 1px solid var(--line);
+                padding: 12px 0;
+            }
+            .workspace .row b {
+                font-weight: 570;
+                color: var(--text);
+            }
+            .workspace .row.total,
+            .workspace .row.total b {
+                color: var(--accent);
+                font-weight: 650;
+            }
+            .workspace .actions {
+                gap: 12px;
+                margin-top: 18px;
+                flex-wrap: wrap;
+            }
+            .workspace .ask {
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                gap: 8px;
+                background: var(--brand);
+                color: #fff;
+                font-weight: 600;
+                min-height: 47px;
+                padding-inline: 21px;
+            }
+            .workspace .ask:hover {
+                background: var(--hover);
+            }
+            .workspace .revise {
+                border: 1px solid var(--line);
+                color: var(--sub);
+                font-size: 14px;
+                min-height: 46px;
+            }
+            .workspace .revise:hover {
+                background: var(--shade);
+            }
+            .workspace .status {
+                font-size: 13px;
+                line-height: 1.7;
+                margin: 13px 2px 0;
+                color: var(--sub);
+                overflow-wrap: anywhere;
+                min-height: 24px;
+            }
+            .workspace .shelf {
+                padding: 24px 25px 25px;
+            }
+            .workspace .shelf h2 {
+                font-size: 19px;
+                font-weight: 660;
+                letter-spacing: -0.01em;
+            }
+            .workspace .shelf .how {
+                display: grid;
+                grid-template-columns: 30px minmax(0, 1fr);
+                align-items: start;
+                gap: 12px;
+                margin: 22px 0;
+            }
+            .workspace .shelf .step {
+                display: grid;
+                place-items: center;
+                color: var(--accent);
+                font-size: 14px;
+                font-weight: 650;
+                border-radius: 10px;
+                background: var(--tint);
+                width: 30px;
+                height: 30px;
+            }
+            .workspace .shelf strong {
+                font-size: 15px;
+                font-weight: 640;
+            }
+            .workspace .shelf p {
+                color: var(--sub);
+                font-size: 14px;
+                line-height: 1.75;
+                margin-top: 4px;
+            }
+            .workspace .shelf .note {
+                border-top: 1px solid var(--line);
+                padding-top: 16px;
+                font-size: 13px;
+            }
+            .workspace footer {
+                color: var(--sub);
+                font-size: 12px;
+                margin-top: 18px;
+                max-width: 640px;
+            }
+            @media (min-width: 1000px) {
+                body:has(.ai-panel .ai-kb-picker) .shelf {
+                    visibility: hidden;
+                }
+            }
+            @media (max-width: 1100px) and (min-width: 901px) {
+                .workspace {
+                    width: calc(100% - 40px);
+                }
+                .workspace .layout {
+                    gap: 28px;
+                    grid-template-columns: minmax(400px, 1fr) minmax(310px, 0.9fr);
+                }
+                .workspace .pad {
+                    padding: 21px;
+                }
+            }
+            @media (max-width: 900px) {
+                .workspace {
+                    width: min(100% - 30px, 670px);
+                    padding-top: 16px;
+                }
+                .workspace .layout {
+                    grid-template-columns: 1fr;
+                    gap: 18px;
+                    margin-top: 20px;
+                }
+                .workspace header {
+                    padding-bottom: 13px;
+                }
+                .workspace h1 {
+                    margin-top: 24px;
+                }
+                .workspace .pad {
+                    padding: 20px;
+                }
+                .workspace .shelf {
+                    padding: 20px;
+                }
+                .workspace .shelf .how {
+                    margin: 17px 0;
+                }
+                .workspace .actions {
+                    margin-top: 10px;
+                }
+                .workspace .lead {
+                    font-size: 14px;
+                }
+            }
+            @media (max-width: 520px) {
+                .workspace header {
+                    font-size: 15px;
+                    gap: 8px;
+                }
+                .workspace .tag {
+                    font-size: 11px;
+                }
+                .workspace header svg {
+                    width: 29px;
+                    height: 29px;
+                }
+                .workspace nav {
+                    padding: 7px 10px;
+                    gap: 1px;
+                }
+                .workspace nav button {
+                    font-size: 13px;
+                    padding: 0 10px;
+                }
+                .workspace nav button[aria-pressed='true']::after {
+                    bottom: -8px;
+                }
+                .workspace .version {
+                    font-size: 12px;
+                }
+                .workspace .pad {
+                    padding: 16px;
+                }
+                .workspace .sum {
+                    margin-top: 15px;
+                    padding: 4px 0 15px;
+                    gap: 9px;
+                }
+                .workspace .trend {
+                    min-width: 83px;
+                    width: 33%;
+                    height: 60px;
+                }
+                .workspace .identity b {
+                    font-size: 14px;
+                }
+                .workspace .identity small {
+                    font-size: 12px;
+                }
+                .workspace .row {
+                    padding: 10px 0;
+                    font-size: 13px;
+                }
+                .workspace .actions {
+                    gap: 9px;
+                }
+                .workspace .actions button {
+                    flex: 1;
+                    padding-inline: 6px;
+                    min-height: 45px;
+                    font-size: 13px;
+                }
+                .workspace .shelf {
+                    padding: 17px;
+                }
+                .workspace .version {
+                    padding-inline: 7px;
+                }
+                .workspace h1 {
+                    font-size: 25px;
+                }
+                .workspace .metric {
+                    gap: 5px;
+                }
+            }
+            @media (max-width: 380px) {
+                .workspace {
+                    width: calc(100% - 22px);
+                }
+                .workspace .pad {
+                    padding: 12px;
+                }
+                .workspace header {
+                    font-size: 14px;
+                }
+                .workspace .tag {
+                    font-size: 10px;
+                }
+                .workspace .metric strong {
+                    font-size: 34px;
+                }
+                .workspace .actions button {
+                    font-size: 12px;
+                }
+                .workspace .actions svg {
+                    display: none;
+                }
+            }
+            :root[data-palette='dark'] {
+                color-scheme: dark;
+                --text: #ecf3fa;
+                --sub: #b2bfcb;
+                --page: #141e29;
+                --paper: #1d2b39;
+                --line: #334556;
+                --tint: #203f44;
+                --accent: #72dcc6;
+                --brand: #275d87;
+                --hover: #386f98;
+                --shade: #293b4a;
+            }
+        </style>
+    </head>
+    <body>
+        <main class="workspace">
+            <header>
+                <svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true">
+                    <path
+                        d="M9 24V13m7 11V8m7 16v-6M8 27h18M21 11l4 3 4-6"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                    /></svg
+                >报表中心<span class="tag">本机演示 · 模拟数据</span>
+            </header>
+            <h1>用选定的月报核对收入</h1>
+            <p class="lead">两个分部都写了“净收入”。先选一份，看看回答引用的是哪份报表。</p>
+            <div class="layout">
+                <section class="sheet" aria-label="月报摘要">
+                    <nav aria-label="选择分部">
+                        <button id="east" aria-pressed="true">华东分部</button
+                        ><button id="south" aria-pressed="false">华南分部</button
+                        ><span id="version" class="version"></span>
+                    </nav>
+                    <div class="pad">
+                        <div class="identity">
+                            <span class="doc-icon"
+                                ><svg width="23" height="23" viewBox="0 0 24 24" aria-hidden="true">
+                                    <path
+                                        d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zm0 0v6h6m-12 5h8m-8 4h6"
+                                        stroke="currentColor"
+                                        stroke-linecap="round"
+                                        stroke-linejoin="round"
+                                        stroke-width="1.7"
+                                        fill="none"
+                                    /></svg
+                            ></span>
+                            <div><b id="filename"></b><small>2026 年 6 月 · 人民币</small></div>
+                        </div>
+                        <div class="sum">
+                            <div>
+                                <p class="caption">净收入</p>
+                                <div class="metric">
+                                    <strong id="metric"></strong><span>万元</span>
+                                </div>
+                            </div>
+                            <svg
+                                class="trend"
+                                viewBox="0 0 200 82"
+                                role="img"
+                                aria-label="收入和退款构成"
+                            >
+                                <rect
+                                    x="4"
+                                    y="25"
+                                    width="192"
+                                    height="16"
+                                    rx="6"
+                                    style="fill: var(--shade)"
+                                />
+                                <rect
+                                    id="netBar"
+                                    x="4"
+                                    y="25"
+                                    height="16"
+                                    rx="6"
+                                    style="fill: var(--accent)"
+                                />
+                                <text x="4" y="65" style="fill: var(--sub); font: 15px system-ui">
+                                    净收入占比
+                                </text>
+                                <text
+                                    id="share"
+                                    x="196"
+                                    y="65"
+                                    text-anchor="end"
+                                    style="fill: var(--text); font: 650 17px system-ui"
+                                ></text>
+                            </svg>
+                        </div>
+                        <div class="row"><span>销售收入</span><b id="gross"></b></div>
+                        <div class="row"><span>退款金额</span><b id="refund"></b></div>
+                        <div class="row total"><span>扣除退款后</span><b id="total"></b></div>
+                        <div class="actions">
+                            <button id="ask" class="ask">
+                                <svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true">
+                                    <path
+                                        d="M21 11a9 9 0 0 1-12 8.5l-6 1.6 1.7-5.5A9 9 0 1 1 21 11Z"
+                                        stroke="currentColor"
+                                        fill="none"
+                                        stroke-width="2"
+                                    /></svg
+                                >问这份月报
+                            </button>
+                            <button id="revise" class="revise">模拟报表更新</button>
+                        </div>
+                        <p class="status" id="status" role="status">
+                            只预填问题，由你决定何时发送。
+                        </p>
+                    </div>
+                </section>
+                <aside class="shelf">
+                    <h2>可以这样试</h2>
+                    <div class="how">
+                        <span class="step">1</span>
+                        <div>
+                            <strong>核对是哪一份</strong>
+                            <p>点“问这份月报”，看输入框上面的文件名和版本号。确认后再发送。</p>
+                        </div>
+                    </div>
+                    <div class="how">
+                        <span class="step">2</span>
+                        <div>
+                            <strong>查看原文</strong>
+                            <p>点回答下方的文件名，查看原文并核对金额。</p>
+                        </div>
+                    </div>
+                    <div class="how">
+                        <span class="step">3</span>
+                        <div>
+                            <strong>看看资料变化后会怎样</strong>
+                            <p>点“模拟报表更新”，再问净收入。重新选择最新版本，核对后再发。</p>
+                        </div>
+                    </div>
+                    <p class="note">本页使用固定的月报数据和演示答复。刷新后恢复初始版本。</p>
+                </aside>
+            </div>
+            <footer>更换资料会保留输入框里的文字。只问选定版本时，不会自动转查另一份文件。</footer>
+        </main>
+        <script type="module" src="/src/document-question.ts"></script>
+    </body>
+</html>

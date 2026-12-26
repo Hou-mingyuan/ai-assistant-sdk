@@ -89,6 +89,11 @@ const launcher: AssistantLauncher = createAssistantLauncher(account);
 const warm: Promise<boolean> = launcher.preload();
 const opened: Promise<boolean> = launcher.open();
 const offered: Promise<boolean> = launcher.openDraft('请核对人数');
+const scopedDraft: Promise<boolean> = launcher.openKnowledgeDraft('本月的收入是多少？', {
+  id: 'report', version: 2, sourceName: '月报', collection: 'finance'
+});
+// @ts-expect-error A file name alone cannot lock a question to a version.
+launcher.openKnowledgeDraft('本月的收入是多少？', { sourceName: '月报' });
 // @ts-expect-error Only plain text can be proposed.
 launcher.openDraft({ text: '请核对人数', send: true });
 launcher.close();

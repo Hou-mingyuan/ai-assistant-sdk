@@ -165,8 +165,8 @@ test('brand marks follow the selected palette with a dark-mode contrast color', 
         'ai-assistant-ui/src/components/styles/99-enterprise-overhaul.css',
         'utf8',
     )
-    const playground = await readFile(
-        'ai-assistant-vue-playground/src/App.vue',
+    const entry = await readFile(
+        'ai-assistant-vue-playground/src/AssistantEntry.vue',
         'utf8',
     )
 
@@ -181,8 +181,8 @@ test('brand marks follow the selected palette with a dark-mode contrast color', 
     assert.match(finalStyles, /\.ai-header-brand-icon[\s\S]*?color: var\(--ai-brand-mark\)/)
     assert.match(finalStyles, /\.ai-assistant-avatar \{[\s\S]*?color: var\(--ai-brand-mark/)
     assert.match(
-        playground,
-        /\.assistant-loader-fab \{[\s\S]*?var\(--demo-primary-from/,
+        entry,
+        /\.assistant-loader-fab\s*\{[^}]*background:[^}]*var\(--demo-primary-from\b/,
     )
 })
 

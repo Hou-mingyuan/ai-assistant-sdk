@@ -113,7 +113,9 @@
 
         <KnowledgeChat
           v-if="knowledgeOpen && options.knowledge"
+          ref="knowledgePane"
           :key="knowledgeEpoch"
+          :initial-draft="initialKnowledge"
           :base-url="options.baseUrl || '/ai-assistant'"
           :token="options.accessToken"
           :collection="options.knowledge.collection"
@@ -121,6 +123,7 @@
           :copy="knowledgeCopy"
           :send-label="t.send"
           :stop-label="t.stopGenerate"
+          @received="initialKnowledge = undefined"
         />
 
         <div class="ai-sr-only" aria-live="polite" aria-atomic="true">{{ a11yStatusText }}</div>
@@ -419,6 +422,7 @@ import {
 import type { AiAssistantOptions } from '../index';
 import type { Message } from '../types/message';
 import type { ChatPayload } from '../utils/api';
+import type { KnowledgeDraftDocument } from '../entries/launcher';
 import { getMessages, type Locale, type I18nMessages } from '../utils/i18n';
 import { fetchModels, fetchUrlPreview, uploadFile } from '../utils/api';
 import {
@@ -564,6 +568,8 @@ const pagePicker = ref<InstanceType<typeof PageContextReview>>();
 const isOpen = ref(false);
 const knowledgeOpen = ref(false);
 const knowledgeEpoch = ref(0);
+const knowledgePane = ref<InstanceType<typeof KnowledgeChat>>();
+const initialKnowledge = ref<{ text: string; source: KnowledgeDraftDocument }>();
 const knowledgeCopy = computed(() => knowledgeLabels[options.locale || 'en']);
 const fabHidden = ref(false);
 const input = ref('');
@@ -1852,6 +1858,7 @@ watch(
 
 function leaveKnowledge() {
   databaseEdit.value = undefined;
+  initialKnowledge.value = undefined;
   knowledgeOpen.value = false;
   knowledgeEpoch.value++;
 }
@@ -1869,6 +1876,7 @@ function toggleKnowledge() {
 }
 
 function startCurrentSession() {
+  initialKnowledge.value = undefined;
   if (knowledgeOpen.value) knowledgeEpoch.value++;
   else startNewSession();
 }
@@ -1978,6 +1986,7 @@ function onDocPointerDown(e: MouseEvent) {
     dockRevealed.value = false;
   }
 
+  if (knowledgeOpen.value && (initialKnowledge.value || knowledgePane.value?.hasWork)) return;
   if (
     shouldClosePanelOnOutsideMousedown(e, {
       isOpen: isOpen.value,
@@ -2065,7 +2074,7 @@ onUnmounted(() => {
   document.removeEventListener('mousedown', onDocPointerDown, true);
 });
 
-function prepareDraft(text: string): boolean {
+function canPrepareDraft(text: string, allowKnowledge = false): boolean {
   const limit = options.maxUserMessageChars ?? 120000;
   if (
     typeof text !== 'string' ||
@@ -2077,7 +2086,7 @@ function prepareDraft(text: string): boolean {
     loading.value ||
     pendingFile.value ||
     pendingImageDataList.value.length ||
-    knowledgeOpen.value ||
+    (!allowKnowledge && knowledgeOpen.value) ||
     databaseEdit.value ||
     editingMsgIdx.value !== null ||
     sessionsDrawerOpen.value ||
@@ -2085,12 +2094,62 @@ function prepareDraft(text: string): boolean {
     formAutoFill.dialogOpen.value
   )
     return false;
+  return true;
+}
+
+function prepareDraft(text: string): boolean {
+  if (!canPrepareDraft(text)) return false;
   input.value = text;
   void nextTick(() => chatInputRef.value?.focusInput());
   return true;
 }
 
-defineExpose({ isOpen, messages, clearMessages, prepareDraft });
+async function prepareKnowledgeDraft(
+  text: string,
+  source: KnowledgeDraftDocument,
+  active: () => boolean,
+) {
+  const available = () =>
+    active() &&
+    options.knowledge &&
+    source.collection === (options.knowledge.collection?.trim() || 'default') &&
+    !dragActive.value &&
+    canPrepareDraft(text, true);
+  if (
+    !source ||
+    !available() ||
+    text.length > 512 ||
+    typeof source.sourceName !== 'string' ||
+    !source.sourceName.trim() ||
+    source.sourceName.length > 240 ||
+    typeof source.id !== 'string' ||
+    !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(source.id) ||
+    !Number.isInteger(source.version) ||
+    source.version < 1 ||
+    source.version > 2147483647
+  )
+    return false;
+  if (knowledgeOpen.value) return knowledgePane.value?.offer(text, source) ?? false;
+  const epoch = knowledgeEpoch.value;
+  const account = accountEpoch.value;
+  try {
+    await import('./KnowledgeChat.vue');
+  } catch {
+    return false;
+  }
+  if (
+    !available() ||
+    knowledgeOpen.value ||
+    epoch !== knowledgeEpoch.value ||
+    account !== accountEpoch.value
+  )
+    return false;
+  initialKnowledge.value = { text, source };
+  knowledgeOpen.value = true;
+  return true;
+}
+
+defineExpose({ isOpen, messages, clearMessages, prepareDraft, prepareKnowledgeDraft });
 </script>
 
 <style src="./styles/00-enterprise-tokens.css"></style>
@@ -2106,4 +2165,5 @@ defineExpose({ isOpen, messages, clearMessages, prepareDraft });
 <style src="./styles/99-enterprise-overhaul.css"></style>
 <style src="./styles/100-fluid.css"></style>
 <style src="./styles/101-knowledge.css"></style>
+<style src="./styles/103-knowledge-picker.css"></style>
 <style src="./styles/102-database.css"></style>

@@ -36,7 +36,7 @@ public final class KnowledgeEmployeeAudience {
     public record Selection(KnowledgePolicy.Audience audience, boolean needsClarification) {
         public KnowledgeApplicability apply(KnowledgeApplicability dates) {
             return new KnowledgeApplicability(
-                    dates.asOf(), dates.effectiveYear(), audience, comparison());
+                    dates.asOf(), dates.effectiveYear(), audience, comparison(), dates.document());
         }
 
         public boolean comparison() {

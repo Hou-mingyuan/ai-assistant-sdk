@@ -95,7 +95,7 @@ export function useAssistantKeyboard(opts: UseAssistantKeyboardOptions) {
       (activeEl?.matches('.ai-db-search input') && (activeEl as HTMLInputElement).value)
     )
       return;
-    if (activeEl?.closest('.ai-kb-source[data-inspecting]')) return;
+    if (activeEl?.closest('.ai-kb-source[data-inspecting], .ai-kb-picker.is-open')) return;
     if (activeEl?.closest('.ai-kb-footer')?.querySelector('.ai-kb-party-editor, .ai-kb-suggestion'))
       return;
     // Composer controls handle Escape before the panel.

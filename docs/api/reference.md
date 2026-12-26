@@ -62,6 +62,70 @@ data: [DONE]
 
 返回可供前端选择的模型列表。未配置 `allowed-models` 时，通常只返回当前默认模型；配置白名单后返回白名单列表。
 
+## 指定资料问答
+
+适合只查一份月报或制度。Starter 和独立服务均需开启 `ai-assistant.knowledge.enabled=true`，配置私有存储，并由宿主提供已验证的用户和租户身份。共享服务令牌无法替代登录。Vue 面板接入见[只问这份资料](../guide/quick-start#只问这份资料)。
+
+1. 用 `GET /ai-assistant/knowledge/documents?collection=travel` 获取当前用户可见的资料。让用户确认文件名和版本，使用同一行的 `id` 和 `version`。同名文件请同时显示编号供区分。
+2. 向 `POST /ai-assistant/knowledge/documents/{id}/versions/{version}/answer` 发送 JSON。将两个占位符替换为上一步的值。`version` 是从 1 开始的存储版本。`asOf` 单独指定制度适用日，可省略。`question` 必填，不能为空白，最多 512 个 UTF-16 单元。
+
+```json
+{
+  "collection": "travel",
+  "question": "2 人同行的上海住宿标准是多少？",
+  "asOf": "2025-07-01"
+}
+```
+
+用户明确选择“全部资料”时才改用 `POST /ai-assistant/knowledge/answer` 查询整个授权集合。**不要将文件编号放进普通问答请求体来限定范围**。只有指定版本的路径会限制文件，旧服务也可能不支持该路径。每次追问都要带上用户确认的范围。
+
+### 从宿主发送问题
+
+下面的函数立即发请求，只在用户点击发送时调用。第三个参数里的 `document` 指定版本，第二个参数里的 `collection` 指定集合。宿主可以通过 `AbortController` 停止等待。SDK 会拒绝包含其他文件或版本证据的结果，错误码为 `INVALID_KNOWLEDGE_RESPONSE`。
+
+```ts
+import { answerKnowledge, type KnowledgeDocument } from '@ai-assistant/vue/core'
+
+export function sendQuestion(file: KnowledgeDocument, question: string, signal: AbortSignal) {
+  return answerKnowledge(
+    '/ai-assistant',
+    { collection: file.collection, question },
+    { document: { id: file.id, version: file.version }, signal },
+  )
+}
+```
+
+Java 宿主可在已认证的请求中调用 Starter。`identities` 和 `answers` 由宿主注入，`request` 是当前请求。示例把集合固定为 `travel`，保留 HTTP 层对问题长度的检查。文件编号和版本只缩小搜索范围，身份始终由服务端解析。
+
+```java
+import com.aiassistant.knowledge.*;
+import jakarta.servlet.http.HttpServletRequest;
+
+record TravelQuestions(KnowledgeIdentityResolver identities, KnowledgeAnswerService answers) {
+    KnowledgeModels.AnswerResult ask(HttpServletRequest request, String id, int version,
+                                     String question, String asOf) {
+        var scope = KnowledgeIdentityResolver.requireScope(identities, request);
+        if (question == null || question.isBlank() || question.length() > 512) {
+            throw new IllegalArgumentException("问题不能为空或超过 512 个字符");
+        }
+        var file = new KnowledgeDocumentRef(id, version);
+        return answers.answer(scope, "travel", question, 5, null, request, asOf, file);
+    }
+}
+```
+
+### 怎样处理响应
+
+| 收到的结果 | 宿主应做什么 |
+| --- | --- |
+| HTTP 401 或 403 | 清空旧列表、选择、草稿和本次问答，重新确认登录与权限。 |
+| HTTP 404 | 资料缺失、当前身份或集合不可见，或服务尚不支持该路径。保留问题，请用户重新选择，勿自动改查整个集合。 |
+| HTTP 409 | 版本已变化或生成期间制度冲突。保留草稿并暂停发送，刷新列表后由用户重新选定版本并再次发送。 |
+| HTTP 200，`date_clarification` 或 `audience_clarification` | 按 `groundingStatus` 提示补充单一日期或适用人群。核对 `refinement.query` 中的人数等条件，再由用户提交。 |
+| HTTP 200，`no_evidence`、`policy_conflict` 或 `insufficient_support` | 展示缺少依据、制度冲突或复核未通过的提示。不要将结果当成业务结论。 |
+| HTTP 200，`evidence_provided_unverified` | 展开 `evidence` 查看检索片段，核对版本、日期和金额。回答中的文字编号不能作为可跳转的引文。 |
+| HTTP 200，`claims_model_checked` | 在结构化 `claims[].citations[]` 与原文位置一致时可高亮对应引文。模型复核仍可能遗漏条件，重要结论需查阅原文。 |
+
 ## 文件和链接
 
 ### `POST /ai-assistant/file/summarize`

@@ -25,6 +25,7 @@ public final class KnowledgeAnswerService {
                     + "不输出未经证据支持的数字和结论，不把证据的存在描述为已经验证答案正确。"
                     + "直接用问题的语言回答；不要自行补充外部知识，也不要列出JSON内容。";
     static final String NO_EVIDENCE = "当前知识库没有找到可支持此问题的依据，请调整问题或补充相关文档。";
+    private static final String NO_DOCUMENT_EVIDENCE = "在所选资料中没有找到可用依据。请调整问题、核对适用日期或更换资料。";
     private static final int MAX_ANSWER_SOURCES = 6;
     private static final String GROUNDING_LIMITATION =
             "Evidence was provided to the model; claim support and citation accuracy have not been independently verified";
@@ -89,6 +90,36 @@ public final class KnowledgeAnswerService {
             String model,
             HttpServletRequest request,
             String asOf) {
+        return answer(scope, collection, question, limit, model, request, asOf, null);
+    }
+
+    /**
+     * Restrict one answer to the selected document version without changing the actor or
+     * collection.
+     */
+    public KnowledgeModels.AnswerResult answer(
+            KnowledgeModels.Scope scope,
+            String collection,
+            String question,
+            int limit,
+            String model,
+            HttpServletRequest request,
+            String asOf,
+            KnowledgeDocumentRef document) {
+        return answerForRequest(
+                scope, collection, question, limit, model, request, asOf, document, () -> {});
+    }
+
+    KnowledgeModels.AnswerResult answerForRequest(
+            KnowledgeModels.Scope scope,
+            String collection,
+            String question,
+            int limit,
+            String model,
+            HttpServletRequest request,
+            String asOf,
+            KnowledgeDocumentRef document,
+            Runnable verifyIdentity) {
         final KnowledgeDateResolver.Resolution resolution;
         try {
             resolution = dates.resolve(question, asOf, null);
@@ -97,7 +128,15 @@ public final class KnowledgeAnswerService {
                     HttpStatus.BAD_REQUEST, "Invalid knowledge asOf date");
         }
         return answerResolved(
-                        scope, collection, resolution.query(), limit, model, request, resolution)
+                        scope,
+                        collection,
+                        resolution.query(),
+                        limit,
+                        model,
+                        request,
+                        resolution,
+                        document,
+                        verifyIdentity)
                 .withRefinement(resolution);
     }
 
@@ -110,6 +149,20 @@ public final class KnowledgeAnswerService {
             String model,
             HttpServletRequest request,
             KnowledgeDateResolver.Resolution resolution) {
+        return answerResolved(
+                scope, collection, question, limit, model, request, resolution, null, () -> {});
+    }
+
+    private KnowledgeModels.AnswerResult answerResolved(
+            KnowledgeModels.Scope scope,
+            String collection,
+            String question,
+            int limit,
+            String model,
+            HttpServletRequest request,
+            KnowledgeDateResolver.Resolution resolution,
+            KnowledgeDocumentRef document,
+            Runnable verifyIdentity) {
         Objects.requireNonNull(resolution);
         if (!properties.isAllowClientUpstream()
                 && request != null
@@ -152,7 +205,8 @@ public final class KnowledgeAnswerService {
                     false,
                     List.of());
         }
-        final var applicability = audience.apply(resolution.applicability());
+        var resolved = audience.apply(resolution.applicability());
+        final var applicability = document == null ? resolved : resolved.within(document);
         final String selectedDate = applicability.asOf();
         int sourceLimit = Math.min(MAX_ANSWER_SOURCES, Math.max(1, limit));
         final KnowledgeModels.SearchResult search;
@@ -179,7 +233,8 @@ public final class KnowledgeAnswerService {
         }
         if (search.evidence().isEmpty()) {
             return new KnowledgeModels.AnswerResult(
-                    NO_EVIDENCE + dateSummary(resolution),
+                    (document == null ? NO_EVIDENCE : NO_DOCUMENT_EVIDENCE)
+                            + dateSummary(resolution),
                     List.of(),
                     search.retrievalMode(),
                     "no_evidence",
@@ -206,6 +261,9 @@ public final class KnowledgeAnswerService {
                         sourceLimit,
                         properties.getAnswerMaxContextChars());
         List<KnowledgeModels.Evidence> selected = selection.evidence();
+        if (document != null && selected.stream().anyMatch(e -> !document.matches(e)))
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT, "Knowledge document selection changed");
         if (selected.isEmpty()) {
             throw new ResponseStatusException(
                     HttpStatus.PAYLOAD_TOO_LARGE,
@@ -231,6 +289,12 @@ public final class KnowledgeAnswerService {
                     HttpStatus.valueOf(ex.getStatusCode()),
                     "Invalid knowledge upstream configuration");
         }
+        Runnable validate =
+                () -> {
+                    KnowledgeService.checkContextCancellation();
+                    verifyIdentity.run();
+                    selection.validation().run();
+                };
         if (grounding.enabled()) {
             var generated =
                     audience.checkClaims(
@@ -240,7 +304,7 @@ public final class KnowledgeAnswerService {
                                     null,
                                     model,
                                     upstream,
-                                    selection.validation(),
+                                    validate,
                                     properties.getAnswerMaxChars()),
                             selected);
             List<String> limitations = new ArrayList<>(selection.limitations());
@@ -259,10 +323,10 @@ public final class KnowledgeAnswerService {
         }
         String answer;
         try {
-            selection.validation().run();
+            validate.run();
             answer =
                     LlmService.withKnowledgeGenerationValidation(
-                            selection.validation(),
+                            validate,
                             () ->
                                     llm.answerKnowledge(
                                             SYSTEM_PROMPT, context.toString(), model, upstream));
@@ -291,7 +355,7 @@ public final class KnowledgeAnswerService {
                     HttpStatus.BAD_GATEWAY,
                     "Knowledge model returned an empty or oversized answer");
         }
-        selection.validation().run();
+        validate.run();
         String withSources =
                 answer.strip()
                         + dateSummary(resolution)

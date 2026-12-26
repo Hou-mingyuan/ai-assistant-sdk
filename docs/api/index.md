@@ -16,6 +16,10 @@
 - `POST /ai-assistant/file/translate` — 上传文档并翻译。
 - `GET /ai-assistant/url-preview` — 获取 HTTP 链接预览。
 
+## 私有知识库
+
+可先读取当前身份可见的资料，再对选定的文件版本提问。[指定资料问答](./reference#指定资料问答)包含请求路径、TypeScript 与 Java 示例，以及版本变化、权限失效和引用核对的处理方式。
+
 ## 会话
 
 - `GET /ai-assistant/sessions` — 列出当前用户会话。

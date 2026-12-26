@@ -1,5 +1,22 @@
 <template>
-  <div ref="viewport" class="ai-body ai-kb-body">
+  <KnowledgeDocumentPicker
+    :base-url="baseUrl"
+    :token="token"
+    :collection="collection"
+    :copy="copy"
+    :document="selected"
+    :disabled="pending || editingParty || !!replacement"
+    :stale="!!stale"
+    @browse="browse"
+    @select="choose"
+    @denied="failed"
+  />
+  <div
+    ref="viewport"
+    class="ai-body ai-kb-body"
+    :class="{ 'ai-kb-offstage': browsing }"
+    :inert="browsing"
+  >
     <div class="ai-thread ai-kb-thread">
       <div v-if="!turns.length && !pending" class="ai-kb-intro">
         <span><AssistantIcon name="library" :size="20" /></span>
@@ -10,6 +27,11 @@
       </div>
       <article v-for="(turn, index) in turns" :key="turn.id" class="ai-kb-turn">
         <div class="ai-kb-question">
+          <small v-if="turn.document" class="ai-kb-turn-doc" :title="turn.document.sourceName">
+            <AssistantIcon name="file-text" :size="12" />{{ turn.document.sourceName }} · v{{
+              turn.document.version
+            }}
+          </small>
           {{ turn.question
           }}<small v-if="turn.asOf && turn.asOf !== turn.result.refinement?.asOf"
             >{{ copy.date }} · {{ turn.asOf }}</small
@@ -36,7 +58,14 @@
             {{ turn.result.refinement.asOf }}
           </time>
         </div>
-        <KnowledgeSources :result="turn.result" :copy="copy" />
+        <KnowledgeSources
+          :result="turn.result"
+          :copy="copy"
+          :can-choose="!pending && !editingParty && !replacement"
+          @choose="
+            (s) => choose({ id: s.documentId, version: s.version, sourceName: s.sourceName })
+          "
+        />
         <div v-if="!pending && !suggestion && !editingParty" class="ai-kb-actions">
           <button type="button" @click="prepare(turn, false)">
             <AssistantIcon name="pen-line" :size="13" />{{ copy.edit }}
@@ -54,7 +83,12 @@
     </div>
   </div>
 
-  <div class="ai-footer ai-kb-footer" @keydown.esc="dismissEditor">
+  <div
+    class="ai-footer ai-kb-footer"
+    :class="{ 'ai-kb-offstage': browsing }"
+    :inert="browsing"
+    @keydown.esc="dismissEditor"
+  >
     <div
       v-if="suggestion"
       class="ai-kb-suggestion"
@@ -96,8 +130,12 @@
       </button>
       <button type="button" @click="apply(replacement)">{{ copy.use }}</button>
     </div>
-    <div v-if="!suggestion && (notice || tooLong || missingDate)" class="ai-kb-hint" role="status">
-      {{ tooLong ? copy.limit : missingDate ? dateHint : notice }}
+    <div
+      v-if="!suggestion && (notice || stale || tooLong || missingDate)"
+      class="ai-kb-hint"
+      role="status"
+    >
+      {{ stale || (tooLong ? copy.limit : missingDate ? dateHint : notice) }}
       <button v-if="retry && !tooLong && !editingParty" type="button" @click="ask">
         {{ copy.again }}
       </button>
@@ -231,6 +269,7 @@
             :title="sendLabel"
             :disabled="
               !question.trim() ||
+              !!stale ||
               missingDate ||
               tooLong ||
               !!replacement ||
@@ -249,8 +288,13 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
-import { AiAssistantApiError, answerKnowledge, type KnowledgeAnswerResult } from '../utils/api';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
+import {
+  AiAssistantApiError,
+  answerKnowledge,
+  type KnowledgeAnswerResult,
+  type KnowledgeDocument,
+} from '../utils/api';
 import {
   findParty,
   followUpDraft,
@@ -261,8 +305,11 @@ import {
 import type { KnowledgeLabels } from '../utils/knowledgeLabels';
 import AssistantIcon from './AssistantIcon.vue';
 import KnowledgeSources from './KnowledgeSources.vue';
+import KnowledgeDocumentPicker from './KnowledgeDocumentPicker.vue';
+import type { KnowledgeDraftDocument } from '../entries/launcher';
 
 const props = defineProps<{
+  initialDraft?: { text: string; source: KnowledgeDraftDocument };
   baseUrl: string;
   token?: string;
   collection?: string;
@@ -271,11 +318,32 @@ const props = defineProps<{
   sendLabel: string;
   stopLabel: string;
 }>();
-type Turn = Draft & { id: number; result: KnowledgeAnswerResult };
+type Selection = Pick<KnowledgeDocument, 'id' | 'version' | 'sourceName'>;
+type Turn = Draft & { id: number; result: KnowledgeAnswerResult; document: Selection | null };
+const selected = shallowRef<Selection | null>(null);
+const browsing = ref(false);
+// Old turns can still contain buttons for a deleted or superseded version.
+// Keep their status in memory for this panel, even after choosing another file.
+const invalidVersions = new Map<string, string>();
+const versionKey = (file: Pick<Selection, 'id' | 'version'>) => file.id + ':' + file.version;
+const stale = ref('');
 const viewport = ref<HTMLElement>();
 const input = ref<HTMLTextAreaElement>();
 const calendar = ref<HTMLInputElement>();
 const turns = shallowRef<Turn[]>([]);
+// Each of the eight retained turns can link to six sources. Keep those warnings
+// plus the eight most recent failures that no longer have a visible citation.
+function trimInvalidVersions() {
+  if (invalidVersions.size <= 8) return;
+  const visible = new Set<string>();
+  for (const turn of turns.value) {
+    for (const source of turn.result.evidence) {
+      visible.add(versionKey({ id: source.documentId, version: source.version }));
+    }
+  }
+  const hidden = [...invalidVersions.keys()].filter((key) => !visible.has(key));
+  for (const key of hidden.slice(0, -8)) invalidVersions.delete(key);
+}
 const question = ref('');
 const asOf = ref('');
 const requireDate = ref(false);
@@ -305,7 +373,33 @@ const updatedQuestion = computed(() =>
 );
 const keepShort = ref(false);
 const dayCleared = ref(false);
-const lastAnswer = computed(() => turns.value[turns.value.length - 1]?.result);
+function sameSource(a: Selection | null, b: Selection | null) {
+  return a?.id === b?.id && a?.version === b?.version;
+}
+function browse(value: boolean) {
+  browsing.value = value;
+}
+function choose(file: Selection | null) {
+  if (pending.value || editingParty.value || replacement.value) return;
+  if (!sameSource(selected.value, file)) {
+    restoredSubject.value = '';
+    keepShort.value = true;
+  }
+  selected.value = file;
+  notice.value = '';
+  stale.value = file ? invalidVersions.get(versionKey(file)) || '' : '';
+  retry.value = false;
+  announcement.value = file
+    ? props.copy.useFile + ' · ' + file.sourceName + ' · v' + file.version
+    : props.copy.allFiles;
+  focus();
+}
+const lastAnswer = computed(() => {
+  const last = turns.value[turns.value.length - 1];
+  return last && !stale.value && sameSource(last.document, selected.value)
+    ? last.result
+    : undefined;
+});
 const suggestion = computed(() => {
   const last = lastAnswer.value;
   if (
@@ -433,7 +527,14 @@ function apply(draft: Draft) {
   });
 }
 function previousSubject(turn: Turn) {
-  const previous = turns.value[turns.value.findIndex((row) => row.id === turn.id) - 1]?.result;
+  const before = turns.value[turns.value.findIndex((row) => row.id === turn.id) - 1];
+  if (
+    !before ||
+    !sameSource(turn.document, before.document) ||
+    !sameSource(turn.document, selected.value)
+  )
+    return '';
+  const previous = before.result;
   if (
     !previous?.modelCalled ||
     !previous.refinement ||
@@ -498,6 +599,10 @@ function failed(error: unknown) {
   const copy = props.copy;
   if (error instanceof AiAssistantApiError) {
     if (error.status === 401 || error.status === 403) {
+      invalidVersions.clear();
+      selected.value = null;
+      stale.value = '';
+      edited();
       turns.value = [];
       question.value = '';
       restoredSubject.value = '';
@@ -506,6 +611,13 @@ function failed(error: unknown) {
       requireDate.value = false;
       announcement.value = '';
       notice.value = copy.denied;
+      return;
+    }
+    if (selected.value && (error.status === 404 || error.status === 409)) {
+      stale.value = error.status === 409 ? copy.fileChanged : copy.fileMissing;
+      invalidVersions.set(versionKey(selected.value), stale.value);
+      trimInvalidVersions();
+      retry.value = false;
       return;
     }
     if (error.status === 404) {
@@ -527,6 +639,8 @@ function failed(error: unknown) {
 
 async function ask() {
   if (
+    browsing.value ||
+    stale.value ||
     active.value ||
     !question.value.trim() ||
     tooLong.value ||
@@ -543,7 +657,7 @@ async function ask() {
     notice.value = props.copy.invalid;
     return;
   }
-  const draft = { question: question.value.trim(), asOf: asOf.value };
+  const draft = { question: question.value.trim(), asOf: asOf.value, document: selected.value };
   const controller = new AbortController();
   active.value = controller;
   edited();
@@ -561,7 +675,7 @@ async function ask() {
     const result = await answerKnowledge(
       props.baseUrl,
       { question: draft.question, collection: props.collection, asOf: draft.asOf || undefined },
-      { token: props.token, signal: controller.signal },
+      { token: props.token, signal: controller.signal, document: draft.document ?? undefined },
     );
     if (controller !== active.value) return;
     if (controller.signal.aborted) {
@@ -570,6 +684,7 @@ async function ask() {
     }
     const turn = { ...draft, id: ++sequence, result };
     turns.value = [...turns.value.slice(-7), turn];
+    trimInvalidVersions();
     question.value = '';
     restoredSubject.value = '';
     dayCleared.value = false;
@@ -595,7 +710,70 @@ async function ask() {
     }
   }
 }
-onMounted(focus);
+watch(
+  () => [props.baseUrl, props.token, props.collection],
+  () => {
+    const controller = active.value;
+    active.value = null;
+    controller?.abort();
+    invalidVersions.clear();
+    selected.value = null;
+    stale.value = '';
+    browsing.value = false;
+    turns.value = [];
+    question.value = '';
+    asOf.value = '';
+    countText.value = '';
+    restoredSubject.value = '';
+    requireDate.value = false;
+    dayCleared.value = false;
+    announcement.value = '';
+    edited();
+  },
+  { flush: 'sync' },
+);
+const emit = defineEmits<{ received: [] }>();
+function offer(text: string, source: KnowledgeDraftDocument) {
+  if (
+    browsing.value ||
+    pending.value ||
+    question.value ||
+    asOf.value ||
+    requireDate.value ||
+    editingParty.value ||
+    replacement.value ||
+    !text.trim() ||
+    text.length > 512 ||
+    source.collection !== (props.collection?.trim() || 'default')
+  )
+    return false;
+  question.value = text;
+  choose({ id: source.id, version: source.version, sourceName: source.sourceName });
+  keepShort.value = true;
+  return true;
+}
+// An outside click is often the user going back to check the host document.
+// Keep unsent work in this panel only. Explicit close and identity changes still reset it.
+const hasWork = computed(() =>
+  Boolean(
+    question.value ||
+    asOf.value ||
+    requireDate.value ||
+    selected.value ||
+    browsing.value ||
+    pending.value ||
+    editingParty.value ||
+    replacement.value,
+  ),
+);
+defineExpose({ offer, hasWork });
+onMounted(() => {
+  if (props.initialDraft) {
+    offer(props.initialDraft.text, props.initialDraft.source);
+    emit('received');
+  }
+  focus();
+});
 onBeforeUnmount(() => {
   const controller = active.value;
   active.value = null;

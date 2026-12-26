@@ -62,9 +62,12 @@ describe('useAiMarkdownRenderer', () => {
 
     const html = renderWithIde('```ts\nconst ok = true\n```', `Copy's <code>`, false);
 
-    expect(html).toContain('ai-code-ide');
-    expect(html).toContain(`aria-label="Copy's <code>"`);
-    expect(html).toContain("Copy's &lt;code&gt;");
+    const parsed = new DOMParser().parseFromString(html, 'text/html');
+    const copy = parsed.querySelector('button.ai-code-copy');
+    expect(parsed.querySelector('button.ai-code-ide')).not.toBeNull();
+    expect(copy?.getAttribute('aria-label')).toBe("Copy's <code>");
+    expect(copy?.textContent).toBe("Copy's <code>");
+    expect(copy?.childElementCount).toBe(0);
   });
 
   it('returns empty string for whitespace-only input', () => {

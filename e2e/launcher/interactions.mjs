@@ -124,6 +124,17 @@ async function exercise(kind, width) {
         assert(!view.css.some((name) => assets.includes(name)))
         assert.deepEqual(calls, [])
         if (kind === 'warm') {
+            const background = () => loader.evaluate((el) => getComputedStyle(el).backgroundImage)
+            const initial = await background()
+            await page.evaluate(() => {
+                window.dispatchEvent(
+                    new CustomEvent('ai-assistant-theme-change', { detail: { theme: 'forest' } }),
+                )
+            })
+            const updated = await background()
+            assert.notEqual(updated, initial)
+            assert.match(updated, /rgb\(6, 95, 70\)/)
+            assert(!assets.includes(view.file))
             await loader.focus()
             await page.waitForFunction(
                 (file) => performance.getEntriesByType('resource').some((e) => e.name.endsWith(file)),

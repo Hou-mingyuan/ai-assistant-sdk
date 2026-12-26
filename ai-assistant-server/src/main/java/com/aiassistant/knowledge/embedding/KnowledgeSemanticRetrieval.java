@@ -1,6 +1,7 @@
 package com.aiassistant.knowledge.embedding;
 
 import com.aiassistant.execution.TaskExecutionControl;
+import com.aiassistant.knowledge.KnowledgeDocumentRef;
 import com.aiassistant.knowledge.KnowledgeModels;
 import com.aiassistant.knowledge.KnowledgeProperties.AnswerFusion;
 import com.aiassistant.knowledge.KnowledgeSourceStructure;
@@ -215,6 +216,21 @@ public final class KnowledgeSemanticRetrieval {
             Consumer<KnowledgeModels.Document> persist,
             Supplier<Optional<String>> revision,
             Predicate<KnowledgeModels.Evidence> eligibility) {
+        return searchSnapshot(
+                scope, collection, query, limit, documents, persist, revision, eligibility, null);
+    }
+
+    /** A one-document index must never be reused for the collection or a different version. */
+    public SearchSnapshot searchSnapshot(
+            KnowledgeModels.Scope scope,
+            String collection,
+            String query,
+            int limit,
+            Supplier<List<KnowledgeModels.Document>> documents,
+            Consumer<KnowledgeModels.Document> persist,
+            Supplier<Optional<String>> revision,
+            Predicate<KnowledgeModels.Evidence> eligibility,
+            KnowledgeDocumentRef documentRef) {
         var parent = TaskExecutionControl.current();
         checkCancelled(parent);
         return callback(
@@ -229,6 +245,7 @@ public final class KnowledgeSemanticRetrieval {
                                 persist,
                                 revision,
                                 eligibility,
+                                documentRef,
                                 parent));
     }
 
@@ -241,11 +258,12 @@ public final class KnowledgeSemanticRetrieval {
             Consumer<KnowledgeModels.Document> persist,
             Supplier<Optional<String>> revision,
             Predicate<KnowledgeModels.Evidence> eligibility,
+            KnowledgeDocumentRef documentRef,
             TaskExecutionControl parent) {
         java.util.Objects.requireNonNull(eligibility, "Knowledge evidence eligibility is required");
         var model = model(parent);
         String identity = identity(model);
-        var key = new CacheKey(scope, collection, identity);
+        var key = new CacheKey(scope, collection, identity, documentRef);
         var stamp = callback(parent, revision);
         var cached = cached(key, parent);
         boolean publishIndex = false;
@@ -261,6 +279,10 @@ public final class KnowledgeSemanticRetrieval {
                 var selected =
                         callback(parent, documents).stream()
                                 .filter(document -> document.collection().equals(collection))
+                                .filter(
+                                        document ->
+                                                documentRef == null
+                                                        || documentRef.matches(document))
                                 .toList();
                 boolean updated = false;
                 List<KnowledgeModels.Document> preparedSelection = new ArrayList<>(selected.size());
@@ -684,7 +706,11 @@ public final class KnowledgeSemanticRetrieval {
 
     private record ChunkText(String contentHash, String text) {}
 
-    private record CacheKey(KnowledgeModels.Scope scope, String collection, String providerKey) {}
+    private record CacheKey(
+            KnowledgeModels.Scope scope,
+            String collection,
+            String providerKey,
+            KnowledgeDocumentRef document) {}
 
     private record Row(KnowledgeModels.Evidence evidence, double[] values) {}
 
