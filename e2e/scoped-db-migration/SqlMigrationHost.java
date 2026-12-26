@@ -45,6 +45,15 @@ public class SqlMigrationHost {
     static final String TOTALS = "查库：汇总我的订单金额、商品明细金额、净收款和订单数，仅统计有明细且有收款的订单";
     static final String AMBIGUOUS = "查库：合并订单明细和收款以后算几笔";
     static final String EXACT = "查库：授信额度恰好等于 9007199254740992.01 的订单数";
+    static final String OVER = "查库：按订单合计净收款，只列出超过100.06元的订单号，按合计降序";
+    static final String UNDER = "查库：按订单合计净收款，只列出超过100.08元的订单号，按合计降序";
+    static final String GROUPED = """
+            {"from":"payments","joins":["fk2"],
+             "select":[{"column":"orders.id","as":"订单号"},
+                       {"column":"payments.amount","aggregate":"SUM","as":"合计","hidden":true}],
+             "having":[{"as":"合计","op":">","value":"100.06"}],
+             "order":[{"as":"合计","direction":"DESC"}]}
+            """;
     static final String ORDINARY_QUESTION = "普通问题：用一句话介绍测试环境";
     static final String ORDINARY_RESULT = "正常会话仍能回答。";
     static final String ONLY_AMOUNT = "120.07";
@@ -79,6 +88,7 @@ public class SqlMigrationHost {
     static final AtomicInteger PLANS = new AtomicInteger();
     static final AtomicInteger TOTAL_PLANS = new AtomicInteger();
     static final AtomicInteger THRESHOLD_PLANS = new AtomicInteger();
+    static final AtomicInteger GROUP_PLANS = new AtomicInteger();
     static final AtomicInteger NORMAL = new AtomicInteger();
     static final AtomicInteger POLICY = new AtomicInteger();
     static volatile boolean REVOKED;
@@ -122,6 +132,12 @@ public class SqlMigrationHost {
                             "Planning catalog contains hidden columns");
                     require(!wire.contains(VIEW) && !wire.contains("orders_history") && !wire.contains(ALICE) && !wire.contains(BOB) && !wire.contains(TENANT)
                             && !containsPrivateValues(wire), "Planning catalog contains hidden view, row identifiers or data");
+                    if (wire.contains("按订单合计净收款")) {
+                        GROUP_PLANS.incrementAndGet();
+                        require(wire.contains("having") && wire.contains("hidden"), "Missing aggregate rules");
+                        require(wire.contains("100.06") != wire.contains("100.08"), "Threshold missing or reused");
+                        return wire.contains("100.06") ? GROUPED : GROUPED.replace("100.06","100.08");
+                    }
                     if (wire.contains("授信额度恰好等于")) {
                         THRESHOLD_PLANS.incrementAndGet();
                         require(wire.contains("9007199254740992.01"), "Lost the requested decimal threshold");
@@ -265,7 +281,16 @@ public class SqlMigrationHost {
                     require(exact.statusCode() == 200 && JSON.readTree(exact.body()).path("result").asText()
                             .equals("| 订单数 |\n| --- |\n| 1 |") && THRESHOLD_PLANS.get() == 1,
                             "The decimal threshold must reach the database to the cent");
+                    var over = send(client, port, "chat", OVER, token, ALICE_PROOF);
+                    require(over.statusCode() == 200 && JSON.readTree(over.body()).path("result").asText()
+                            .equals("| 订单号 |\n| --- |\n| 1 |"), "Hidden total must not become an extra column");
+                    var emptyGroup = send(client, port, "sse", UNDER, token, ALICE_PROOF);
+                    require(emptyGroup.statusCode() == 200 && emptyGroup.body().contains("没有找到符合条件的记录")
+                            && !emptyGroup.body().contains("订单号") && !containsPrivateValues(emptyGroup.body())
+                            && GROUP_PLANS.get() == 2, "Scope, refunds or cents changed after grouping");
                     normal(client, port, token);
+                    expectDenied(send(client, port, "chat", OVER, token, BOB_PROOF), "other user's summary");
+                    require(GROUP_PLANS.get() == 2, "Denied group request reached planner");
                     expectDenied(send(client, port, "chat", DB_QUESTION, token, BOB_PROOF), "other same-tenant principal");
                     expectDenied(send(client, port, "chat", DB_QUESTION, token, null), "self-reported identity");
                     String otherTenant = HmacTenantTokens.issue("other-signed-tenant", 90, KEY, Instant.now());
@@ -280,6 +305,6 @@ public class SqlMigrationHost {
                 }
             }
         }
-        System.out.println("MIGRATION_SQL_OK oldConnection=403 scopedChat=200 scopedSse=200 retainedRows=1 otherOwnerRows=0 otherTenantRows=0 sameTenantOther=403 forged=403 conflictingTenant=403 revoked=403 revokedSse=typedError ordinary=3 privateValuesInOrdinaryPayload=0 externalProvider=0 orderTotal=120.07 lines=120.07 netPaid=100.07 orders=1 correctedChatAndSse=2 clarified=1 exactDecimal=1 inheritedRows=0");
+        System.out.println("MIGRATION_SQL_OK oldConnection=403 scopedChat=200 scopedSse=200 retainedRows=1 otherOwnerRows=0 otherTenantRows=0 sameTenantOther=403 forged=403 conflictingTenant=403 revoked=403 revokedSse=typedError ordinary=3 privateValuesInOrdinaryPayload=0 externalProvider=0 orderTotal=120.07 lines=120.07 netPaid=100.07 orders=1 correctedChatAndSse=2 clarified=1 exactDecimal=1 inheritedRows=0 groupedOver=1 groupedUnder=0 hiddenTotals=0");
     }
 }
