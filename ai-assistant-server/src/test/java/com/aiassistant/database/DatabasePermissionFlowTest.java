@@ -170,6 +170,102 @@ class DatabasePermissionFlowTest {
     }
 
     @Test
+    void singleTableCorrectionCannotDiscardConditionsOrExposeHiddenSortFields() throws Exception {
+        for (String change :
+                List.of(
+                        "\"filters\":[{\"column\":\"orders.id\",\"op\":\">\",\"value\":7}]",
+                        "\"order\":[{\"as\":\"订单金额\",\"direction\":\"DESC\"}]",
+                        "\"limit\":1",
+                        "\"order\":[],\"filters\":null")) {
+            String first =
+                    PLAN.replace("orders.amount", "orders.missing")
+                            .replace("\"select\":", change + ",\"select\":");
+            var attempts = new AtomicInteger();
+            var result =
+                    service.answer(
+                            "查库：只看指定范围的订单",
+                            "red",
+                            null,
+                            (p, q) -> attempts.incrementAndGet() == 1 ? first : PLAN);
+            assertTrue(result.contains("条件"));
+            assertEquals(2, attempts.get());
+        }
+        var count = new AtomicInteger();
+        var answer =
+                service.answer(
+                        "查库：只显示名称",
+                        "red",
+                        null,
+                        (p, q) ->
+                                count.incrementAndGet() == 1
+                                        ? PLAN.replace("\"as\":", "\"hidden\":true,\"as\":")
+                                        : PLAN);
+        assertTrue(answer.contains("显示"));
+        assertEquals(1, count.get());
+        verify(query, never()).executeQuery();
+    }
+
+    @Test
+    void rejectsDroppedOrChangedPostAggregationThresholdsOnRepair() throws Exception {
+        String threshold = "\"having\":[{\"as\":\"收款金额\",\"op\":\">\",\"value\":85}],";
+        var original = MULTIPLIED.replace("\"order\":", threshold + "\"order\":");
+        for (String changed :
+                List.of(
+                        REPAIRED,
+                        REPAIRED.replace(
+                                "\"order\":", threshold.replace(":85", ":10") + "\"order\":"))) {
+            var attempts = new AtomicInteger();
+            var answer =
+                    service.answer(
+                            "查库：只看实收合计超过85元的组",
+                            "red",
+                            null,
+                            (p, q) -> attempts.incrementAndGet() == 1 ? original : changed);
+            assertTrue(answer.contains("汇总"));
+            assertEquals(2, attempts.get());
+        }
+        verify(query, never()).executeQuery();
+    }
+
+    @Test
+    void neverFallsBackToAnUnfilteredPlanWhenTheThresholdIsInvalid() throws Exception {
+        var first =
+                PLAN.replace(
+                        "\"select\":",
+                        "\"having\":[{\"as\":\"订单金额\",\"op\":\">\",\"value\":\"含税\"}],\"select\":");
+        var attempts = new AtomicInteger();
+        var answer =
+                service.answer(
+                        "查库：按合计筛选",
+                        "red",
+                        null,
+                        (p, q) -> attempts.incrementAndGet() == 1 ? first : PLAN);
+        assertTrue(answer.contains("汇总"));
+        assertEquals(1, attempts.get());
+        verify(query, never()).executeQuery();
+    }
+
+    @Test
+    void holdsBothRowFiltersAndSummaryThresholdThroughJoinRepair() throws Exception {
+        String threshold = "\"having\":[{\"as\":\"收款金额\",\"op\":\">\",\"value\":\"85.00\"}],";
+        var attempts = new AtomicInteger();
+        var answer =
+                service.answer(
+                        "查库：汇总后实收超过85元",
+                        "red",
+                        null,
+                        (p, q) -> {
+                            var source = attempts.incrementAndGet() == 1 ? MULTIPLIED : REPAIRED;
+                            return source.replace("\"order\":", threshold + "\"order\":");
+                        });
+        assertTrue(answer.contains("120.00"));
+        assertTrue(sql.get().contains(" HAVING SUM("));
+        assertFalse(sql.get().contains("85.00"));
+        verify(query).setObject(7, "85.00", Types.OTHER);
+        verify(query).executeQuery();
+    }
+
+    @Test
     void correctionPreservesEachFilterAndDoesNotSendRowRestrictionsToThePlanner() throws Exception {
         AtomicInteger attempts = new AtomicInteger();
         var table =

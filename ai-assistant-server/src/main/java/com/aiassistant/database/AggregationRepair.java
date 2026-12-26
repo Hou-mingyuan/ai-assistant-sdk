@@ -27,6 +27,7 @@ final class AggregationRepair {
         // Jackson iterates scalar nodes as empty collections. Never interpret a
         // malformed filter as the absence of one, even if validation order changes.
         if (previous.has("filters") && !previous.get("filters").isArray()) return false;
+        if (previous.has("having") && !previous.get("having").isArray()) return false;
         // A joined row is neither an order nor a receipt. There is no safe way
         // to deduce which entity a COUNT(*) was intended to count.
         for (var item : previous.path("select"))
@@ -38,6 +39,7 @@ final class AggregationRepair {
     static boolean preservesRequest(JsonNode previous, JsonNode candidate) {
         if (!canRetry(previous)
                 || !previous.path("from").equals(candidate.path("from"))
+                || !previous.path("having").equals(candidate.path("having"))
                 || !previous.path("order").equals(candidate.path("order"))
                 || !previous.path("limit").equals(candidate.path("limit"))) return false;
         var relations = new ArrayList<JsonNode>();
@@ -74,6 +76,7 @@ final class AggregationRepair {
                 normalized.set("as", output.get("as"));
                 if (output.has("zeroIfNull"))
                     normalized.set("zeroIfNull", output.get("zeroIfNull"));
+                if (output.has("hidden")) normalized.set("hidden", output.get("hidden"));
             }
             // A declared zero for a missing sum changes NULL semantics. Let the
             // caller request it explicitly, not infer it in a correction.

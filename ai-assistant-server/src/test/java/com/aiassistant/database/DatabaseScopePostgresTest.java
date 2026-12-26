@@ -71,6 +71,12 @@ class DatabaseScopePostgresTest {
         check(red, ORDERS, "120.00");
         check(bob, ORDERS, "340.00");
         check(blue, ORDERS, "990.00");
+        // The full reader can see three groups. Alice's payment in a different user's
+        // order and Bob's payment in Alice's order must not affect either scoped sum.
+        checkGroups(full, "3:1,2,3");
+        checkGroups(red, "0:none");
+        checkGroups(bob, "1:2");
+        checkGroups(blue, "1:3");
         check(red, COUNT, "1");
         check(full.restrict(grant("red", "ALICE")), COUNT, "0");
         check(full.restrict(grant("blue", "bob")), COUNT, "0");
@@ -134,6 +140,18 @@ class DatabaseScopePostgresTest {
             assertTrue(output.contains(value), value + " absent from " + output);
         assertEquals(
                 expected.size(), output.lines().filter(line -> line.contains(" = \"")).count());
+    }
+
+    private void checkGroups(PgCatalog catalog, String groups) throws Exception {
+        var query = plan(DatabaseAggregateConditionsTest.BY_ORDER, catalog);
+        String name = "groups_" + (++next);
+        String sql =
+                "SELECT count(*)::text || ':' || COALESCE(string_agg(order_id::text, ',' ORDER BY order_id),'none') AS "
+                        + name
+                        + " FROM ("
+                        + query.sql()
+                        + ") q";
+        executeCase(name, query, sql, groups);
     }
 
     private void check(PgCatalog catalog, String json, String amount) throws Exception {

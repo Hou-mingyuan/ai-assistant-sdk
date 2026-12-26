@@ -7,7 +7,16 @@ record SelectPlan(String sql, List<String> parameters) {
     static final int MAX_ROWS = 100;
 
     static SelectPlan compile(JsonNode plan, PgCatalog catalog, String schema) {
-        fields(plan, "from", "joins", "preAggregates", "select", "filters", "order", "limit");
+        fields(
+                plan,
+                "from",
+                "joins",
+                "preAggregates",
+                "select",
+                "filters",
+                "having",
+                "order",
+                "limit");
         String from = text(plan, "from");
         if (!catalog.tables.containsKey(from)) throw invalid("未知来源表");
         var joined = new LinkedHashSet<String>();
@@ -52,6 +61,18 @@ record SelectPlan(String sql, List<String> parameters) {
                     throw invalid("字段标识不唯一");
                 types.put(key, entry.getValue());
                 grains.put(key, t);
+                // A bare name is safe only when it is an exact, authorized field of the
+                // sole source. Do not guess across joins, qualified identifiers or stages.
+                String field = entry.getKey();
+                if (joined.size() == 1
+                        && !plan.has("preAggregates")
+                        && !field.contains(".")
+                        && !field.equals("*")
+                        && !field.equalsIgnoreCase("COUNT(*)")) {
+                    columns.put(field, columns.get(key));
+                    types.put(field, entry.getValue());
+                    grains.put(field, t);
+                }
             }
         }
         var filterColumns = Map.copyOf(columns);
@@ -78,20 +99,25 @@ record SelectPlan(String sql, List<String> parameters) {
         for (String table : joined) guard(catalog, table, predicates, bindings);
         for (var f : array(plan, "filters", 16))
             predicates.add(predicate(f, filterColumns, bindings, filterCount));
-        var projections = new ArrayList<String>();
-        var groups = new ArrayList<String>();
-        var aliases = new HashSet<String>();
-        boolean aggregates = false;
+        var output = new ResultColumns(plan, filterCount);
         for (var node : array(plan, "select", 20)) {
-            fields(node, "column", "aggregate", "multiply", "distinct", "zeroIfNull", "as");
-            String alias = text(node, "as");
-            if (alias.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 63
-                    || !alias.matches("[\\p{L}_][\\p{L}\\p{N}_]*")
-                    || !aliases.add(alias)) throw invalid("输出列别名无效或重复");
+            fields(
+                    node,
+                    "column",
+                    "aggregate",
+                    "multiply",
+                    "distinct",
+                    "zeroIfNull",
+                    "as",
+                    "hidden");
             if (node.has("aggregate") && !node.get("aggregate").isTextual())
                 throw invalid("聚合函数必须是文本");
             String agg = node.path("aggregate").asText("").toUpperCase(Locale.ROOT);
             String col = text(node, "column");
+            if (agg.equals("COUNT")
+                    && col.equalsIgnoreCase("COUNT(*)")
+                    && joined.size() == 1
+                    && !catalog.tables.get(from).containsKey(col)) col = "*";
             String expr = ("*".equals(col) && agg.equals("COUNT")) ? "*" : column(columns, col);
             if (node.has("distinct") && !node.get("distinct").isBoolean())
                 throw invalid("distinct 必须是布尔值");
@@ -137,28 +163,16 @@ record SelectPlan(String sql, List<String> parameters) {
                 if (node.path("zeroIfNull").asBoolean(false)
                         || (agg.equals("SUM") && "COUNT".equals(measures.get(col))))
                     expr = "COALESCE(" + expr + ", '0')";
-                aggregates = true;
-            } else groups.add(expr);
-            projections.add(expr + " AS " + PgCatalog.ident(alias));
+            }
+            output.add(node, expr, !agg.isEmpty(), agg.equals("COUNT") || numeric(types.get(col)));
         }
-        if (projections.isEmpty()) throw invalid("至少需要一个输出列");
         var sql =
                 new StringBuilder("SELECT ")
-                        .append(String.join(", ", projections))
+                        .append(output.projection())
                         .append(" FROM ")
                         .append(source);
         if (predicates.length() > 0) sql.append(" WHERE ").append(predicates);
-        if (aggregates && !groups.isEmpty())
-            sql.append(" GROUP BY ").append(String.join(", ", groups));
-        var order = new StringJoiner(", ");
-        for (var item : array(plan, "order", 8)) {
-            fields(item, "as", "direction");
-            String alias = text(item, "as"), dir = text(item, "direction").toUpperCase(Locale.ROOT);
-            if (!aliases.contains(alias) || !Set.of("ASC", "DESC").contains(dir))
-                throw invalid("排序列或方向无效");
-            order.add(PgCatalog.ident(alias) + " " + dir);
-        }
-        if (order.length() > 0) sql.append(" ORDER BY ").append(order);
+        output.appendGroupingAndOrder(sql, plan, bindings);
         var limit = plan.get("limit");
         if (limit != null
                 && (!limit.isIntegralNumber() || !limit.canConvertToInt() || limit.intValue() < 1))
