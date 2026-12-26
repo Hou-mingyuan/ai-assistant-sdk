@@ -2,6 +2,7 @@ package com.aiassistant.knowledge.embedding;
 
 import com.aiassistant.execution.TaskExecutionControl;
 import com.aiassistant.knowledge.KnowledgeModels;
+import com.aiassistant.knowledge.KnowledgeProperties.AnswerFusion;
 import com.aiassistant.knowledge.KnowledgeSourceStructure;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -26,6 +27,8 @@ import org.springframework.web.server.ResponseStatusException;
 public final class KnowledgeSemanticRetrieval {
     private final EmbeddingProvider provider;
     private final EmbeddingProperties properties;
+    private final String queryPrefix;
+    private final String documentPrefix;
     private final int maxIndexes;
     private final long maxCachedChars;
     private final Map<CacheKey, Cached> cache = new LinkedHashMap<>(16, .75f, true);
@@ -40,6 +43,8 @@ public final class KnowledgeSemanticRetrieval {
         properties.validate();
         this.provider = provider;
         this.properties = properties;
+        this.queryPrefix = properties.getQueryPrefix();
+        this.documentPrefix = properties.getDocumentPrefix();
         this.maxIndexes = maxIndexes;
         this.maxCachedChars = maxCachedChars;
         model();
@@ -105,7 +110,8 @@ public final class KnowledgeSemanticRetrieval {
         int batchChars = 0;
         for (var chunk : document.chunks()) {
             checkCancelled(parent);
-            if (chunk.text().length() > properties.getMaxBatchChars())
+            int inputLength = chunk.text().length() + documentPrefix.length();
+            if (inputLength > properties.getMaxBatchChars())
                 throw new ResponseStatusException(
                         HttpStatus.PAYLOAD_TOO_LARGE,
                         "Knowledge chunk exceeds embedding batch limit");
@@ -114,14 +120,13 @@ public final class KnowledgeSemanticRetrieval {
             if (valuesByText.containsKey(source) || !requested.add(source)) continue;
             if (!batch.isEmpty()
                     && (batch.size() >= properties.getBatchSize()
-                            || batchChars + chunk.text().length()
-                                    > properties.getMaxBatchChars())) {
+                            || batchChars + inputLength > properties.getMaxBatchChars())) {
                 append(model, valuesByText, batch, parent);
                 batch = new ArrayList<>();
                 batchChars = 0;
             }
             batch.add(source);
-            batchChars += chunk.text().length();
+            batchChars += inputLength;
         }
         if (!batch.isEmpty()) append(model, valuesByText, batch, parent);
         List<DocumentEmbeddings.ChunkVector> vectors = new ArrayList<>();
@@ -163,7 +168,10 @@ public final class KnowledgeSemanticRetrieval {
             List<ChunkText> batch,
             TaskExecutionControl parent) {
         List<List<Double>> values =
-                embed(batch.stream().map(ChunkText::text).toList(), model, parent);
+                embed(
+                        batch.stream().map(source -> documentPrefix + source.text()).toList(),
+                        model,
+                        parent);
         for (int i = 0; i < batch.size(); i++) {
             valuesByText.put(batch.get(i), values.get(i));
         }
@@ -302,8 +310,13 @@ public final class KnowledgeSemanticRetrieval {
             checkCancelled(parent);
             return new SearchSnapshot(List.of(), stamp);
         }
+        if (query.length() + queryPrefix.length() > properties.getMaxBatchChars())
+            throw new ResponseStatusException(
+                    HttpStatus.PAYLOAD_TOO_LARGE, "Knowledge query exceeds embedding batch limit");
         double[] question =
-                unit(embed(List.of(query), model, parent).getFirst(), model.dimensions());
+                unit(
+                        embed(List.of(queryPrefix + query), model, parent).getFirst(),
+                        model.dimensions());
         unchanged(model, parent);
         checkRevision(stamp, revision, parent);
         List<KnowledgeModels.Evidence> evidence = new ArrayList<>();
@@ -364,19 +377,41 @@ public final class KnowledgeSemanticRetrieval {
                         });
     }
 
-    /** Reciprocal rank fusion combines rankings; it does not pretend to be a learned reranker. */
+    private record Anchor(String documentId, int version, String chunkId) {}
+
+    /** Raw search and existing callers keep rank-only scoring. */
     public static List<KnowledgeModels.Evidence> fuse(
             List<KnowledgeModels.Evidence> lexical,
             List<KnowledgeModels.Evidence> semantic,
             int limit) {
-        Map<String, KnowledgeModels.Evidence> evidence = new HashMap<>();
-        Map<String, Double> scores = new HashMap<>();
+        return fuse(lexical, semantic, limit, AnswerFusion.RANK);
+    }
+
+    /**
+     * Merge already authorized, descending candidate lists. A score difference has meaning only
+     * within one retrieval method, so normalize the two ranges separately. Retain reciprocal rank
+     * contributions for the tail, including the lowest-scoring item in each list. Fall back to rank
+     * alone when either list has no usable spread.
+     */
+    public static List<KnowledgeModels.Evidence> fuse(
+            List<KnowledgeModels.Evidence> lexical,
+            List<KnowledgeModels.Evidence> semantic,
+            int limit,
+            AnswerFusion fusion) {
+        boolean relative =
+                fusion == AnswerFusion.RELATIVE_SCORE && hasSpread(lexical) && hasSpread(semantic);
+        Map<Anchor, KnowledgeModels.Evidence> evidence = new HashMap<>();
+        Map<Anchor, Double> scores = new HashMap<>();
         for (var ranked : List.of(lexical, semantic)) {
+            double floor = relative ? ranked.getLast().score() : 0;
+            double range = relative ? ranked.getFirst().score() - floor : 1;
             for (int i = 0; i < ranked.size(); i++) {
                 var source = ranked.get(i);
-                String id = source.documentId() + ":" + source.version() + ":" + source.chunkId();
+                var id = new Anchor(source.documentId(), source.version(), source.chunkId());
                 evidence.putIfAbsent(id, source);
-                scores.merge(id, 1.0 / (60 + i + 1), Double::sum);
+                double contribution = 1.0 / (60 + i + 1);
+                if (relative) contribution += (source.score() - floor) / range;
+                scores.merge(id, contribution, Double::sum);
             }
         }
         return evidence.entrySet().stream()
@@ -388,6 +423,18 @@ public final class KnowledgeSemanticRetrieval {
                                 .thenComparingInt(KnowledgeModels.Evidence::charStart))
                 .limit(limit)
                 .toList();
+    }
+
+    private static boolean hasSpread(List<KnowledgeModels.Evidence> ranked) {
+        if (ranked.size() < 2) return false;
+        double previous = Double.POSITIVE_INFINITY;
+        for (var hit : ranked) {
+            if (!Double.isFinite(hit.score()) || hit.score() < 0 || hit.score() > previous)
+                return false;
+            previous = hit.score();
+        }
+        double range = ranked.getFirst().score() - ranked.getLast().score();
+        return Double.isFinite(range) && range > 1e-8;
     }
 
     private List<List<Double>> embed(
@@ -571,15 +618,18 @@ public final class KnowledgeSemanticRetrieval {
         return result;
     }
 
-    private static String identity(EmbeddingProvider.Model model) {
-        return hash(
+    private String identity(EmbeddingProvider.Model model) {
+        String space =
                 model.provider()
                         + "\0"
                         + model.model()
                         + "\0"
                         + model.revision()
                         + "\0"
-                        + model.dimensions());
+                        + model.dimensions();
+        // Preserve existing indexes when no prefix is configured. Only a different document
+        // encoding requires rebuilding stored vectors. Queries do not enter this cache.
+        return hash(documentPrefix.isEmpty() ? space : space + "\0" + documentPrefix);
     }
 
     private static String hash(String text) {

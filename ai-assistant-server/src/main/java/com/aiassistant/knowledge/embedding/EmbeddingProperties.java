@@ -14,6 +14,11 @@ public class EmbeddingProperties {
     private String apiKey = "";
     private String model = "text-embedding-3-small";
     private String modelRevision = "1";
+
+    /** Literal prefixes required by asymmetric retrieval models. Spaces are significant. */
+    private String queryPrefix = "";
+
+    private String documentPrefix = "";
     private int dimensions = 1536;
     private int batchSize = 16;
     private int timeoutMs = 10_000;
@@ -44,6 +49,8 @@ public class EmbeddingProperties {
                 || modelRevision == null
                 || modelRevision.isBlank()
                 || modelRevision.length() > 128
+                || !validPrefix(queryPrefix)
+                || !validPrefix(documentPrefix)
                 || apiKey == null
                 || apiKey.length() > 8192
                 || apiKey.contains("\r")
@@ -52,5 +59,15 @@ public class EmbeddingProperties {
                 || endpoint.length() > 2048) {
             throw new IllegalArgumentException("Invalid knowledge embedding configuration");
         }
+    }
+
+    private static boolean validPrefix(String prefix) {
+        return prefix != null
+                && prefix.length() <= 128
+                && prefix.codePoints()
+                        .noneMatch(
+                                ch ->
+                                        Character.isISOControl(ch)
+                                                || Character.getType(ch) == Character.SURROGATE);
     }
 }
