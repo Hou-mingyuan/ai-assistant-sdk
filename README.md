@@ -191,13 +191,82 @@ npm test
 npm run build
 ```
 
-助手在首次点击时从 `@ai-assistant/vue/core` 加载组件，同时加载 `@ai-assistant/vue/dist/style.css`。
+示例用 `@ai-assistant/vue/launcher` 按需打开助手。鼠标停留或键盘聚焦时可提前加载资源，省流量模式下跳过。加载较慢时可以取消，失败后可重试。
 如需手动试用，先启动本机 Demo 后端，再在 Playground 目录运行 `npm run dev`。
 打开 `http://localhost:5173/`，点击悬浮球并发送“你好”。默认代理指向 `http://localhost:8080`，可通过 `VITE_AI_ASSISTANT_PROXY_TARGET` 指定其他本地地址。
 
-本地验证使用 Vue 3.5.46 和 TypeScript 5.9.3。严格类型检查零错误，8 项测试和生产构建通过。
+示例先于外层测试项目安装依赖，分别严格检查应用、Vite 与 Vitest 配置。
 首问测试在 jsdom 中模拟浏览器通过前进后退缓存恢复页面，验证原输入框仍可用、只发出一次请求且显示模拟 SSE 答复。
 它不验证真实浏览器是否启用缓存，也不衡量模型回答质量。
+
+### 等用户需要时再打开
+
+如果页面已有 Vue 3 和 Vite，可以只接入启动器。启动器按需加载组件和样式，无需再静态导入 `core` 或 `style.css`。安装本地 `.tgz` 后，在组件里使用下面的示例。
+
+```vue
+<script setup lang="ts">
+import { onBeforeUnmount, ref } from 'vue'
+import { createAssistantLauncher } from '@ai-assistant/vue/launcher'
+
+const helper = createAssistantLauncher({ baseUrl: '/ai-assistant', locale: 'zh' })
+const busy = ref(false)
+const error = ref(false)
+let attempt = 0
+
+async function open() {
+  if (busy.value) return
+  const current = ++attempt
+  busy.value = true
+  error.value = false
+  const opened = await helper.open()
+  if (current !== attempt) return
+  busy.value = false
+  error.value = !opened
+}
+function cancel() {
+  attempt++
+  helper.close()
+  busy.value = false
+}
+onBeforeUnmount(() => helper.destroy())
+</script>
+
+<template>
+  <button type="button" :disabled="busy" @click="open">
+    {{ busy ? '正在打开…' : error ? '重新打开' : '问小助手' }}
+  </button>
+  <button v-if="busy" type="button" @click="cancel">取消</button>
+  <span v-if="error" role="status">未能打开。如重试仍失败，请保存页面内容后刷新。</span>
+</template>
+```
+
+- `preload()` 只准备代码和样式，可以在用户主动聚焦或指针停留时调用。建议在省流量模式下跳过。加载面板本身不发送问题。
+- `open()` 返回 `Promise<boolean>`。连续点击共享同一次打开操作。加载中关闭、身份变化或加载失败时返回 `false`。退出登录时销毁旧实例，或传入含响应式 `scopeKey` 的配置并在切换账号时同步更新。
+- `close()` 收起已打开的面板或取消待打开的操作。正在下载的静态资源可能继续传输，返回后不会自动挂载。要释放实例，请调用 `destroy()`。已销毁的实例不会重新打开。
+- 在 Vitest 的 jsdom 里使用时，让 Vite 转换 SDK 样式。见 [Playground 配置](ai-assistant-vue-playground/vitest.config.ts)。[完整示例](ai-assistant-vue-playground/src/AssistantEntry.vue)还包括键盘、取消、重试和用户确认后刷新。
+
+首次打开时推迟加载 Markdown 与代码高亮。格式化组件尚未到达或失败时，仍可阅读已转义的文字。消息中的远程图片默认显示为带目标域名的链接，用户自己上传的图片预览保持原有行为。
+
+#### 打开前会下载多少内容
+
+[启动与恢复检查](e2e/launcher/README.md)用同一个本地 Vue 页面分别测试直接加载、手写动态导入和公开启动器。每种方式预热一次，再在新的桌面 Chromium 上下文中各测 20 轮。表中只计打开前实际请求的 JS 和 CSS，按 gzip 压缩后的字节数扣除同组空白页面。
+
+| 宿主加载 Vue 的方式 | 直接加载 | 手写动态导入 | 启动器 |
+| --- | ---: | ---: | ---: |
+| Vite 默认打包 | 182,818 | 8,174 | 8,566 |
+| 通过本机 import map 共享 Vue | 175,400 | 832 | 1,227 |
+
+普通打包下，启动器的首屏新增传输量约为直接加载的 1/21。完全共享 Vue 运行时时约为 1/143。手写动态导入体积更小，启动器额外处理重复点击、取消、身份变化和资源释放。打开后仍需加载界面，这两项比例不代表整页或回复提速。
+
+| 普通打包 · 从点击到可输入 | P50 | P95 |
+| --- | ---: | ---: |
+| 直接加载 | 50.2 ms | 61.2 ms |
+| 启动器首次点击 | 111.7 ms | 129.2 ms |
+| 启动器已预加载 | 81.8 ms | 97.6 ms |
+
+测量使用本机回环服务，未模拟带宽限制。高频使用的页面可直接加载。偶尔使用的页面可在聚焦时提前准备。加载失败时提供重试，重复失败时提醒用户保存输入，仅在用户明确选择后刷新。
+
+本次严格类型检查同时覆盖 UI、独立消费端、Playground 的应用与工具配置。README 组件原样放入无上层依赖的最小项目，分别连接 Starter 示例和独立服务。每次仅发送一次模型发现请求和一次流式首问。使用本地模拟回复验证链路，未衡量真实供应商回答质量。
 
 ### 在独立项目使用打包后的组件
 

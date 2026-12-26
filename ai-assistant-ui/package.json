@@ -25,6 +25,11 @@
       "import": "./dist/core.mjs",
       "require": "./dist/core.umd.cjs"
     },
+    "./launcher": {
+      "types": "./dist/entries/launcher.d.ts",
+      "import": "./dist/launcher.mjs",
+      "require": "./dist/launcher.umd.cjs"
+    },
     "./controls": {
       "types": "./dist/entries/controls.d.ts",
       "import": "./dist/controls.mjs",

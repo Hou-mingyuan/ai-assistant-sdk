@@ -3,12 +3,8 @@ import { computed } from 'vue';
 import DOMPurify from 'dompurify';
 import { useAiMarkdownRenderer } from './useAiMarkdownRenderer';
 
-const t = computed(
-  () =>
-    ({
-      copyCode: 'Copy',
-    }) as Record<string, string>,
-);
+import { getMessages } from '../utils/i18n';
+const t = computed(() => getMessages('en'));
 
 const options = { openCodeInIde: undefined };
 
@@ -108,6 +104,37 @@ describe('useAiMarkdownRenderer', () => {
     expect(sanitizeSpy.mock.calls.length).toBe(callsBeforeRerender + 1);
   });
 
+  it('never shares a cached message across two independently mounted assistants', () => {
+    const first = useAiMarkdownRenderer(t, options);
+    const second = useAiMarkdownRenderer(t, options);
+    const spy = vi.spyOn(DOMPurify, 'sanitize');
+    const before = spy.mock.calls.length;
+    first.renderContent('tenant memo', 'Copy', false);
+    first.renderContent('tenant memo', 'Copy', false);
+    second.renderContent('tenant memo', 'Copy', false);
+    expect(spy.mock.calls.length).toBe(before + 2);
+    first.clearRenderCache();
+    second.renderContent('tenant memo', 'Copy', false);
+    expect(spy.mock.calls.length).toBe(before + 2);
+  });
+
+  it('evicts by total characters and never retains oversized output', () => {
+    const renderer = useAiMarkdownRenderer(t, options);
+    const spy = vi.spyOn(DOMPurify, 'sanitize');
+    const nearLimit = 'x'.repeat(74000);
+    renderer.renderContent(nearLimit, 'Copy', false);
+    renderer.renderContent(nearLimit + '2', 'Copy', false);
+    const before = spy.mock.calls.length;
+    renderer.renderContent(nearLimit, 'Copy', false);
+    expect(spy.mock.calls.length).toBe(before + 1);
+    for (const huge of ['y'.repeat(145000), 'z'.repeat(300000)]) {
+      const calls = spy.mock.calls.length;
+      renderer.renderContent(huge, 'Copy', false);
+      renderer.renderContent(huge, 'Copy', false);
+      expect(spy.mock.calls.length).toBe(calls + 2);
+    }
+  });
+
   it('does not cache streaming renders', () => {
     const a = renderContent('stream A', 'Copy', true);
     const b = renderContent('stream B', 'Copy', true);
@@ -117,6 +144,44 @@ describe('useAiMarkdownRenderer', () => {
   it('sanitizes dangerous HTML', () => {
     const html = renderContent('<script>alert(1)</script>', 'Copy', false);
     expect(html).not.toContain('<script>');
+  });
+
+  it.each([true, false])(
+    'does not fetch resources from message markup (streaming %s)',
+    (streaming) => {
+      const sample = [
+        '![报销说明](https://files.example.invalid/guide.png)',
+        '',
+        '<img src="https://img.example.invalid/a" srcset="https://img.example.invalid/b 2x">',
+        '<video poster="https://files.example.invalid/poster"></video>',
+        '<div style="background:url(https://files.example.invalid/fill)">text</div>',
+        '<svg><image href="https://img.example.invalid/c"></image></svg>',
+        '<form action="/write"><input name="memo"></form>',
+      ].join('\n');
+      const doc = new DOMParser().parseFromString(
+        renderContent(sample, 'Copy', streaming),
+        'text/html',
+      );
+      expect(
+        doc.querySelector('img,source,video,audio,form,input,svg,[style],[src],[srcset],[poster]'),
+      ).toBeNull();
+      const target = doc.querySelector('a')!;
+      expect(target.href).toBe('https://files.example.invalid/guide.png');
+      expect(target.rel).toContain('noreferrer');
+      expect(target.textContent).toContain('报销说明');
+      expect(target.textContent).toContain('files.example.invalid');
+    },
+  );
+
+  it.each([
+    'javascript:alert(0)',
+    'data:text/html,hello',
+    '/private/1',
+    'https://name:example@files.example.invalid/a',
+  ])('discards an unsupported image destination %s', (href) => {
+    const html = renderContent('![illustration](' + href + ')', 'Copy', false);
+    expect(html).toContain('illustration');
+    expect(html).not.toMatch(/<img|href=|src=/i);
   });
 
   it('renders links in markdown', () => {

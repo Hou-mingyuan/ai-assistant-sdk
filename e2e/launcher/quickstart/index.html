@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="zh-CN">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width,initial-scale=1" />
+        <title>首问验证 · AI 小助手</title>
+        <style>
+            :root {
+                font-family: Inter, system-ui, 'Microsoft YaHei UI', sans-serif;
+                color: #162539;
+                background: #f4f7fb;
+            }
+            body {
+                margin: 0;
+                background: radial-gradient(ellipse at 20% 0, #e0edff88, transparent 65%);
+                min-height: 100dvh;
+            }
+            .intro {
+                max-width: 590px;
+                padding: clamp(48px, 13vh, 130px) max(22px, 7vw) 104px;
+                line-height: 1.7;
+            }
+            .intro header,
+            .intro #app {
+                display: flex;
+                flex-wrap: wrap;
+                align-items: center;
+                gap: 12px;
+            }
+            .intro header {
+                font-size: 15px;
+                letter-spacing: 0.03em;
+                font-weight: 650;
+                color: #273b56;
+            }
+            .intro h1 {
+                font-size: clamp(28px, 4vw, 46px);
+                line-height: 1.3;
+                letter-spacing: -0.045em;
+                margin: 34px 0 14px;
+            }
+            .intro p {
+                font-size: 16px;
+                color: #4c617b;
+                max-width: 31em;
+            }
+            .intro blockquote {
+                margin: 28px 0;
+                padding: 16px 20px;
+                background: white;
+                box-shadow: 0 5px 32px #1d324207;
+                border: 1px solid #dce5f0;
+                border-radius: 14px;
+            }
+            .intro small {
+                font-size: 13px;
+                color: #55728d;
+            }
+            .intro blockquote p {
+                margin: 5px 0 0;
+                color: #142942;
+            }
+            .intro #app button {
+                padding: 12px 22px;
+                border: 0;
+                background: #1f448b;
+                color: white;
+                cursor: pointer;
+                border-radius: 11px;
+                font: 600 16px/1.4 system-ui;
+            }
+            .intro #app button:disabled {
+                opacity: 0.72;
+                cursor: wait;
+            }
+            .intro #app button + button {
+                background: white;
+                color: #264575;
+            }
+            .intro #app button:focus-visible {
+                outline: 3px solid #6395ed;
+                outline-offset: 3px;
+            }
+            .intro #app span {
+                flex-basis: 100%;
+                color: #903715;
+            }
+            .intro footer {
+                border-top: 1px solid #d9e2ed;
+                margin-top: 40px;
+                padding-top: 16px;
+            }
+            .intro code {
+                color: #254471;
+                font-size: 13px;
+            }
+            @media (min-width: 880px) {
+                .intro {
+                    max-width: min(580px, calc(90vw - 520px));
+                }
+            }
+        </style>
+    </head>
+    <body>
+        <main class="intro">
+            <header>
+                <svg width="35" height="35" viewBox="0 0 36 36" aria-hidden="true">
+                    <rect width="36" height="36" rx="11" fill="#20417a" />
+                    <path
+                        d="M10 10h16v13H16l-5 4v-4h-1z"
+                        fill="none"
+                        stroke="white"
+                        stroke-width="1.8"
+                        stroke-linejoin="round"
+                    />
+                    <path
+                        d="m14 16 3 3 5-5"
+                        fill="none"
+                        stroke="white"
+                        stroke-width="1.8"
+                        stroke-linecap="round"
+                    />
+                </svg>
+                AI 小助手 · Vue 3
+            </header>
+            <h1>试发第一条消息</h1>
+            <p>打开助手，输入一个简短的问题并发送。看到逐步出现的回复后，再试一次追问。</p>
+            <blockquote>
+                <small>可以这样问</small>
+                <p>你好，你能帮我做什么？</p>
+            </blockquote>
+            <div id="app"></div>
+            <footer>
+                <small
+                    >开发服务器会把 <code>/ai-assistant</code> 请求转发到本机 8080
+                    端口。使用演示服务时，回复中会带有模拟标记。</small
+                >
+            </footer>
+        </main>
+        <script type="module" src="/src/main.ts"></script>
+    </body>
+</html>
