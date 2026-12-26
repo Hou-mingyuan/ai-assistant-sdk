@@ -2400,7 +2400,8 @@
           },
           "pageContext": {
             "type": "string",
-            "maxLength": 20000
+            "maxLength": 20000,
+            "description": "Text selected for this chat turn only. Review it before sending. The service treats it as untrusted reference data and skips saved conversation memory."
           },
           "sessionId": {
             "type": "string",

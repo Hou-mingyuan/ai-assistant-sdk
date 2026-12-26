@@ -447,7 +447,7 @@ export interface Message {
   /** Lightweight runtime metadata for assistant responses. */
   meta?: {
     /** Explicit database turns are visible locally, never replayed as ordinary history. */
-    historyScope?: 'database';
+    historyScope?: 'database' | 'page';
     /** Local-only decision for resending the same question. */
     historyChoice?: 'include' | 'separate';
     /** Verified visible text length before adding any URL previews. Set only on success. */

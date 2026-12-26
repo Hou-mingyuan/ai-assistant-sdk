@@ -1,6 +1,6 @@
 /** 对话历史 localStorage 持久化：消息变更时自动保存，支持清除。 */
 import type { Ref } from 'vue';
-import { withoutDatabaseTurns } from './privateDatabaseHistory';
+import { withoutPrivateTurns } from './privateDatabaseHistory';
 
 const DEFAULT_STORAGE_KEY = 'ai-assistant-history';
 const MAX_PERSISTED_MESSAGES = 50;
@@ -9,7 +9,7 @@ export interface PersistableChatMessage {
   role: 'user' | 'assistant';
   content: string;
   contentArchive?: string;
-  meta?: { historyScope?: 'database' };
+  meta?: { historyScope?: 'database' | 'page' };
 }
 
 function isValidMsg(o: unknown): o is PersistableChatMessage {
@@ -41,7 +41,7 @@ export function pruneTransientAssistantMessages<T extends PersistableChatMessage
 
 /** Filter persisted snapshots only; do not remove active streaming slots. */
 export function persistableChatHistory<T extends PersistableChatMessage>(messages: T[]): T[] {
-  return pruneTransientAssistantMessages(withoutDatabaseTurns(messages));
+  return pruneTransientAssistantMessages(withoutPrivateTurns(messages));
 }
 
 export function loadPersistedMessages(
@@ -56,7 +56,7 @@ export function loadPersistedMessages(
     if (!Array.isArray(parsed)) return [];
     const valid = parsed.filter(isValidMsg);
     const restorable = persistableChatHistory(valid);
-    if (withoutDatabaseTurns(valid).length !== valid.length) {
+    if (withoutPrivateTurns(valid).length !== valid.length) {
       try {
         localStorage.setItem(storageKey, JSON.stringify(restorable));
       } catch {

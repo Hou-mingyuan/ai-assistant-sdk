@@ -46,7 +46,7 @@ public class ChatRequest {
     private List<@Size(max = 10_000_000, message = "imageDataList item exceeds 10MB") String>
             imageDataList;
 
-    /** 前端采集的页面上下文（URL、标题、DOM 区块文本），注入系统提示让 LLM 感知当前页面 */
+    /** 用户核对后同意附给本轮的页面文字，按参考数据处理，不读取或写入服务端会话记忆。 */
     @Size(max = 20_000, message = "pageContext exceeds 20000 characters")
     private String pageContext;
 

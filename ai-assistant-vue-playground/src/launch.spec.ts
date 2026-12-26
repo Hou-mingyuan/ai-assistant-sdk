@@ -4,6 +4,7 @@ import { nextTick } from "vue";
 import App from "./App.vue";
 
 const launcher = {
+  openDraft: vi.fn(async () => true),
   preload: vi.fn(async () => true),
   open: vi.fn(async () => true),
   close: vi.fn(),

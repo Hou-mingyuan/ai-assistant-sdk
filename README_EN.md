@@ -14,6 +14,12 @@ An embeddable assistant SDK for Java 21 / Spring Boot 3 and Vue 3. The repositor
   <img src="docs/assets/demo.png" alt="AI Assistant SDK zero-key Playground running locally" width="760" />
 </p>
 
+### Review the page before sharing
+
+Ask “Summarize this page” to preview the text, edit it, and attach it to one question. Select **Send** to submit. The widget no longer adds `pageContextBlocks` automatically. A missing configured selector leaves that region empty. Exclude private sections with `data-ai-private`. The separate `/page` command displays a local snapshot that may contain visible form values.
+
+The launcher’s `openDraft(text)` opens the panel and offers an editable question without overwriting existing input. Reviewed page turns stay out of the widget’s persisted chat history and later requests. Direct connections send approved text to the chosen provider without backend masking. Hosts that call the API themselves must obtain consent before supplying `pageContext`. See the [integration example](docs/guide/quick-start.md#核对页面资料).
+
 > Version `1.0.1` is a release candidate, not a blanket production-readiness claim. REST/SSE, the Starter, standalone service, Java client, Vue package, and Web Component are the stable core. See the [capability matrix](docs/CAPABILITY-MATRIX.md) for the current implementation scope.
 
 ## Choose an integration path

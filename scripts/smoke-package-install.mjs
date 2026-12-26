@@ -88,6 +88,9 @@ const account: AiAssistantOptions = { tenantId: 'east', scopeKey: 'login-1' };
 const launcher: AssistantLauncher = createAssistantLauncher(account);
 const warm: Promise<boolean> = launcher.preload();
 const opened: Promise<boolean> = launcher.open();
+const offered: Promise<boolean> = launcher.openDraft('请核对人数');
+// @ts-expect-error Only plain text can be proposed.
+launcher.openDraft({ text: '请核对人数', send: true });
 launcher.close();
 launcher.destroy();
 // @ts-expect-error Opening the widget never accepts a request payload or submits text.

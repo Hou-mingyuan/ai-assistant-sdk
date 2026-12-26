@@ -1,5 +1,5 @@
 import type { Message } from '../types/message';
-import { isDatabaseQuestion } from './privateDatabaseHistory';
+import { isDatabaseQuestion, isPageTurn } from './privateDatabaseHistory';
 
 export type HistoryChoice = 'include' | 'separate';
 export type HistoryPair = { question: string; answer: string };
@@ -20,6 +20,7 @@ function plainText(message: Message) {
 
 function readPair(user: Message, reply: Message): HistoryPair | undefined {
   if (user.role !== 'user' || reply.role !== 'assistant') return;
+  if (isPageTurn(user) || isPageTurn(reply)) return;
   if (plainText(user) && plainText(reply)) {
     if (
       isDatabaseQuestion(user.content) ||

@@ -231,6 +231,7 @@ import type { SlashCommand } from '../composables/useSlashCommands';
 const props = withDefaults(
   defineProps<{
     modelValue: string;
+    reviewingPage?: boolean;
     loading: boolean;
     ctrlEnterToSend: boolean;
     color: string;
@@ -317,6 +318,7 @@ let textareaResizeObserver: ResizeObserver | null = null;
 
 const sendDisabled = computed(
   () =>
+    props.reviewingPage ||
     props.overLimit ||
     props.loading ||
     (!props.modelValue.trim() && !props.pendingFile && props.pendingImageThumbs.length === 0),

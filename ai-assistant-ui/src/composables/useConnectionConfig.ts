@@ -361,12 +361,20 @@ export function useConnectionConfig(
       model,
     };
   });
-  const effectiveBaseUrl = computed(() =>
-    isDirectMode.value ? activeProvider.value.baseUrl.trim() : effectiveBackendUrl.value,
+  const missingRelay = computed(
+    () =>
+      isDirectMode.value &&
+      connectionConfig.value.directProxyViaBackend === true &&
+      !effectiveBackendUrl.value,
   );
-  const effectiveToken = computed(() =>
-    isDirectMode.value ? activeProvider.value.apiKey.trim() : effectiveBackendToken.value,
-  );
+  const effectiveBaseUrl = computed(() => {
+    if (missingRelay.value) return '';
+    return isDirectMode.value ? activeProvider.value.baseUrl.trim() : effectiveBackendUrl.value;
+  });
+  const effectiveToken = computed(() => {
+    if (missingRelay.value) return '';
+    return isDirectMode.value ? activeProvider.value.apiKey.trim() : effectiveBackendToken.value;
+  });
 
   return {
     connectionConfig,
@@ -376,6 +384,7 @@ export function useConnectionConfig(
     effectiveBackendUrl,
     effectiveBackendToken,
     isRelayViaBackend,
+    missingRelay,
     upstreamRequestConfig,
     hasSavedConfig,
     effectiveBaseUrl,
