@@ -4,6 +4,7 @@ import type { AiAssistantOptions } from '../index';
 export interface UseAssistantKeyboardOptions {
   options: AiAssistantOptions;
   panelRef: Ref<HTMLElement | undefined>;
+  wrapperRef?: Ref<HTMLElement | undefined>;
   isOpen: Ref<boolean>;
   panelExpanded: Ref<boolean>;
   fabHidden: Ref<boolean>;
@@ -64,17 +65,48 @@ export function useAssistantKeyboard(opts: UseAssistantKeyboardOptions) {
     );
   }
 
+  // Local handlers run after the focused child but before host document listeners.
   function onEscKeydown(e: KeyboardEvent) {
-    if (e.isComposing || e.keyCode === 229) return;
-    if (matchesToggleShortcut(e)) {
-      e.preventDefault();
+    if (e.defaultPrevented) return;
+    handleKey(e);
+    if (e.defaultPrevented) e.stopPropagation();
+  }
+
+  function onGlobalShortcut(e: KeyboardEvent) {
+    if (!e.defaultPrevented && matchesToggleShortcut(e)) handleKey(e);
+  }
+
+  function handleKey(e: KeyboardEvent) {
+    if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
+    const toggle = matchesToggleShortcut(e);
+    const command = (e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && opts.isOpen.value;
+    if (!toggle && !command && e.key !== 'Escape') return;
+
+    // composedPath includes the original controls inside a web component.
+    // Teleported dialogs identify the panel that opened them.
+    const path = e.composedPath();
+    const panel = opts.panelRef.value;
+    const owner = path.find(
+      (node): node is HTMLElement =>
+        node instanceof HTMLElement &&
+        (node.classList.contains('ai-assistant-wrapper') || !!node.dataset.aiPanel),
+    );
+    const inside = !!panel && path.includes(panel);
+    if (
+      owner &&
+      owner !== opts.wrapperRef?.value &&
+      (!panel?.id || owner.dataset.aiPanel !== panel.id)
+    )
+      return;
+    if (toggle) {
       if (opts.fabHidden.value) return;
+      e.preventDefault();
       opts.isOpen.value = !opts.isOpen.value;
       return;
     }
-
-    const ctrl = e.ctrlKey || e.metaKey;
-    if (ctrl && e.shiftKey && !e.altKey && opts.isOpen.value) {
+    if (e.target && !inside && !owner) return;
+    const modal = opts.sessionsDrawerOpen.value || opts.formAutoFillDialogOpen?.value;
+    if (command && inside && !modal && !opts.edgeDockSettingsOpen?.value) {
       if (e.key.toLowerCase() === 'l') {
         e.preventDefault();
         opts.clearMessages();
@@ -88,32 +120,13 @@ export function useAssistantKeyboard(opts: UseAssistantKeyboardOptions) {
     }
 
     if (e.key !== 'Escape') return;
-    const activeEl = document.activeElement as HTMLElement | null;
-    if (activeEl?.dataset?.recallActive === 'true') return;
-    if (
-      activeEl?.closest('.ai-db-edit') ||
-      (activeEl?.matches('.ai-db-search input') && (activeEl as HTMLInputElement).value)
-    )
-      return;
-    if (activeEl?.closest('.ai-kb-source[data-inspecting], .ai-kb-picker.is-open')) return;
-    if (activeEl?.closest('.ai-kb-footer')?.querySelector('.ai-kb-party-editor, .ai-kb-suggestion'))
-      return;
-    // Composer controls handle Escape before the panel.
-    if (
-      opts.panelRef.value?.querySelector(
-        '.ai-composer-model-menu, .ai-tools-popover, .ai-effort-card',
-      )
-    )
-      return;
     if (opts.edgeDockSettingsOpen?.value) {
       e.preventDefault();
       opts.edgeDockSettingsOpen.value = false;
+      panel?.querySelector<HTMLElement>('.ai-header-settings')?.focus({ preventScroll: true });
       return;
     }
     if (opts.formAutoFillDialogOpen?.value) {
-      // The window listener runs in capture phase. Let the focused option
-      // list clear its search or collapse before closing the whole preview.
-      if (activeEl?.closest('.ai-form-fill-dialog .ai-choice-options[open]')) return;
       e.preventDefault();
       opts.onCloseFormAutoFillDialog?.();
       return;
@@ -125,7 +138,6 @@ export function useAssistantKeyboard(opts: UseAssistantKeyboardOptions) {
     }
     if (opts.closeContextPreview?.()) {
       e.preventDefault();
-      e.stopPropagation();
       return;
     }
     if (opts.isOpen.value && opts.panelExpanded.value) {
@@ -139,5 +151,5 @@ export function useAssistantKeyboard(opts: UseAssistantKeyboardOptions) {
     }
   }
 
-  return { trapFocus, matchesToggleShortcut, onEscKeydown };
+  return { trapFocus, matchesToggleShortcut, onEscKeydown, onGlobalShortcut };
 }

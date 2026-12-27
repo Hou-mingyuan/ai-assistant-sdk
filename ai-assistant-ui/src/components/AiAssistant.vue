@@ -18,6 +18,7 @@
       },
     ]"
     :style="wrapperStyle"
+    @keydown="onEscKeydown"
     @click.self="onBackdropClick"
   >
     <FabButton
@@ -352,11 +353,13 @@
 
     <SessionsDrawer
       v-if="sessionsDrawerOpen"
+      :panel-id="uid + '-panel'"
       :open="sessionsDrawerOpen"
       :is-dark="isDark"
       :t="t"
       :sessions="multiSessions.sessions.value"
       :active-id="multiSessions.activeSessionId.value"
+      @panel-keydown="onEscKeydown"
       @close="sessionsDrawerOpen = false"
       @pick="switchToSession"
       @pick-message="onPickCrossSessionMessage"
@@ -367,6 +370,7 @@
 
     <FormAutoFillDialog
       v-if="formAutoFillEnabled"
+      :panel-id="uid + '-panel'"
       :open="formAutoFill.dialogOpen.value"
       :is-dark="isDark"
       :t="t"
@@ -378,6 +382,7 @@
       :llm-loading="formAutoFill.llmLoading.value"
       :llm-error="formAutoFill.llmError.value"
       :table-info="formAutoFill.tableInfo.value"
+      @panel-keydown="onEscKeydown"
       @llm-match="formAutoFill.matchWithLlm()"
       @close="formAutoFill.closeDialog()"
       @toggle="onFormAutoFillToggle"
@@ -847,6 +852,7 @@ function clearPrivateResults() {
 }
 
 function onPageHide() {
+  closePanelOverlays();
   leaveKnowledge();
   clearPrivateResults();
 }
@@ -1567,7 +1573,7 @@ const {
   },
 });
 
-function showFormFillFailureToast(reason: 'empty' | 'clipboard-denied' | 'no-pairs' | null) {
+function showFormFillFailureToast(reason: 'empty' | 'clipboard-denied' | 'no-pairs') {
   const isZh = (options.locale || 'en') === 'zh';
   if (reason === 'clipboard-denied') {
     showStatusToast(
@@ -1600,8 +1606,9 @@ async function runFormFillText(rawText: string) {
   if (!formAutoFillEnabled.value) return;
   const epoch = accountEpoch.value;
   const ok = await formAutoFill.triggerFromText(rawText);
-  if (!ok && epoch === accountEpoch.value) {
-    showFormFillFailureToast(formAutoFill.lastTriggerFailure.value);
+  const failure = formAutoFill.lastTriggerFailure.value;
+  if (!ok && failure && epoch === accountEpoch.value) {
+    showFormFillFailureToast(failure);
   }
 }
 
@@ -1680,7 +1687,16 @@ function onFabClick(event: MouseEvent) {
   if (!event.detail && !isOpen.value) isOpen.value = true;
 }
 
+// These drafts live only in their editors. An incidental host click must not unmount them.
+function hasPrivateDraft() {
+  return (
+    !!databaseEdit.value ||
+    (knowledgeOpen.value && !!(initialKnowledge.value || knowledgePane.value?.hasWork))
+  );
+}
+
 function onBackdropClick() {
+  if (hasPrivateDraft()) return;
   if (isMobileViewport.value && !sessionsDrawerOpen.value && !formAutoFill.dialogOpen.value) {
     isOpen.value = false;
   }
@@ -1929,8 +1945,15 @@ watch(
   leaveKnowledge,
   { flush: 'sync' },
 );
+function closePanelOverlays() {
+  edgeDockSettingsOpen.value = false;
+  sessionsDrawerOpen.value = false;
+  closeImageLightbox();
+  // Invalidate pending clipboard and matching requests even before a preview opens.
+  formAutoFill.closeDialog();
+}
+
 watch(isOpen, (open) => {
-  if (!open) leaveKnowledge();
   dockRevealed.value = false;
   if (open) {
     void refreshChatModels();
@@ -1954,7 +1977,8 @@ watch(isOpen, (open) => {
       chatInputRef.value?.focusInput();
     });
   } else {
-    edgeDockSettingsOpen.value = false;
+    leaveKnowledge();
+    closePanelOverlays();
     onPanelClose();
     if (panelSnapshot.value) {
       const s = panelSnapshot.value;
@@ -1986,7 +2010,7 @@ function onDocPointerDown(e: MouseEvent) {
     dockRevealed.value = false;
   }
 
-  if (knowledgeOpen.value && (initialKnowledge.value || knowledgePane.value?.hasWork)) return;
+  if (hasPrivateDraft()) return;
   if (
     shouldClosePanelOnOutsideMousedown(e, {
       isOpen: isOpen.value,
@@ -2021,9 +2045,10 @@ function onWinResize() {
   });
 }
 
-const { trapFocus, onEscKeydown } = useAssistantKeyboard({
+const { trapFocus, onEscKeydown, onGlobalShortcut } = useAssistantKeyboard({
   options,
   panelRef,
+  wrapperRef,
   isOpen,
   panelExpanded,
   fabHidden,
@@ -2053,7 +2078,8 @@ onMounted(() => {
   });
   window.addEventListener('resize', onWinResize);
   window.addEventListener('pagehide', onPageHide);
-  window.addEventListener('keydown', onEscKeydown, true);
+  // A child editor or a host shortcut gets the first chance to consume a key.
+  window.addEventListener('keydown', onGlobalShortcut);
   document.addEventListener('mousedown', onDocPointerDown, true);
 });
 
@@ -2070,7 +2096,7 @@ onUnmounted(() => {
   cleanupGeometry();
   window.removeEventListener('resize', onWinResize);
   window.removeEventListener('pagehide', onPageHide);
-  window.removeEventListener('keydown', onEscKeydown, true);
+  window.removeEventListener('keydown', onGlobalShortcut);
   document.removeEventListener('mousedown', onDocPointerDown, true);
 });
 

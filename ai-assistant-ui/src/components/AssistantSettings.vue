@@ -24,11 +24,7 @@
             {{ isZh ? '外观与隐藏' : 'Appearance' }}
           </button>
         </div>
-        <div
-          ref="moreMenuRef"
-          class="ai-settings-more-wrap"
-          @keydown.esc.stop.prevent="closeMoreMenu"
-        >
+        <div ref="moreMenuRef" class="ai-settings-more-wrap" @keydown.esc="dismissMoreMenu">
           <button
             ref="moreButtonRef"
             type="button"
@@ -223,6 +219,13 @@ const dockHeadingText = computed(
   () =>
     props.t.edgeDockSettingsTitle || (props.isZh ? '悬浮球侧边隐藏样式' : 'Edge-Dock Orb Style'),
 );
+
+function dismissMoreMenu(event: KeyboardEvent) {
+  if (!moreOpen.value || event.isComposing || event.keyCode === 229) return;
+  event.stopPropagation();
+  event.preventDefault();
+  closeMoreMenu();
+}
 
 function closeMoreMenu() {
   moreOpen.value = false;

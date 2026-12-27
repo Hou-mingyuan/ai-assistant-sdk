@@ -4,15 +4,20 @@
       <div
         v-if="open"
         class="ai-personalize-overlay ai-sessions-drawer-overlay"
+        :data-ai-panel="panelId"
         :class="{ 'ai-dark': isDark }"
         role="presentation"
+        @keydown="$emit('panel-keydown', $event)"
         @click.self="$emit('close')"
       >
         <div
+          ref="dialog"
           class="ai-personalize-dialog ai-sessions-drawer"
+          tabindex="-1"
           role="dialog"
           aria-modal="true"
           :aria-labelledby="titleId"
+          @keydown.tab="trapTab"
           @click.stop
         >
           <div class="ai-personalize-head">
@@ -32,6 +37,7 @@
 
           <div class="ai-sessions-drawer-search">
             <input
+              ref="search"
               v-model="filterText"
               type="search"
               :placeholder="t.sessionsDrawerSearch || 'Filter by title…'"
@@ -95,7 +101,7 @@
                     maxlength="80"
                     class="ai-sessions-drawer-rename-input"
                     :aria-label="t.sessionsDrawerRename || 'Rename session'"
-                    @keydown.escape.prevent="cancelRename"
+                    @keydown.escape="cancelRename"
                     @blur="commitRename(s.id)"
                   />
                 </form>
@@ -107,7 +113,7 @@
                     :title="t.sessionsDrawerPin || 'Pin'"
                     :aria-label="t.sessionsDrawerPin || 'Pin'"
                     :aria-pressed="s.pinned ? 'true' : 'false'"
-                    @click.stop="$emit('toggle-pin', s.id)"
+                    @click.stop="changeSession('toggle-pin', s.id)"
                   >
                     <AssistantIcon name="star" :size="15" />
                   </button>
@@ -116,7 +122,7 @@
                     class="ai-sessions-drawer-item-act"
                     :title="t.sessionsDrawerRename || 'Rename'"
                     :aria-label="t.sessionsDrawerRename || 'Rename'"
-                    @click.stop="startRename(s)"
+                    @click.stop="startRename(s, $event)"
                   >
                     <AssistantIcon name="pencil" :size="15" />
                   </button>
@@ -125,7 +131,7 @@
                     type="button"
                     class="ai-sessions-drawer-item-act ai-sessions-drawer-item-delete"
                     :aria-label="t.closeSession || 'Delete'"
-                    @click.stop="$emit('delete', s.id)"
+                    @click.stop="changeSession('delete', s.id)"
                   >
                     <AssistantIcon name="x" :size="15" />
                   </button>
@@ -178,9 +184,11 @@ import AssistantIcon from './AssistantIcon.vue';
 import type { I18nMessages } from '../utils/i18n';
 import type { SessionEntry } from '../composables/useMultiSession';
 import { useCrossSessionSearch } from '../composables/useCrossSessionSearch';
+import { useDialogFocus } from '../composables/useDialogFocus';
 
 const props = defineProps<{
   open: boolean;
+  panelId?: string;
   isDark: boolean;
   t: I18nMessages;
   sessions: SessionEntry[];
@@ -188,6 +196,7 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{
+  (e: 'panel-keydown', event: KeyboardEvent): void;
   (e: 'close'): void;
   (e: 'pick', id: string): void;
   /** K39: jump to a specific message inside a (possibly different) session. */
@@ -199,6 +208,9 @@ const emit = defineEmits<{
 
 const titleId = `ai-sessions-drawer-title-${Math.random().toString(36).slice(2, 8)}`;
 const filterText = ref('');
+const search = ref<HTMLInputElement>();
+const { dialog, trapTab } = useDialogFocus(search);
+let renameButton: HTMLElement | null = null;
 
 /**
  * K39: feeds the live filterText into the cross-session search composable.
@@ -224,7 +236,8 @@ function onPick(id: string) {
   emit('close');
 }
 
-function startRename(s: SessionEntry) {
+function startRename(s: SessionEntry, event: MouseEvent) {
+  renameButton = event.currentTarget as HTMLElement;
   editingId.value = s.id;
   editingTitle.value = s.title || '';
   void nextTick(() => {
@@ -237,17 +250,40 @@ function startRename(s: SessionEntry) {
   });
 }
 
-function cancelRename() {
+function cancelRename(event: KeyboardEvent) {
+  if (event.isComposing || event.keyCode === 229) return;
+  event.preventDefault();
+  event.stopPropagation();
   editingId.value = null;
   editingTitle.value = '';
+  renameButton?.focus({ preventScroll: true });
+  renameButton = null;
+}
+
+// Moving a row between groups or removing its editor can detach the focused control.
+function restoreAfterUpdate(preferred?: HTMLElement | null) {
+  void nextTick(() => {
+    if (dialog.value && document.activeElement === document.body) {
+      (preferred?.isConnected ? preferred : search.value)?.focus({ preventScroll: true });
+    }
+  });
+}
+
+function changeSession(action: 'toggle-pin' | 'delete', id: string) {
+  if (action === 'delete') emit('delete', id);
+  else emit('toggle-pin', id);
+  restoreAfterUpdate();
 }
 
 function commitRename(id: string) {
   if (editingId.value !== id) return;
+  const button = renameButton;
+  renameButton = null;
   const newTitle = editingTitle.value.trim();
   if (newTitle) emit('rename', id, newTitle);
   editingId.value = null;
   editingTitle.value = '';
+  restoreAfterUpdate(button);
 }
 
 interface SessionGroup {
