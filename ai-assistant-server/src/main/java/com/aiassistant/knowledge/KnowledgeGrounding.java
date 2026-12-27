@@ -197,7 +197,7 @@ public final class KnowledgeGrounding {
         if (databaseResult == null
                 && KnowledgeTableChecks.mismatchedCell(context, proposal.claims())) {
             return new Generation(
-                    KnowledgeTableChecks.POSITION_MESSAGE,
+                    KnowledgeTableChecks.positionMessage(context),
                     "insufficient_support",
                     List.of(),
                     List.of(KnowledgeTableChecks.POSITION_LIMITATION, CHECKED_LIMITATION));

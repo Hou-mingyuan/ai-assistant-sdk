@@ -452,4 +452,248 @@ class KnowledgeTableChecksTest {
         assertEquals("", checks.guidance("问金额"));
         assertEquals("", check("Count | 10%").guidance("What percent?"));
     }
+
+    private static final String DATED_HEADER =
+            "Item | Estimated at April 30, 2025 | Adjustments | Final as of August 31, 2025";
+    private static final String DATED_ROW = "Deferred tax adjustment to price | (47) | 16 | (31)";
+    private static final String DATED_QUERY =
+            "What are the respective deferred tax adjustment at April 30 and August 31, 2025?";
+    private static final String DATED_ANSWER =
+            "April 30, 2025: ($47) thousand. August 31, 2025: -$31 thousand.";
+
+    @Test
+    void pairsOnlyTheDatedCellsAndKeepsTheSourceAndQuestionIntact() {
+        var context = new ObjectMapper().createObjectNode();
+        String table = DATED_HEADER + "\nCash | 6 | - | 6\n" + DATED_ROW;
+        context.put("question", DATED_QUERY).putArray("sources").add(table);
+        var original = context.deepCopy();
+        var checks = check(table);
+        String rule = checks.guidance(DATED_QUERY, context, 4096);
+        assertTrue(rule.contains("tableFocus"));
+        assertFalse(rule.contains("deferred"));
+        assertFalse(rule.contains("47"));
+        var focus = context.path("tableFocus");
+        assertEquals("(47)", focus.path("value").asText());
+        assertEquals("(31)", focus.path("otherValue").asText());
+        assertEquals(original.path("sources"), context.path("sources"));
+        assertFalse(KnowledgeTableChecks.mismatchedCell(context, DATED_ANSWER + " [来源1]"));
+        assertFalse(
+                KnowledgeTableChecks.mismatchedCell(
+                        context,
+                        "August 31, 2025: (31) thousand. April 30, 2025: (47) thousand. [来源1]"));
+        var narrow = original.deepCopy();
+        checks.guidance(DATED_QUERY, narrow, context.toString().length() - 1);
+        assertEquals(original, narrow);
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "April 30, 2025: $0. August 31, 2025: $16. [来源1]",
+                "April 30, 2025: (31). August 31, 2025: (47). [来源1]",
+                "April 30, 2025: 47. August 31, 2025: (31). [来源1]",
+                "April 30, 2025: (47). August 31, 2025: (31). Extra: 16. [来源1]",
+                "April 30, 2025: (47). April 30, 2025: (31). [来源1]",
+                "April 30, 2025: (47). August 31, 2024: (31). [来源1]",
+                "April 30, 2025: (47). [来源1]",
+                "(47), (31) [来源1]",
+                DATED_ANSWER + " [来源2]"
+            })
+    void quotingTheRightRowDoesNotExcuseMissingOrReversedAmounts(String answer) {
+        var context = new ObjectMapper().createObjectNode();
+        check(DATED_HEADER + "\n" + DATED_ROW).guidance(DATED_QUERY, context, 4096);
+        assertTrue(KnowledgeTableChecks.mismatchedCell(context, answer));
+    }
+
+    @Test
+    void twoDatesNeedTheActualHeaderAndTheNamedRowInTheClaimQuotes() {
+        var context = new ObjectMapper().createObjectNode();
+        check(DATED_HEADER + "\n" + DATED_ROW).guidance(DATED_QUERY, context, 4096);
+        var header =
+                new KnowledgeModels.ClaimCitation("来源1", DATED_HEADER, 0, DATED_HEADER.length());
+        var row = new KnowledgeModels.ClaimCitation("来源1", DATED_ROW, 0, DATED_ROW.length());
+        var another =
+                new KnowledgeModels.ClaimCitation("来源1", "Unrelated | (47) | 16 | (31)", 0, 28);
+        var valid = new KnowledgeModels.Claim("a", DATED_ANSWER, List.of(header, row));
+        assertFalse(KnowledgeTableChecks.mismatchedCell(context, List.of(valid)));
+        for (var quotes : List.of(List.of(row), List.of(header), List.of(header, another))) {
+            assertTrue(
+                    KnowledgeTableChecks.mismatchedCell(
+                            context,
+                            List.of(new KnowledgeModels.Claim("a", DATED_ANSWER, quotes))));
+        }
+        assertTrue(
+                KnowledgeTableChecks.mismatchedCell(
+                        context,
+                        List.of(
+                                new KnowledgeModels.Claim(
+                                        "b",
+                                        DATED_ANSWER.replace("31 thousand", "16 thousand"),
+                                        List.of(header, row)))));
+    }
+
+    @Test
+    void twoDateLookupDoesNotGuessMissingYearsOrJoinTables() {
+        String full = DATED_HEADER + "\n" + DATED_ROW;
+        for (String query :
+                List.of(
+                        DATED_QUERY.replace("April 30", "April 3"),
+                        DATED_QUERY.replace("August", "July"),
+                        DATED_QUERY.replace(" and ", " through "),
+                        DATED_QUERY.replace("respective ", ""),
+                        DATED_QUERY.replace("2025", "2024"),
+                        DATED_QUERY + " And June 30?",
+                        DATED_QUERY.replace("tax adjustment", "tax revenue"))) {
+            var context = new ObjectMapper().createObjectNode();
+            check(full).guidance(query, context, 4096);
+            assertFalse(context.has("tableFocus"), query);
+        }
+        for (var tables :
+                List.of(
+                        check(DATED_HEADER, DATED_ROW),
+                        check(full + "\n" + DATED_ROW),
+                        check(full.replace("(31)", "(3")),
+                        check(full.replace("Adjustments", "Forecast")),
+                        check(full.replace("16 |", "16 | 11 |")),
+                        check(full + "\n" + DATED_ROW.replace("to price", "to assets")),
+                        check(full.replace("(47)", "-")))) {
+            var context = new ObjectMapper().createObjectNode();
+            tables.guidance(DATED_QUERY, context, 4096);
+            assertFalse(context.has("tableFocus"));
+        }
+    }
+
+    @Test
+    void datesWithEqualValuesStillNeedEachAmountAndItsDeclaredScale() {
+        var context = new ObjectMapper().createObjectNode();
+        String table = "(in thousands)\n" + DATED_HEADER + "\nCash | $1,305 | $ - | $1,305";
+        String query = "What are the respective cash amount at April 30 and August 31, 2025?";
+        check(table).guidance(query, context, 4096);
+        String valid = "April 30, 2025: $1,305 thousand. August 31, 2025: $1,305 thousand. [来源1]";
+        assertTrue(context.has("tableFocus"));
+        assertFalse(KnowledgeTableChecks.mismatchedCell(context, valid));
+        for (String answer :
+                List.of(
+                        valid.replaceFirst(" thousand", ""),
+                        valid.replace("thousand", "million"),
+                        valid.replace("2025:", "20250:"),
+                        valid.replace("August", "midAugust"),
+                        valid.replace("$1,305", "-$1,305"),
+                        valid.replace("$1,305 thousand. [", "["),
+                        valid + " [来源3]")) {
+            assertTrue(KnowledgeTableChecks.mismatchedCell(context, answer), answer);
+        }
+    }
+
+    @Test
+    void datePairsDoNotGuessBadDaysOrReconcileDifferentSourceVersions() {
+        String complete = DATED_HEADER + "\n" + DATED_ROW;
+        for (String query :
+                List.of(
+                        DATED_QUERY.replace("April 30", "April 31"),
+                        DATED_QUERY.replace(", 2025", ""),
+                        DATED_QUERY.replace("August 31", "April 30"))) {
+            var context = new ObjectMapper().createObjectNode();
+            check(complete).guidance(query, context, 4096);
+            assertFalse(context.has("tableFocus"));
+        }
+        var doc =
+                new KnowledgeModels.Evidence(
+                        "id", "a", 1, "part", null, 0, complete.length(), complete, 1.0);
+        for (var other :
+                List.of(
+                        new KnowledgeModels.Evidence("id", "a", 2, "other", null, 0, 3, "abc", 1.0),
+                        new KnowledgeModels.Evidence(
+                                "id2", "b", 1, "other", null, 0, 3, "abc", 1.0))) {
+            var context = new ObjectMapper().createObjectNode();
+            new KnowledgeTableChecks(List.of(doc, other)).guidance(DATED_QUERY, context, 4096);
+            assertFalse(context.has("tableFocus"));
+        }
+    }
+
+    private static final String RECEIVABLES =
+            "单位：万元\n项目 | 2025年4月30日 | 调整额 | 2025年8月31日\n应收款 | 50 | 12 | 62";
+    private static final String BOTH_DATES = "2025年8月31日和4月30日的应收款分别是多少？";
+    private static final String BOTH_AMOUNTS = "2025年8月31日为62万元，2025年4月30日为50万元。";
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                ".50万元", "–50万元", "—50万元", "50万亿元", "50万美元", "50万欧元", "$50万元", "50万元百万", "50万倍",
+                "50万元万", "50万股"
+            })
+    void aSubstringOfADifferentAmountIsNotEvidence(String invalid) {
+        var context = new ObjectMapper().createObjectNode();
+        check(RECEIVABLES).guidance(BOTH_DATES, context, 4096);
+        String answer = BOTH_AMOUNTS.replace("50万元", invalid);
+        assertTrue(KnowledgeTableChecks.mismatchedCell(context, answer + "[来源1]"), invalid);
+        var quote = new KnowledgeModels.ClaimCitation("来源1", RECEIVABLES, 0, RECEIVABLES.length());
+        var claim = new KnowledgeModels.Claim("a", answer, List.of(quote));
+        assertTrue(KnowledgeTableChecks.mismatchedCell(context, List.of(claim)), invalid);
+    }
+
+    @Test
+    void aMarkdownAlignmentRowBelongsToTheHeader() {
+        String table =
+                "单位：万元\n| 项目 | 2025年4月30日 | 调整额 | 2025年8月31日 |\n| --- | ---: | :---: | ---: |\n| 应收款 | 50 | 12 | 62 |";
+        var context = new ObjectMapper().createObjectNode();
+        check(table).guidance(BOTH_DATES, context, 4096);
+        assertTrue(context.has("tableFocus"));
+        assertFalse(KnowledgeTableChecks.mismatchedCell(context, BOTH_AMOUNTS + "[来源1]"));
+        assertTrue(
+                KnowledgeTableChecks.mismatchedCell(
+                        context, BOTH_AMOUNTS.replace("62", "12") + "[来源1]"));
+        for (String prefix :
+                List.of("| --- | ---: | :---: | ---: |\n", "| --- | ---: | :---: | note |\n")) {
+            var broken = new ObjectMapper().createObjectNode();
+            check(table.replace("| --- |", prefix + "| --- |")).guidance(BOTH_DATES, broken, 4096);
+            assertFalse(broken.has("tableFocus"));
+        }
+    }
+
+    @Test
+    void repeatedScaleCannotAuthorizeAUnitlessAnswer() {
+        var context = new ObjectMapper().createObjectNode();
+        check("单位：万元\n" + RECEIVABLES).guidance(BOTH_DATES, context, 4096);
+        assertFalse(KnowledgeTableChecks.mismatchedCell(context, BOTH_AMOUNTS + "[来源1]"));
+        assertTrue(
+                KnowledgeTableChecks.mismatchedCell(
+                        context, BOTH_AMOUNTS.replace("万元", "") + "[来源1]"));
+    }
+
+    @Test
+    void equivalentScalesRemainValidAcrossLanguages() {
+        var context = new ObjectMapper().createObjectNode();
+        check("(in thousands)\n" + DATED_HEADER + "\n" + DATED_ROW)
+                .guidance(DATED_QUERY, context, 4096);
+        assertFalse(
+                KnowledgeTableChecks.mismatchedCell(
+                        context, DATED_ANSWER.replace(" thousand", "千美元") + "[来源1]"));
+        for (String incorrect : List.of(" thousandfold", " thousand million", " 千万元")) {
+            assertTrue(
+                    KnowledgeTableChecks.mismatchedCell(
+                            context, DATED_ANSWER.replace(" thousand", incorrect) + "[来源1]"));
+        }
+    }
+
+    @Test
+    void irrespectiveIsNotATwoDateLookup() {
+        var context = new ObjectMapper().createObjectNode();
+        overlapping().guidance(QUESTION.replace("?", ", irrespective of maturity?"), context, 4096);
+        assertEquals("$331", context.path("tableFocus").path("value").asText());
+    }
+
+    @Test
+    void chineseDatesCanShareAYearAndAppearInReverseQuestionOrder() {
+        String text = "单位：万元\n项目 | 2025年4月30日 | 调整额 | 2025年8月31日\n应收款 | 50 | 12 | 62";
+        var context = new ObjectMapper().createObjectNode();
+        check(text).guidance("2025年8月31日和4月30日的应收款分别是多少？", context, 4096);
+        assertEquals("62", context.path("tableFocus").path("value").asText());
+        assertFalse(
+                KnowledgeTableChecks.mismatchedCell(
+                        context, "2025年8月31日为62万元，2025年4月30日为50万元。[来源1]"));
+        assertTrue(
+                KnowledgeTableChecks.mismatchedCell(
+                        context, "2025年8月31日为50万元，2025年4月30日为62万元。[来源1]"));
+    }
 }

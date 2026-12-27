@@ -44,13 +44,14 @@ final class KnowledgeTableLayout {
             Pattern.compile(
                     "\\b(?:net changes?|opening|beginning|movements?|additions?|acquisitions?|disposals?)\\b"
                             + "|净变动|净增加|年初|期初|增加了|减少了");
+    private static final Pattern RESPECTIVE = Pattern.compile("\\brespective\\b|分别");
     private static final Pattern AS_OF = Pattern.compile("\\bas of\\b|截至|截止|年末|期末");
 
     private static final Pattern TOTAL_QUERY = Pattern.compile("\\btotal\\b|合计|总计|总额");
     private static final Pattern CELL =
             Pattern.compile(
                     "[$¥€£]?\\h{0,6}[-+−(]?\\h{0,6}(?:[0-9]{1,3}(?:,[0-9]{3}){1,6}|[0-9]{1,21})(?:\\.[0-9]{1,9})?\\)?");
-    private static final Pattern ROW = Pattern.compile("[^\\r\\n]+");
+    static final Pattern ROW = Pattern.compile("[^\\r\\n]+");
     private static final Pattern COLUMNS = Pattern.compile("[|｜\\t]");
     private static final String CATEGORIES =
             "只列分项名称并引用表格，不列金额。Answer in one sentence with only the names of the detail rows and their citation. Omit all numbers and totals.";
@@ -117,14 +118,14 @@ final class KnowledgeTableLayout {
                         && !FLOW_OR_OPENING.matcher(query).find()
                         && (!query.contains("activity") || TOTAL_QUERY.matcher(query).find());
         boolean grouped = AS_OF.matcher(query).find();
-        if (!categories && !movement && !grouped) {
+        boolean paired = RESPECTIVE.matcher(query).find();
+        if (!categories && !movement && !grouped && !paired) {
             return "";
         }
         if (categories) {
             return evidence.stream().anyMatch(v -> breakdown(v.text())) ? CATEGORIES : "";
         }
-        String year = year(query);
-        if (evidence.isEmpty() || (year.isEmpty() && QUERY_YEAR.matcher(query).find())) {
+        if (evidence.isEmpty()) {
             return "";
         }
         var first = evidence.getFirst();
@@ -133,6 +134,14 @@ final class KnowledgeTableLayout {
                         v ->
                                 !first.documentId().equals(v.documentId())
                                         || first.version() != v.version())) {
+            return "";
+        }
+        // An unsuccessful two-date lookup must never degrade into a single closing balance.
+        if (paired) {
+            return KnowledgeDatedPair.guidance(query, evidence, context, budget);
+        }
+        String year = year(query);
+        if (year.isEmpty() && QUERY_YEAR.matcher(query).find()) {
             return "";
         }
         List<Integer> order = new ArrayList<>();
@@ -262,7 +271,7 @@ final class KnowledgeTableLayout {
         return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9');
     }
 
-    private static String[] cells(String row) {
+    static String[] cells(String row) {
         if (!COLUMNS.matcher(row).find()) {
             return new String[0];
         }

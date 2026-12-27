@@ -33,16 +33,15 @@ final class KnowledgeTableChecks {
     private static final Pattern YEAR = Pattern.compile("(?:19|20)[0-9]{2}年?");
     private static final Pattern COLUMNS = Pattern.compile("[|\\t]");
     // Match declarations, not ordinary amounts in prose or units such as thousands of shares.
-    private static final Pattern DECLARATION =
+    static final Pattern DECLARATION =
             Pattern.compile(
                     "\\(\\h*(?:(?:dollars?|amounts?)\\h+|\\$\\h*)?in\\h+(thousand|million|billion)s"
                             + "(?:\\h+of\\h+(?:u\\.s\\.\\h+)?dollars?)?\\h*(?=[),])"
-                            + "|(?:单位\\h*:|(?:金额|收入|支出|余额|成本|利润)\\h*\\()\\h*(?:人民币)?(百万|十亿|千|万|亿)(?:美元|欧元|港元|元)");
+                            + "|(?:单位\\h*:|(?:金额|收入|支出|余额|成本|利润)\\h*\\()\\h*(?:人民币)?(百万|十亿|千|万|亿)(美元|欧元|港元|元)");
     private static final Pattern MONEY_CONTEXT =
             Pattern.compile("[$¥€£]|美元|人民币|万元|亿元|千元|港元|欧元|dollars?|\\b(?:usd|cny|rmb|eur|gbp)\\b");
     private static final Pattern SPECIAL_ROW = Pattern.compile("per[- ]share|每股|每份|单价|每单位");
-    private static final String NUMBER =
-            "(?:[0-9]{1,3}(?:,[0-9]{3}){1,6}|[0-9]{1,21})(?:\\.[0-9]{1,9})?";
+    static final String NUMBER = "(?:[0-9]{1,3}(?:,[0-9]{3}){1,6}|[0-9]{1,21})(?:\\.[0-9]{1,9})?";
     private static final String CURRENCY = "[$¥€£]|usd|cny|rmb|eur|gbp|人民币";
     private static final Pattern CELL =
             Pattern.compile("(?:" + CURRENCY + ")?\\h*[-+−(]?\\h*(" + NUMBER + ")\\h*\\)?");
@@ -57,7 +56,7 @@ final class KnowledgeTableChecks {
                             + "\\h{0,6}(美元|欧元|港元|元|dollars?\\b|usd\\b|cny\\b|rmb\\b)?");
     private static final Pattern REFERENCE = Pattern.compile("\\[\\h*来源([1-9][0-9]?)\\h*]");
 
-    private enum Scale {
+    enum Scale {
         THOUSAND("thousand", "千"),
         TEN_THOUSAND(null, "万"),
         MILLION("million", "百万"),
@@ -227,6 +226,13 @@ final class KnowledgeTableChecks {
 
     static final String POSITION_MESSAGE =
             "回答中的数值或引用与表格位置未能对上，已隐藏本次回答。请展开原表核对行名、日期列和单位。问余额时请注明期初、期末或本期净变动。";
+
+    static String positionMessage(ObjectNode context) {
+        return context.path("tableFocus").has("otherDate")
+                ? "两个日期的金额或引用没能和原表对上，这次回答已隐藏。请展开原表，核对同一行两端的日期、金额和单位。中间一列是调整额。"
+                : POSITION_MESSAGE;
+    }
+
     static final String POSITION_LIMITATION =
             "The selected table value or its source references could not be confirmed. No generated claims were published.";
 
@@ -241,6 +247,10 @@ final class KnowledgeTableChecks {
         while (refs.find()) {
             sources.add("[来源" + refs.group(1) + "]");
         }
+        if (focus.has("otherDate")) {
+            return !sources.equals(Set.of(focus.path("rowSource").asText()))
+                    || !KnowledgeDatedPair.supported(focus, refs.replaceAll(" "));
+        }
         return !sources.contains(focus.path("rowSource").asText())
                 || !sources.contains(focus.path("headerSource").asText())
                 || !includesValue(refs.replaceAll(" "), focus.path("value").asText(), false);
@@ -250,6 +260,9 @@ final class KnowledgeTableChecks {
         var focus = context.get("tableFocus");
         if (focus == null) {
             return false;
+        }
+        if (focus.has("otherDate")) {
+            return !KnowledgeDatedPair.supported(focus, claims);
         }
         String expected = focus.path("value").asText();
         for (var claim : claims) {
