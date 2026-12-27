@@ -3,6 +3,7 @@ import type { Locale } from './i18n';
 const zh = {
   title: '知识库',
   back: '返回聊天',
+  openFailed: '未能打开知识库。请重试，仍失败时请先保存内容再刷新页面。',
   defaultName: '我的资料',
   scope: '提问范围',
   allFiles: '全部资料',
@@ -76,6 +77,7 @@ export const knowledgeLabels: Record<Locale, KnowledgeLabels> = {
   en: {
     title: 'Knowledge',
     back: 'Back to chat',
+    openFailed: 'Could not open Knowledge. Retry, or save your work and refresh the page.',
     defaultName: 'My documents',
     scope: 'Search in',
     allFiles: 'All documents',
@@ -147,6 +149,8 @@ export const knowledgeLabels: Record<Locale, KnowledgeLabels> = {
   ja: {
     title: 'ナレッジ',
     back: 'チャットへ',
+    openFailed:
+      'ナレッジを開けません。再試行するか、作業を保存してからページを再読み込みしてください。',
     defaultName: 'マイ資料',
     scope: '検索範囲',
     allFiles: 'すべての資料',
@@ -218,6 +222,8 @@ export const knowledgeLabels: Record<Locale, KnowledgeLabels> = {
   ko: {
     title: '지식 검색',
     back: '채팅으로',
+    openFailed:
+      '지식 검색을 열 수 없습니다. 다시 시도하거나 작업을 저장한 후 페이지를 새로 고치세요.',
     defaultName: '내 문서',
     scope: '검색 범위',
     allFiles: '모든 자료',

@@ -1,11 +1,13 @@
 import type { AiAssistantOptions } from '../types/options';
-import type { KnowledgeDocument } from '../utils/api';
+import type { KnowledgeDraftDocument } from '../utils/draftValidation';
+import { validDraft, validKnowledgeDraft } from '../utils/draftValidation';
+import { loadKnowledgeChat } from '../components/loadKnowledgeChat';
 import type { LauncherView } from './launcherView';
 
-/** Use a document returned by the same collection's listing. */
-export type KnowledgeDraftDocument = Readonly<
-  Pick<KnowledgeDocument, 'id' | 'version' | 'sourceName' | 'collection'>
->;
+export type { KnowledgeDraftDocument } from '../utils/draftValidation';
+
+/** Only ready means a draft was inserted. No result authorizes sending it. */
+export type DraftStatus = 'ready' | 'busy' | 'invalid' | 'cancelled' | 'unavailable';
 
 export interface AssistantLauncher {
   /** Load UI code and styles only. Does not mount, read the page or contact a model. */
@@ -20,6 +22,17 @@ export interface AssistantLauncher {
   destroy(): void;
 }
 
+/** The factory exposes status methods without requiring older host adapters to implement them. */
+export interface AssistantLauncherWithStatus extends AssistantLauncher {
+  /** Abort only the pending offer. Never close an editor or erase existing input. */
+  openDraftWithStatus(text: string, signal?: AbortSignal): Promise<DraftStatus>;
+  openKnowledgeDraftWithStatus(
+    text: string,
+    source: KnowledgeDraftDocument,
+    signal?: AbortSignal,
+  ): Promise<DraftStatus>;
+}
+
 function account(options: AiAssistantOptions) {
   return [
     options.scopeKey,
@@ -27,18 +40,35 @@ function account(options: AiAssistantOptions) {
     options.tenantId,
     options.accessToken,
     options.knowledge?.scopeKey,
-    options.knowledge?.collection,
   ];
 }
 
+function snapshotDocument({ id, version, sourceName, collection }: KnowledgeDraftDocument) {
+  return { id, version, sourceName, collection };
+}
+
+function unavailable(options: AiAssistantOptions): DraftStatus {
+  try {
+    options.onAssistantError?.({
+      source: 'launcher',
+      message: 'Assistant could not open. Please retry.',
+    });
+  } catch {
+    // A host telemetry error must not block a subsequent retry.
+  }
+  return 'unavailable';
+}
+
 /** A lazy, independent assistant instance. Safe to create during server rendering. */
-export function createAssistantLauncher(options: AiAssistantOptions = {}): AssistantLauncher {
+export function createAssistantLauncher(
+  options: AiAssistantOptions = {},
+): AssistantLauncherWithStatus {
   let view: LauncherView | undefined;
-  // This snapshot is held by the instance only. Do not replay a pending open
-  // if a different login replaces the original trigger while the code loads.
+  // Never replay a pending open across login changes while the code loads.
   let owner: ReturnType<typeof account> | undefined;
   let code: Promise<typeof import('./launcherView')> | undefined;
   let opening: Promise<boolean> | undefined;
+  let cancelPending: (() => void) | undefined;
   let disposed = false;
   let generation = 0;
   const live = () => !disposed && typeof document !== 'undefined' && !!document.body;
@@ -48,103 +78,140 @@ export function createAssistantLauncher(options: AiAssistantOptions = {}): Assis
       code = undefined;
       throw error;
     }));
-  function close() {
+
+  function invalidate() {
     generation++;
     opening = undefined;
+    cancelPending?.();
+  }
+  function close() {
+    invalidate();
     view?.close();
+  }
+  function unmount() {
+    const stale = view;
+    view = undefined;
+    owner = undefined;
+    stale?.destroy();
   }
   function destroy() {
     if (disposed) return;
     disposed = true;
     close();
-    view?.destroy();
-    view = undefined;
-    owner = undefined;
+    unmount();
     code = undefined;
     if (typeof window !== 'undefined') window.removeEventListener('pagehide', hide);
   }
   function hide(event: PageTransitionEvent) {
-    if (!event.persisted) destroy();
+    if (event.persisted) invalidate();
+    else destroy();
   }
-  function open(): Promise<boolean> {
-    if (!live()) return Promise.resolve(false);
+  async function start(
+    text?: string,
+    source?: KnowledgeDraftDocument,
+    signal?: AbortSignal,
+  ): Promise<DraftStatus> {
+    if (disposed || signal?.aborted) return 'cancelled';
+    if (!live()) return 'unavailable';
     if (owner && !sameOwner()) {
-      close();
-      view?.destroy();
-      view = undefined;
+      invalidate();
+      unmount();
     }
-    if (opening) return opening;
+    if (cancelPending) return 'busy';
     const now = ++generation;
     owner = account(options);
     window.addEventListener('pagehide', hide);
-    const active = () => live() && now === generation && sameOwner();
-    opening = load()
-      .then(async (runtime) => {
-        if (!active()) return false;
-        view ??= runtime.mountLauncher(options);
+    const active = () =>
+      live() &&
+      now === generation &&
+      sameOwner() &&
+      (!source ||
+        (!!options.knowledge &&
+          source.collection === (options.knowledge.collection?.trim() || 'default')));
+    let cancel!: () => void;
+    const cancelled = new Promise<'cancelled'>((resolve) => {
+      cancel = () => {
+        if (cancelPending !== cancel) return;
+        cancelPending = undefined;
+        if (now === generation) generation++;
+        resolve('cancelled');
+      };
+    });
+    cancelPending = cancel;
+    signal?.addEventListener('abort', cancel, { once: true });
+
+    // A dynamic import cannot be aborted. Let the caller return immediately and
+    // check ownership again before each side effect, including late failures.
+    async function enter(): Promise<DraftStatus> {
+      let mounting = false;
+      try {
+        const [runtime, knowledge] = await Promise.all([load(), source && loadKnowledgeChat()]);
+        if (!active()) return 'cancelled';
+        mounting = !view;
+        view ??= runtime.mountLauncher(options, invalidate, () => {
+          // The component synchronously clears private state for a reactive login change.
+          invalidate();
+          owner = account(options);
+        });
+        if (source && text !== undefined && knowledge) {
+          const accepted = await view.prepareKnowledgeDraft(text, source, active, knowledge);
+          if (!active() || !view?.isOpen()) return 'cancelled';
+          return accepted ? 'ready' : 'busy';
+        }
+        if (source) return unavailable(options);
         await view.open();
-        if (now === generation && !sameOwner()) {
-          view.destroy();
-          view = undefined;
-        }
-        return active();
-      })
-      .catch(() => {
-        if (active()) {
-          view?.destroy();
-          view = undefined;
-          try {
-            options.onAssistantError?.({
-              source: 'launcher',
-              message: 'Assistant could not open. Please retry.',
-            });
-          } catch {
-            // A host telemetry error must not block a subsequent retry.
-          }
-        }
-        return false;
-      })
-      .finally(() => {
-        if (generation === now) opening = undefined;
-      });
-    return opening;
+        if (!active() || !view?.isOpen()) return 'cancelled';
+        if (text === undefined) return 'ready';
+        const accepted = view.prepareDraft(text);
+        if (!active()) return 'cancelled';
+        return accepted ? 'ready' : 'busy';
+      } catch {
+        if (!active()) return 'cancelled';
+        if (mounting) unmount();
+        return unavailable(options);
+      } finally {
+        if (now === generation && owner && !sameOwner()) unmount();
+      }
+    }
+    try {
+      return await Promise.race([enter(), cancelled]);
+    } finally {
+      signal?.removeEventListener('abort', cancel);
+      if (cancelPending === cancel) cancelPending = undefined;
+    }
   }
-  async function openDraft(text: string) {
-    if (typeof text !== 'string' || !text.trim()) return false;
-    const result = open();
-    const at = generation;
-    return !!((await result) && at === generation && sameOwner() && view?.prepareDraft(text));
+  function open(): Promise<boolean> {
+    if (opening && sameOwner()) return opening;
+    if (cancelPending && sameOwner()) return Promise.resolve(false);
+    const request = start().then((status) => status === 'ready');
+    opening = request;
+    void request.finally(() => {
+      if (opening === request) opening = undefined;
+    });
+    return request;
   }
-  async function openKnowledgeDraft(text: string, source: KnowledgeDraftDocument) {
-    if (
-      !options.knowledge ||
-      !source ||
-      typeof text !== 'string' ||
-      !text.trim() ||
-      text.length > 512
-    )
-      return false;
-    const selected = {
-      id: source.id,
-      version: source.version,
-      sourceName: source.sourceName,
-      collection: source.collection,
-    };
-    if (selected.collection !== (options.knowledge.collection?.trim() || 'default')) return false;
-    const opened = open();
-    const at = generation;
-    const active = () => at === generation && sameOwner() && live();
-    return !!(
-      (await opened) &&
-      active() &&
-      (await view?.prepareKnowledgeDraft(text, selected, active))
-    );
+  async function openDraftWithStatus(text: string, signal?: AbortSignal): Promise<DraftStatus> {
+    if (!validDraft(text, options.maxUserMessageChars)) return 'invalid';
+    return start(text, undefined, signal);
+  }
+  async function openKnowledgeDraftWithStatus(
+    text: string,
+    source: KnowledgeDraftDocument,
+    signal?: AbortSignal,
+  ): Promise<DraftStatus> {
+    if (!source || !validDraft(text, options.maxUserMessageChars)) return 'invalid';
+    const selected = snapshotDocument(source);
+    if (!validKnowledgeDraft(text, selected, options.knowledge)) return 'invalid';
+    return start(text, selected, signal);
   }
   return {
     preload: () => (live() ? load().then(live, () => false) : Promise.resolve(false)),
     open,
-    openDraft,
-    openKnowledgeDraft,
+    openDraft: async (text) => (await openDraftWithStatus(text)) === 'ready',
+    openKnowledgeDraft: async (text, source) =>
+      (await openKnowledgeDraftWithStatus(text, source)) === 'ready',
+    openDraftWithStatus,
+    openKnowledgeDraftWithStatus,
     close,
     destroy,
   };

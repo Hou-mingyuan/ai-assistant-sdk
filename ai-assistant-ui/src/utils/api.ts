@@ -1,4 +1,5 @@
 import { withDeadline } from './requestDeadline';
+import { validKnowledgeCollection } from './draftValidation';
 import { API_REDIRECT_BLOCKED, AiAssistantApiError, readJsonError } from './apiErrors';
 import { readChatEvents } from './chatStreamReader';
 import { API_REDIRECT_MESSAGE, blockedRedirectResult, fetchBackend } from './backendFetch';
@@ -612,7 +613,7 @@ function knowledgeId(id: string): string {
 
 function knowledgeCollection(value?: string): string {
   const collection = value?.trim() || 'default';
-  if (!/^[a-zA-Z0-9_-]{1,64}$/.test(collection)) {
+  if (!validKnowledgeCollection(collection)) {
     throw new Error('Knowledge collection must contain 1-64 letters, digits, _ or -');
   }
   return collection;

@@ -138,62 +138,84 @@ onBeforeUnmount(() => helper.destroy())
 ```vue
 <script setup lang="ts">
 import { onBeforeUnmount, ref, shallowRef } from 'vue'
-import { createAssistantLauncher, type KnowledgeDraftDocument } from '@ai-assistant/vue/launcher'
+import { createAssistantLauncher, type DraftStatus, type KnowledgeDraftDocument } from '@ai-assistant/vue/launcher'
 
 const baseUrl = '/ai-assistant'
 const collection = 'travel'
 const helper = createAssistantLauncher({ baseUrl, locale: 'zh', knowledge: { collection } })
 const listAttrs = { 'aria-label': '差旅资料', 'data-ai-private': '' }
 const files = shallowRef<KnowledgeDraftDocument[]>([])
-const busy = ref(false)
+const pending = shallowRef<AbortController>()
 const status = ref('')
-const controller = new AbortController()
+const messages: Record<DraftStatus, string> = {
+  ready: '问题已放入草稿，请核对资料和问题后发送。',
+  busy: '已保留原有输入，请先处理当前草稿或等待助手空闲。',
+  invalid: '请检查问题、资料版本和集合，再重新选择。',
+  cancelled: '已取消。',
+  unavailable: '助手暂时打不开。再点一次文件按钮重试。仍失败时，请先保存页面内容再刷新。',
+}
 
-async function loadFiles() {
-  if (busy.value) return
-  busy.value = true
-  files.value = []
-  status.value = '正在读取资料…'
+async function prepare(file?: KnowledgeDraftDocument) {
+  if (pending.value) return
+  const task = new AbortController()
+  pending.value = task
+  status.value = file ? '正在打开助手…' : '正在读取资料…'
   try {
+    if (file) {
+      const result = await helper.openKnowledgeDraftWithStatus(
+        '2 人同行的上海住宿标准是多少？', file, task.signal,
+      )
+      if (!task.signal.aborted) status.value = messages[result]
+      return
+    }
+    files.value = []
     const { listKnowledgeDocuments } = await import('@ai-assistant/vue/core')
-    files.value = await listKnowledgeDocuments(baseUrl, collection, { signal: controller.signal })
-    status.value = files.value.length ? '' : '当前没有可选资料。'
+    if (task.signal.aborted) return
+    const rows = await listKnowledgeDocuments(baseUrl, collection, { signal: task.signal })
+    if (task.signal.aborted) return
+    files.value = rows
+    status.value = rows.length ? '' : '当前没有可选资料。'
   } catch (error) {
-    if (controller.signal.aborted) return
+    if (task.signal.aborted) return
     if (error instanceof Error && 'status' in error && (error.status === 401 || error.status === 403)) {
+      files.value = []
       helper.close()
       status.value = '请重新确认登录和权限。'
     } else {
-      status.value = '暂时读不到资料，请稍后重试。'
+      status.value = file ? messages.unavailable : '暂时读不到资料，请点“读取或刷新差旅资料”重试。'
     }
   } finally {
-    busy.value = false
+    if (pending.value === task) pending.value = undefined
   }
 }
 
-async function ask(file: KnowledgeDraftDocument) {
-  const ready = await helper.openKnowledgeDraft('2 人同行的上海住宿标准是多少？', file)
-  status.value = ready ? '' : '未放入新问题，请先检查当前草稿或稍后重试。'
+function cancel() {
+  pending.value?.abort()
+  pending.value = undefined
+  status.value = messages.cancelled
 }
 
 onBeforeUnmount(() => {
-  controller.abort()
+  cancel()
   helper.destroy()
 })
 </script>
 
 <template>
   <section v-bind="listAttrs">
-    <button type="button" :disabled="busy" @click="loadFiles">读取或刷新差旅资料</button>
+    <button type="button" :disabled="!!pending" @click="prepare()">读取或刷新差旅资料</button>
+    <button v-if="pending" type="button" @click="cancel">取消</button>
     <p role="status">{{ status }}</p>
-    <button v-for="file in files" :key="file.id" type="button" @click="ask(file)">
+    <button v-for="file in files" :key="file.id" type="button" :disabled="!!pending" @click="prepare(file)">
       问这份 · {{ file.sourceName }} · v{{ file.version }} · {{ file.id.slice(-8) }}
     </button>
   </section>
 </template>
 ```
 
-列表里的 `id` 和 `version` 一起确定范围，`sourceName` 用于显示，`collection` 必须与启动器一致。`openKnowledgeDraft` 返回 `true` 表示已接受草稿，**用户核对后点发送才会提问**。已有输入、集合不同或面板正在处理请求时可能返回 `false`。请保留原稿，不要改用普通聊天代发。
+用列表中同一行的 `id` 和 `version` 限定范围，`sourceName` 用于显示，`collection` 必须与启动器一致。`openKnowledgeDraftWithStatus(text, source, signal?)` 和普通聊天的 `openDraftWithStatus(text, signal?)` 都返回 `Promise<DraftStatus>`。只有 `ready` 表示已放入草稿，**用户核对后点发送才会提问**。原来的 `openKnowledgeDraft(text, source)` 和 `openDraft(text)` 仍可用，仅在 `ready` 时返回 `true`。
+
+取消预填只中止本次等待，不会关闭已有编辑器或清除输入。下载中的资源可能继续加载。重试时使用新的 `AbortController`，不要自动改查全部资料或代发问题。
 
 登录或租户变化时，让宿主卸载此组件，清空旧列表，再为新身份挂载。可用随登录变化的非敏感值作为组件的 `:key`。服务端对每次请求重新鉴权。详见[指定资料问答的接口和错误处理](../api/reference#指定资料问答)。
 

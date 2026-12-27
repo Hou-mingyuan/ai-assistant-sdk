@@ -267,6 +267,8 @@ onBeforeUnmount(() => helper.destroy())
 - `open()` 返回 `Promise<boolean>`。连续点击共享同一次打开操作。加载中关闭、身份变化或加载失败时返回 `false`。退出登录时销毁旧实例，或传入含响应式 `scopeKey` 的配置并在切换账号时同步更新。
 - `openDraft(text)` 打开面板，把一句话放进空闲的输入框。成功放入返回 `true`，已有草稿等情况下返回 `false`。它不会代发问题或读取页面正文。
 - `openKnowledgeDraft(text, source)` 打开知识库并预填指定资料的问题，等待用户核对和发送。`source` 取自当前登录人所选集合的资料列表。见[可直接使用的 Vue 按钮](docs/guide/quick-start.md#只问这份资料)。
+- 需要给出具体提示时，可用 `createAssistantLauncher()` 返回的 `openDraftWithStatus(text, signal?)` 或 `openKnowledgeDraftWithStatus(text, source, signal?)`。两者都返回 `Promise<DraftStatus>`。只有 `ready` 表示草稿已放入，仍需用户点发送。`busy` 时保留手头的编辑，`invalid` 时检查问题和资料，`cancelled` 表示已取消，`unavailable` 时提示用户重试。若仍打不开，请先保存页面内容再手动刷新。
+- 用户取消或改选资料时，调用对应 `AbortController` 的 `abort()`。它只取消这次待打开的请求，已放入的草稿会保留。请勿自动重试、刷新或代发。
 - `close()` 收起已打开的面板或取消待打开的操作。正在下载的静态资源可能继续传输，返回后不会自动挂载。要释放实例，请调用 `destroy()`。已销毁的实例不会重新打开。
 - 在 Vitest 的 jsdom 里使用时，让 Vite 转换 SDK 样式。见 [Playground 配置](ai-assistant-vue-playground/vitest.config.ts)。[完整示例](ai-assistant-vue-playground/src/AssistantEntry.vue)还包括键盘、取消、重试和用户确认后刷新。
 

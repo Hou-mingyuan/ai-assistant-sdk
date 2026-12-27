@@ -99,7 +99,9 @@
               type="button"
               class="ai-knowledge-toggle"
               :class="{ active: knowledgeOpen }"
-              :disabled="loading || dragActive"
+              :disabled="loading || dragActive || imagePreparing"
+              :aria-disabled="knowledgeLoading || loading || dragActive || imagePreparing"
+              :aria-busy="knowledgeLoading"
               :aria-pressed="knowledgeOpen"
               :aria-label="knowledgeOpen ? knowledgeCopy.back : knowledgeCopy.title"
               :title="knowledgeOpen ? knowledgeCopy.back : knowledgeCopy.title"
@@ -112,7 +114,8 @@
           </template>
         </AssistantHeader>
 
-        <KnowledgeChat
+        <component
+          :is="KnowledgeChat"
           v-if="knowledgeOpen && options.knowledge"
           ref="knowledgePane"
           :key="knowledgeEpoch"
@@ -254,6 +257,7 @@
           :over-limit="overLimit"
           :pending-file="pendingFile"
           :pending-image-thumbs="pendingImageThumbs"
+          :image-preparing="imagePreparing"
           :accept-types="DOCUMENT_ACCEPT_TYPES"
           :uid="uid"
           :show-model-picker="showModelPickerResolved"
@@ -413,6 +417,7 @@
 <script setup lang="ts">
 import {
   ref,
+  shallowRef,
   toRaw,
   computed,
   inject,
@@ -427,6 +432,8 @@ import {
 import type { AiAssistantOptions } from '../index';
 import type { Message } from '../types/message';
 import type { ChatPayload } from '../utils/api';
+import { loadKnowledgeChat } from './loadKnowledgeChat';
+import { validDraft, validKnowledgeDraft } from '../utils/draftValidation';
 import type { KnowledgeDraftDocument } from '../entries/launcher';
 import { getMessages, type Locale, type I18nMessages } from '../utils/i18n';
 import { fetchModels, fetchUrlPreview, uploadFile } from '../utils/api';
@@ -515,10 +522,9 @@ import { DOCUMENT_ACCEPT_TYPES } from '../utils/fileTypes';
 import { useConnectionConfig, type ConnectionConfig } from '../composables/useConnectionConfig';
 
 const SessionsDrawer = defineAsyncComponent(() => import('./SessionsDrawer.vue'));
-// Single-file consumers can inline the import as a plain object without module markers.
-const KnowledgeChat = defineAsyncComponent(() =>
-  import('./KnowledgeChat.vue').then(({ default: component }) => component),
-);
+type KnowledgeComponent = Awaited<ReturnType<typeof loadKnowledgeChat>>;
+const KnowledgeChat = shallowRef<KnowledgeComponent>();
+const knowledgeLoading = ref(false);
 const FormAutoFillDialog = defineAsyncComponent(() =>
   import('./FormAutoFillDialog.vue').then(({ default: component }) => component),
 );
@@ -573,7 +579,7 @@ const pagePicker = ref<InstanceType<typeof PageContextReview>>();
 const isOpen = ref(false);
 const knowledgeOpen = ref(false);
 const knowledgeEpoch = ref(0);
-const knowledgePane = ref<InstanceType<typeof KnowledgeChat>>();
+const knowledgePane = ref<InstanceType<KnowledgeComponent>>();
 const initialKnowledge = ref<{ text: string; source: KnowledgeDraftDocument }>();
 const knowledgeCopy = computed(() => knowledgeLabels[options.locale || 'en']);
 const fabHidden = ref(false);
@@ -923,6 +929,7 @@ function attachPendingFile(file: File) {
 
 const {
   dragActive,
+  imagePreparing,
   pendingImageDataList,
   pendingImageThumbs,
   onBodyDragOver,
@@ -1201,6 +1208,7 @@ const pageReview = reactive(
       isOpen.value &&
       !knowledgeOpen.value &&
       !pendingFile.value &&
+      !imagePreparing.value &&
       !pendingImageDataList.value.length &&
       mode.value === 'chat' &&
       !loading.value &&
@@ -1301,6 +1309,14 @@ const promptHistory = usePromptHistory({
 
 function send() {
   if (overLimit.value) return;
+  if (imagePreparing.value) {
+    showStatusToast(
+      options.locale === 'zh'
+        ? '图片还在读取，请稍后再发送。'
+        : 'Wait for the images to load before sending.',
+    );
+    return;
+  }
   if (missingRelay.value && !isDirectPageSnapshotRequest(input.value)) {
     showStatusToast(
       options.locale === 'zh'
@@ -1425,6 +1441,7 @@ const editingText = ref('');
 function reviewPageAgain(text: string) {
   if (
     (input.value.trim() && input.value.trim() !== text) ||
+    imagePreparing.value ||
     pendingFile.value ||
     pendingImageDataList.value.length
   ) {
@@ -1876,14 +1893,56 @@ function leaveKnowledge() {
   databaseEdit.value = undefined;
   initialKnowledge.value = undefined;
   knowledgeOpen.value = false;
+  knowledgeLoading.value = false;
   knowledgeEpoch.value++;
 }
 
-function toggleKnowledge() {
+async function toggleKnowledge() {
   if (knowledgeOpen.value) {
     leaveKnowledge();
     void nextTick(() => chatInputRef.value?.focusInput());
-  } else if (options.knowledge && !loading.value && !dragActive.value) {
+  } else if (
+    options.knowledge &&
+    !knowledgeLoading.value &&
+    !loading.value &&
+    !dragActive.value &&
+    !imagePreparing.value
+  ) {
+    const epoch = knowledgeEpoch.value;
+    const previous = input.value;
+    const originalFile = pendingFile.value;
+    const originalImages = pendingImageDataList.value;
+    const originalEditor = databaseEdit.value;
+    const originalEdit = editingMsgIdx.value;
+    const source = document.activeElement;
+    knowledgeLoading.value = true;
+    try {
+      KnowledgeChat.value ??= await loadKnowledgeChat();
+    } catch {
+      if (isOpen.value && epoch === knowledgeEpoch.value) {
+        showStatusToast(knowledgeCopy.value.openFailed, 5000);
+      }
+      return;
+    } finally {
+      if (epoch === knowledgeEpoch.value) knowledgeLoading.value = false;
+    }
+    if (
+      !isOpen.value ||
+      epoch !== knowledgeEpoch.value ||
+      loading.value ||
+      dragActive.value ||
+      imagePreparing.value ||
+      previous !== input.value ||
+      originalFile !== pendingFile.value ||
+      originalImages !== pendingImageDataList.value ||
+      originalEditor !== databaseEdit.value ||
+      originalEdit !== editingMsgIdx.value ||
+      sessionsDrawerOpen.value ||
+      edgeDockSettingsOpen.value ||
+      formAutoFill.dialogOpen.value ||
+      (source !== document.activeElement && document.activeElement !== document.body)
+    )
+      return;
     databaseEdit.value = undefined;
     edgeDockSettingsOpen.value = false;
     sessionsDrawerOpen.value = false;
@@ -2084,6 +2143,7 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
+  knowledgeEpoch.value++;
   modelRequest++;
   if (statusToastTimer != null) clearTimeout(statusToastTimer);
   if (streamingTickHandle != null) clearInterval(streamingTickHandle);
@@ -2101,11 +2161,11 @@ onUnmounted(() => {
 });
 
 function canPrepareDraft(text: string, allowKnowledge = false): boolean {
-  const limit = options.maxUserMessageChars ?? 120000;
   if (
-    typeof text !== 'string' ||
-    !text.trim() ||
-    (limit > 0 && text.length > limit) ||
+    !validDraft(text, options.maxUserMessageChars) ||
+    knowledgeLoading.value ||
+    dragActive.value ||
+    imagePreparing.value ||
     !isOpen.value ||
     input.value ||
     mode.value !== 'chat' ||
@@ -2134,48 +2194,28 @@ async function prepareKnowledgeDraft(
   text: string,
   source: KnowledgeDraftDocument,
   active: () => boolean,
+  component?: KnowledgeComponent,
 ) {
   const available = () =>
-    active() &&
-    options.knowledge &&
-    source.collection === (options.knowledge.collection?.trim() || 'default') &&
-    !dragActive.value &&
-    canPrepareDraft(text, true);
-  if (
-    !source ||
-    !available() ||
-    text.length > 512 ||
-    typeof source.sourceName !== 'string' ||
-    !source.sourceName.trim() ||
-    source.sourceName.length > 240 ||
-    typeof source.id !== 'string' ||
-    !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(source.id) ||
-    !Number.isInteger(source.version) ||
-    source.version < 1 ||
-    source.version > 2147483647
-  )
-    return false;
+    active() && validKnowledgeDraft(text, source, options.knowledge) && canPrepareDraft(text, true);
+  if (!available()) return false;
   if (knowledgeOpen.value) return knowledgePane.value?.offer(text, source) ?? false;
   const epoch = knowledgeEpoch.value;
-  const account = accountEpoch.value;
-  try {
-    await import('./KnowledgeChat.vue');
-  } catch {
-    return false;
-  }
-  if (
-    !available() ||
-    knowledgeOpen.value ||
-    epoch !== knowledgeEpoch.value ||
-    account !== accountEpoch.value
-  )
-    return false;
+  KnowledgeChat.value ??= component ?? (await loadKnowledgeChat());
+  if (!available() || knowledgeOpen.value || epoch !== knowledgeEpoch.value) return false;
   initialKnowledge.value = { text, source };
   knowledgeOpen.value = true;
   return true;
 }
 
-defineExpose({ isOpen, messages, clearMessages, prepareDraft, prepareKnowledgeDraft });
+defineExpose({
+  isOpen,
+  messages,
+  clearMessages,
+  prepareDraft,
+  prepareKnowledgeDraft,
+  accountEpoch,
+});
 </script>
 
 <style src="./styles/00-enterprise-tokens.css"></style>

@@ -1,4 +1,4 @@
-import { ref } from 'vue';
+import { computed, getCurrentScope, onScopeDispose, ref, shallowRef } from 'vue';
 import type { Ref, ComputedRef } from 'vue';
 
 export interface UseImagePasteAndDropMessage {
@@ -48,21 +48,50 @@ export function shouldDownscaleImage(
   return fileSize > thresholdBytes && Math.max(width, height) > maxDim;
 }
 
-/**
- * 把"图片粘贴 + 文件拖拽 + 待发送图片缩略图"这一组逻辑从主组件抽离，便于单测与后续优化。
- *
- * 责任范围：
- *   - 维护 `dragActive` / `pendingImageData` / `pendingImageThumb` 三个 UI 状态
- *   - 处理 dragover / dragenter / dragleave / drop 事件并按文件类型分流（图片走本地 dataURL，其它走 deps.processFileUpload）
- *   - 处理粘贴板中的图片（Vision 用例）
- *   - 把图片转换为 dataURL 与最长边 ≤ 80px 的 PNG 缩略图
- *
- * 不负责：
- *   - 真正发送图片到服务端（仍由调用方在 send() 流程中读 pendingImageData 拼到请求体）
- *   - 处理多文件批量上传（仅取 dataTransfer.files[0]）
- *
- * 行为与拆分前完全一致，包括 5 MiB 上限、缩略图压缩参数 (0.7) 和错误消息文案。
- */
+interface PendingImage {
+  order: number;
+  dataUrl: string;
+  thumb: string;
+}
+
+function readImage(file: File, signal: AbortSignal) {
+  const reader = new FileReader();
+  let abort: () => void;
+  const result = new Promise<string | null>((resolve, reject) => {
+    abort = () => {
+      resolve(null);
+      reader.abort?.();
+    };
+    signal.addEventListener('abort', abort, { once: true });
+    reader.onload = () => {
+      if (typeof reader.result === 'string' && reader.result) resolve(reader.result);
+      else reject(new Error('Empty image'));
+    };
+    reader.onabort = () => resolve(null);
+    reader.onerror = () => reject(new Error('Failed to read image'));
+    reader.readAsDataURL(file);
+  });
+  return result.finally(() => signal.removeEventListener('abort', abort));
+}
+
+function loadImage(dataUrl: string, signal: AbortSignal) {
+  const img = new Image();
+  let abort: () => void;
+  const result = new Promise<HTMLImageElement | null>((resolve, reject) => {
+    abort = () => {
+      resolve(null);
+      img.removeAttribute?.('src');
+    };
+    signal.addEventListener('abort', abort, { once: true });
+    img.onload = () => resolve(img);
+    img.onabort = () => resolve(null);
+    img.onerror = () => reject(new Error('Failed to load image'));
+    img.src = dataUrl;
+  });
+  return result.finally(() => signal.removeEventListener('abort', abort));
+}
+
+/** Read, resize and preview attachments locally. A send must wait for the whole batch. */
 // eslint-disable-next-line max-lines-per-function
 export function useImagePasteAndDrop<TMessage extends UseImagePasteAndDropMessage>(
   deps: UseImagePasteAndDropDeps<TMessage>,
@@ -70,8 +99,13 @@ export function useImagePasteAndDrop<TMessage extends UseImagePasteAndDropMessag
   const dragActive = ref(false);
   let dragCounter = 0;
 
-  const pendingImageDataList = ref<string[]>([]);
-  const pendingImageThumbs = ref<string[]>([]);
+  const images = shallowRef<PendingImage[]>([]);
+  const pendingImageDataList = computed(() => images.value.map((image) => image.dataUrl));
+  const pendingImageThumbs = computed(() => images.value.map((image) => image.thumb));
+  let generation = new AbortController();
+  let order = 0;
+  const preparing = ref(0);
+  const imagePreparing = computed(() => preparing.value > 0);
 
   const maxImageBytes = deps.maxImageBytes ?? 5 * 1024 * 1024;
   const downscaleThresholdBytes = deps.downscaleThresholdBytes ?? 4 * 1024 * 1024;
@@ -115,48 +149,24 @@ export function useImagePasteAndDrop<TMessage extends UseImagePasteAndDropMessag
 
   function onPasteImage(e: ClipboardEvent) {
     const items = e.clipboardData?.items;
-    if (!items) return;
+    if (!items || deps.loading.value) return;
+    const files: File[] = [];
     for (const item of items) {
-      if (item.type.startsWith('image/')) {
-        e.preventDefault();
-        const file = item.getAsFile();
-        if (file) readFileAsDataUrl(file);
-        return;
-      }
+      if (!item.type.startsWith('image/')) continue;
+      const file = item.getAsFile();
+      if (file) files.push(file);
     }
+    if (!files.length) return;
+    e.preventDefault();
+    for (const file of files) readFileAsDataUrl(file);
   }
 
-  let pendingGeneration = 0;
   function readFileAsDataUrl(file: File) {
-    const generation = pendingGeneration;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (generation !== pendingGeneration) return;
-      void setPendingImageDataUrl(reader.result as string, file.size).catch(() => {
-        if (generation !== pendingGeneration) return;
-        deps.messages.value.push({
-          role: 'assistant',
-          content: `${deps.errorPrefix.value}: Failed to read image`,
-          timestamp: Date.now(),
-        } as TMessage);
-      });
-    };
-    reader.readAsDataURL(file);
+    if (!deps.loading.value) void prepareImage(file, file.size);
   }
 
-  async function setPendingImageDataUrl(
-    dataUrl: string,
-    sourceSize = estimateDataUrlBytes(dataUrl),
-  ) {
-    const generation = pendingGeneration;
-    const prepared = await preparePendingImage(dataUrl, sourceSize, generation);
-    if (!prepared || generation !== pendingGeneration) return;
-    pendingImageDataList.value = [...pendingImageDataList.value, prepared.dataUrl].slice(
-      -maxPendingImages,
-    );
-    pendingImageThumbs.value = [...pendingImageThumbs.value, prepared.thumb].slice(
-      -maxPendingImages,
-    );
+  function setPendingImageDataUrl(dataUrl: string, sourceSize = estimateDataUrlBytes(dataUrl)) {
+    return prepareImage(dataUrl, sourceSize);
   }
 
   async function replacePendingImageDataUrl(
@@ -164,21 +174,40 @@ export function useImagePasteAndDrop<TMessage extends UseImagePasteAndDropMessag
     dataUrl: string,
     sourceSize = estimateDataUrlBytes(dataUrl),
   ) {
-    if (index < 0 || index >= pendingImageDataList.value.length) return;
-    const generation = pendingGeneration;
-    const prepared = await preparePendingImage(dataUrl, sourceSize, generation);
-    if (!prepared || generation !== pendingGeneration) return;
-    pendingImageDataList.value = pendingImageDataList.value.map((item, i) =>
-      i === index ? prepared.dataUrl : item,
-    );
-    pendingImageThumbs.value = pendingImageThumbs.value.map((item, i) =>
-      i === index ? prepared.thumb : item,
-    );
+    const target = images.value[index];
+    if (target) await prepareImage(dataUrl, sourceSize, target);
   }
 
-  async function preparePendingImage(dataUrl: string, sourceSize: number, generation: number) {
-    const img = await loadImage(dataUrl);
-    if (generation !== pendingGeneration) return null;
+  async function prepareImage(source: File | string, sourceSize: number, target?: PendingImage) {
+    const { signal } = generation;
+    const position = target?.order ?? ++order;
+    preparing.value++;
+    try {
+      const dataUrl = typeof source === 'string' ? source : await readImage(source, signal);
+      if (!dataUrl || signal.aborted) return;
+      const img = await loadImage(dataUrl, signal);
+      if (!img || signal.aborted) return;
+      const prepared = preparePendingImage(img, dataUrl, sourceSize);
+      if (!prepared || signal.aborted) return;
+      const image = { ...prepared, order: position };
+      // Keep source order even when a smaller image loads first. An edit follows
+      // its original image if an earlier attachment is removed while decoding.
+      images.value = target
+        ? images.value.map((item) => (item === target ? image : item))
+        : [...images.value, image].sort((a, b) => a.order - b.order).slice(-maxPendingImages);
+    } catch {
+      if (signal.aborted) return;
+      deps.messages.value.push({
+        role: 'assistant',
+        content: `${deps.errorPrefix.value}: Failed to read image`,
+        timestamp: Date.now(),
+      } as TMessage);
+    } finally {
+      if (!signal.aborted) preparing.value--;
+    }
+  }
+
+  function preparePendingImage(img: HTMLImageElement, dataUrl: string, sourceSize: number) {
     let normalizedDataUrl = dataUrl;
     if (
       shouldDownscaleImage(
@@ -205,15 +234,6 @@ export function useImagePasteAndDrop<TMessage extends UseImagePasteAndDropMessag
     return { dataUrl: normalizedDataUrl, thumb };
   }
 
-  function loadImage(dataUrl: string): Promise<HTMLImageElement> {
-    return new Promise((resolve, reject) => {
-      const img = new Image();
-      img.onload = () => resolve(img);
-      img.onerror = () => reject(new Error('Failed to load image'));
-      img.src = dataUrl;
-    });
-  }
-
   function renderImageDataUrl(
     img: CanvasImageSource,
     width: number,
@@ -235,19 +255,22 @@ export function useImagePasteAndDrop<TMessage extends UseImagePasteAndDropMessag
   }
 
   function clearPendingImage() {
-    pendingGeneration++;
-    pendingImageDataList.value = [];
-    pendingImageThumbs.value = [];
+    const old = generation;
+    generation = new AbortController();
+    images.value = [];
+    preparing.value = 0;
+    old.abort();
   }
+  if (getCurrentScope()) onScopeDispose(clearPendingImage);
 
   function removePendingImage(index: number) {
-    if (index < 0 || index >= pendingImageDataList.value.length) return;
-    pendingImageDataList.value = pendingImageDataList.value.filter((_, i) => i !== index);
-    pendingImageThumbs.value = pendingImageThumbs.value.filter((_, i) => i !== index);
+    if (index < 0 || index >= images.value.length) return;
+    images.value = images.value.filter((_, i) => i !== index);
   }
 
   return {
     dragActive,
+    imagePreparing,
     pendingImageDataList,
     pendingImageThumbs,
     onBodyDragOver,

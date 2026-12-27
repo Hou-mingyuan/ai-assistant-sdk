@@ -45,6 +45,8 @@ export function buildConsumerProbe(packageName) {
         `for (const entry of [await import('${packageName}/launcher'), require('${packageName}/launcher')]) {`,
         "  const launcher = entry.createAssistantLauncher({ locale: 'zh' });",
         "  if (await launcher.preload() || await launcher.open()) throw new Error('The launcher requires a browser document');",
+        "  if (await launcher.openDraftWithStatus('Draft') !== 'unavailable') throw new Error('Expected an unavailable panel outside the browser');",
+        "  if (await launcher.openKnowledgeDraftWithStatus('', {}) !== 'invalid') throw new Error('Expected an invalid draft');",
         "  launcher.destroy();",
         "}",
         `for (const controls of [await import('${packageName}/controls'), require('${packageName}/controls')]) {`,
@@ -66,7 +68,7 @@ export function buildTypeProbe(packageName) {
 /// <reference types="vite/client" />
 import { postChat, useAiAssistant, type ChatPayload } from '${packageName}';
 import { streamChat, useAiAssistant as useCore, type ChatResult } from '${packageName}/core';
-import { createAssistantLauncher, type AssistantLauncher } from '${packageName}/launcher';
+import { createAssistantLauncher, type AssistantLauncher, type DraftStatus } from '${packageName}/launcher';
 import { ColorThemeSwitcher, CommandPalette, useCommandPalette } from '${packageName}/controls';
 import type { AiAssistantOptions } from '${packageName}/core';
 import '${packageName}/controls.css';
@@ -85,7 +87,17 @@ useCommandPalette({ shouldHandleShortcut: event => !event.defaultPrevented });
 useCommandPalette({ shouldHandleShortcut: (event: number) => !!event });
 const reply: Promise<ChatResult> = postChat('/ai-assistant', chat);
 const account: AiAssistantOptions = { tenantId: 'east', scopeKey: 'login-1' };
-const launcher: AssistantLauncher = createAssistantLauncher(account);
+const currentLauncher = createAssistantLauncher(account);
+const launcher: AssistantLauncher = currentLauncher;
+const draftSignal = new AbortController().signal;
+const draftStatus: Promise<DraftStatus> = currentLauncher.openDraftWithStatus('请核对人数', draftSignal);
+const scopedStatus: Promise<DraftStatus> = currentLauncher.openKnowledgeDraftWithStatus('本月的收入是多少？', {
+  id: 'report', version: 2, sourceName: '月报', collection: 'finance'
+}, draftSignal);
+// @ts-expect-error Only an AbortSignal is allowed. A draft request never submits text.
+currentLauncher.openDraftWithStatus('请核对人数', { send: true });
+// @ts-expect-error An unversioned document cannot identify a draft target.
+currentLauncher.openKnowledgeDraftWithStatus('收入', { id: 'report', sourceName: '月报' });
 const warm: Promise<boolean> = launcher.preload();
 const opened: Promise<boolean> = launcher.open();
 const offered: Promise<boolean> = launcher.openDraft('请核对人数');

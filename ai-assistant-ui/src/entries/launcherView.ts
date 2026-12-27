@@ -1,22 +1,29 @@
-import { createApp, nextTick } from 'vue';
+import { createApp, nextTick, watch } from 'vue';
 import AiAssistant from '../components/AiAssistant.vue';
 import '@ai-assistant/vue/dist/style.css';
 import type { AiAssistantOptions } from '../types/options';
 import type { KnowledgeDraftDocument } from './launcher';
+import type { loadKnowledgeChat } from '../components/loadKnowledgeChat';
 
 export interface LauncherView {
   open(): Promise<void>;
+  isOpen(): boolean;
   prepareDraft(text: string): boolean;
   prepareKnowledgeDraft(
     text: string,
     document: KnowledgeDraftDocument,
     active: () => boolean,
+    component: Awaited<ReturnType<typeof loadKnowledgeChat>>,
   ): Promise<boolean>;
   close(): void;
   destroy(): void;
 }
 
-export function mountLauncher(options: AiAssistantOptions): LauncherView {
+export function mountLauncher(
+  options: AiAssistantOptions,
+  onClose: () => void,
+  onLoginChange: () => void,
+): LauncherView {
   const shell = document.createElement('div');
   shell.setAttribute('data-ai-assistant-auto-mount', '');
   document.body.appendChild(shell);
@@ -27,7 +34,11 @@ export function mountLauncher(options: AiAssistantOptions): LauncherView {
       source: 'vue-error-boundary',
       message: 'The assistant could not finish this action.',
     });
+  let stopWatching: (() => void) | undefined;
+  let stopLogin: (() => void) | undefined;
   const destroy = () => {
+    stopWatching?.();
+    stopLogin?.();
     try {
       app.unmount();
     } finally {
@@ -36,7 +47,16 @@ export function mountLauncher(options: AiAssistantOptions): LauncherView {
   };
   try {
     const panel = app.mount(shell) as InstanceType<typeof AiAssistant>;
+    stopLogin = watch(() => panel.accountEpoch, onLoginChange, { flush: 'sync' });
+    stopWatching = watch(
+      () => panel.isOpen,
+      (value) => {
+        if (!value) onClose();
+      },
+      { flush: 'sync' },
+    );
     return {
+      isOpen: () => panel.isOpen,
       async open() {
         panel.isOpen = true;
         await nextTick();
@@ -44,8 +64,12 @@ export function mountLauncher(options: AiAssistantOptions): LauncherView {
       prepareDraft(text) {
         return panel.prepareDraft(text);
       },
-      prepareKnowledgeDraft(text, document, active) {
-        return panel.prepareKnowledgeDraft(text, document, active);
+      async prepareKnowledgeDraft(text, document, active, component) {
+        // Set the mode and draft before Vue renders the newly opened panel.
+        panel.isOpen = true;
+        const accepted = await panel.prepareKnowledgeDraft(text, document, active, component);
+        await nextTick();
+        return accepted;
       },
       close() {
         panel.isOpen = false;

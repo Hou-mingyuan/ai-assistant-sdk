@@ -244,6 +244,7 @@ const props = withDefaults(
     overLimit?: boolean;
     pendingFile?: File | null;
     pendingImageThumbs: string[];
+    imagePreparing?: boolean;
     acceptTypes: string;
     uid: string;
     showModelPicker: boolean;
@@ -327,6 +328,7 @@ let textareaResizeObserver: ResizeObserver | null = null;
 const sendDisabled = computed(
   () =>
     props.reviewingPage ||
+    props.imagePreparing ||
     props.overLimit ||
     props.loading ||
     (!props.modelValue.trim() && !props.pendingFile && props.pendingImageThumbs.length === 0),

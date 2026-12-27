@@ -178,8 +178,17 @@
                 opacity: 0.75;
                 cursor: wait;
             }
-            #travel #ask:hover {
+            #travel #ask:hover:enabled {
                 background: #143976;
+            }
+            #travel #cancel-open {
+                color: #1d458d;
+                background: #e2ebfd;
+                padding: 8px 13px;
+                min-height: 46px;
+            }
+            #travel #cancel-open:hover {
+                box-shadow: inset 0 0 0 1px currentColor;
             }
             #travel #change {
                 padding: 8px 13px;
@@ -195,6 +204,11 @@
                 font-weight: 550;
                 min-height: 24px;
                 margin-top: 15px;
+            }
+            #travel #status[data-state='unavailable'] {
+                padding-left: 10px;
+                border-left: 3px solid #d48b32;
+                color: #803f07;
             }
             #travel footer {
                 margin-top: 7px;
@@ -337,9 +351,10 @@
                     </div>
                 </section>
                 <div class="actions">
-                    <button type="button" class="assistant-loader-fab" id="ask">
-                        问小助手 <span aria-hidden="true">↗</span>
+                    <button type="button" class="assistant-loader-fab" id="ask" aria-describedby="status">
+                        <span data-ask-label>问小助手</span> <span aria-hidden="true">↗</span>
                     </button>
+                    <button type="button" class="assistant-loader-fab" id="cancel-open" hidden>取消打开</button>
                     <button type="button" class="assistant-loader-fab" id="change">
                         修改示例金额
                     </button>
