@@ -4,8 +4,10 @@
       <div
         v-if="open"
         class="ai-personalize-overlay ai-form-fill-overlay"
+        :data-ai-panel="panelId"
         :class="{ 'ai-dark': isDark }"
         role="presentation"
+        @keydown="$emit('panel-keydown', $event)"
         @click.self="$emit('close')"
       >
         <div
@@ -306,7 +308,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch, onBeforeUnmount } from 'vue';
+import { computed, ref, watch } from 'vue';
+import { useDialogFocus } from '../composables/useDialogFocus';
 import { prepareTypedValue } from '../utils/formAutoFill/typedValue';
 import FormChoicePicker from './FormChoicePicker.vue';
 import { isChoice, describeChoice } from '../utils/formAutoFill/choiceValue';
@@ -316,6 +319,7 @@ import type { MatchResult } from '../utils/formAutoFill/matcher';
 
 const props = defineProps<{
   open: boolean;
+  panelId?: string;
   isDark: boolean;
   t: I18nMessages;
   matches: MatchResult[];
@@ -334,6 +338,7 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{
+  (e: 'panel-keydown', event: KeyboardEvent): void;
   (e: 'close'): void;
   (e: 'toggle', idx: number): void;
   (e: 'toggle-all', checked: boolean): void;
@@ -394,50 +399,7 @@ function canSelect(idx: number) {
 }
 const selectedCount = computed(() => [...props.selectedIndices].filter(canSelect).length);
 const edited = ref(new Set<number>());
-const dialog = ref<HTMLElement>();
-let returnFocus: HTMLElement | null = null;
-function releaseFocus(previous = dialog.value) {
-  const origin = returnFocus;
-  returnFocus = null;
-  if (
-    origin?.isConnected &&
-    (document.activeElement === document.body || previous?.contains(document.activeElement))
-  ) {
-    origin.focus({ preventScroll: true });
-  }
-}
-onBeforeUnmount(() => releaseFocus());
-watch(
-  dialog,
-  (el, previous) => {
-    if (el) {
-      returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-      el.focus({ preventScroll: true });
-    } else if (previous) {
-      releaseFocus(previous);
-    }
-  },
-  { flush: 'post' },
-);
-function trapTab(event: KeyboardEvent) {
-  const el = dialog.value;
-  if (!el) return;
-  const focusable = Array.from(
-    el.querySelectorAll<HTMLElement>(
-      'button:enabled,input:enabled,select:enabled,summary,[tabindex="0"]',
-    ),
-  ).filter((item) => item.tagName === 'SUMMARY' || !item.closest('details:not([open])'));
-  const first = focusable[0],
-    last = focusable[focusable.length - 1];
-  if (!first || !last) return;
-  if (event.shiftKey && (document.activeElement === first || document.activeElement === el)) {
-    event.preventDefault();
-    last.focus();
-  } else if (!event.shiftKey && document.activeElement === last) {
-    event.preventDefault();
-    first.focus();
-  }
-}
+const { dialog, trapTab } = useDialogFocus();
 watch(
   () => props.open,
   () => edited.value.clear(),

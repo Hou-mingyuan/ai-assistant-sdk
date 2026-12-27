@@ -27,7 +27,7 @@
   >
     <template v-if="msg.role === 'user'">
       <template v-if="editingIdx === displayOffset + renderedStart + idx">
-        <div class="ai-bubble ai-bubble-editing">
+        <div class="ai-bubble ai-bubble-editing" @keydown.esc="cancelMessageEdit">
           <textarea
             ref="editTextareaRef"
             :value="editingText"
@@ -35,7 +35,6 @@
             rows="3"
             @input="onEditInput($event)"
             @keydown.enter.exact="onEditEnter($event, displayOffset + renderedStart + idx)"
-            @keydown.escape="emit('cancel-edit')"
           ></textarea>
           <div class="ai-edit-actions">
             <button type="button" class="ai-edit-cancel" @click="emit('cancel-edit')">
@@ -408,6 +407,17 @@ function onEditEnter(event: KeyboardEvent, index: number) {
   if (event.isComposing || event.keyCode === 229) return;
   event.preventDefault();
   emit('confirm-edit', index);
+}
+
+function cancelMessageEdit(event: KeyboardEvent) {
+  if (event.isComposing || event.keyCode === 229) return;
+  event.preventDefault();
+  event.stopPropagation();
+  const message = (event.target as HTMLElement).closest('.ai-msg');
+  emit('cancel-edit');
+  void nextTick(() =>
+    message?.querySelector<HTMLElement>('.ai-msg-edit')?.focus({ preventScroll: true }),
+  );
 }
 
 function onEditInput(event: Event) {

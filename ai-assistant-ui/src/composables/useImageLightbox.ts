@@ -17,22 +17,34 @@ interface UseImageLightboxOptions {
 export function useImageLightbox(opts: UseImageLightboxOptions) {
   const { panelRef, closeAriaLabel } = opts;
   let overlayEl: HTMLDivElement | null = null;
+  let opener: HTMLElement | null = null;
 
   function closeImageLightbox() {
     if (!overlayEl) return;
-    (overlayEl as unknown as { _aiTeardown?: () => void })._aiTeardown?.();
+    const restore =
+      overlayEl.contains(document.activeElement) || document.activeElement === document.body;
     overlayEl.remove();
     overlayEl = null;
+    if (restore && opener?.isConnected) opener.focus({ preventScroll: true });
+    opener = null;
   }
 
-  function openImageLightbox(src: string) {
+  function openImageLightbox(src: string, source?: HTMLImageElement) {
     if (typeof document === 'undefined' || !src) return;
     closeImageLightbox();
+    opener =
+      source?.closest<HTMLElement>('.ai-pending-image-preview') ??
+      panelRef.value?.querySelector<HTMLElement>('.ai-footer-textarea') ??
+      null;
     const overlay = document.createElement('div');
     overlay.className = 'ai-image-lightbox-overlay';
+    overlay.dataset.aiPanel = panelRef.value?.id ?? '';
+    overlay.setAttribute('role', 'dialog');
+    overlay.setAttribute('aria-modal', 'true');
+    overlay.setAttribute('aria-label', source?.alt || closeAriaLabel());
     const img = document.createElement('img');
     img.src = src;
-    img.alt = '';
+    img.alt = source?.alt ?? '';
     const closeBtn = document.createElement('button');
     closeBtn.type = 'button';
     closeBtn.className = 'ai-image-lightbox-close';
@@ -40,31 +52,32 @@ export function useImageLightbox(opts: UseImageLightboxOptions) {
     closeBtn.textContent = '×';
     overlay.appendChild(img);
     overlay.appendChild(closeBtn);
-    const handleClick = (ev: Event) => {
+    overlay.addEventListener('click', (ev) => {
       if (ev.target === overlay || ev.target === closeBtn) closeImageLightbox();
-    };
-    const handleKey = (ev: KeyboardEvent) => {
+    });
+    overlay.addEventListener('keydown', (ev) => {
+      if (ev.defaultPrevented || ev.isComposing || ev.keyCode === 229) return;
+      if (ev.key !== 'Escape' && ev.key !== 'Tab') return;
+      ev.preventDefault();
+      ev.stopPropagation();
       if (ev.key === 'Escape') closeImageLightbox();
-    };
-    overlay.addEventListener('click', handleClick);
-    document.addEventListener('keydown', handleKey);
-    (overlay as unknown as { _aiTeardown?: () => void })._aiTeardown = () => {
-      overlay.removeEventListener('click', handleClick);
-      document.removeEventListener('keydown', handleKey);
-    };
+    });
     document.body.appendChild(overlay);
     overlayEl = overlay;
+    closeBtn.focus({ preventScroll: true });
   }
 
   function onPanelImageClick(ev: MouseEvent) {
     const target = ev.target as HTMLElement;
-    if (!target || target.tagName !== 'IMG') return;
-    const img = target as HTMLImageElement;
-    if (!img.src) return;
+    const img =
+      target instanceof HTMLImageElement
+        ? target
+        : target.closest('.ai-pending-image-preview')?.querySelector('img');
+    if (!img?.src) return;
     if (img.closest('.ai-fab, .ai-assistant-avatar, .ai-image-lightbox-overlay')) return;
     ev.preventDefault();
     ev.stopPropagation();
-    openImageLightbox(img.src);
+    openImageLightbox(img.src, img);
   }
 
   watch(

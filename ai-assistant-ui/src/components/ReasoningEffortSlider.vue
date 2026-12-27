@@ -6,7 +6,7 @@
     @pointerenter="enter"
     @pointerleave="leave"
     @focusout="onFocusOut"
-    @keydown.esc.stop.prevent="dismiss"
+    @keydown.esc="onEscape"
   >
     <button
       ref="trigger"
@@ -123,6 +123,12 @@ function close() {
   open.value = pinned.value = false;
   finishDrag();
   draft.value = undefined;
+}
+function onEscape(event: KeyboardEvent) {
+  if (!open.value || event.isComposing || event.keyCode === 229) return;
+  event.stopPropagation();
+  event.preventDefault();
+  dismiss();
 }
 function dismiss() {
   close();

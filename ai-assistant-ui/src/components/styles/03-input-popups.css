@@ -252,6 +252,17 @@
   position: relative;
   flex: 0 0 auto;
 }
+.ai-pending-image-preview {
+  display: block;
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: zoom-in;
+}
+.ai-pending-image-preview:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -3px;
+}
 .ai-pending-image-thumb {
   width: 48px;
   height: 48px;

@@ -119,13 +119,7 @@
     </div>
     <div v-if="replacement" class="ai-kb-replace" role="group">
       <span>{{ copy.replace }}</span>
-      <button
-        type="button"
-        @click="
-          replacement = null;
-          focus();
-        "
-      >
+      <button ref="keepButton" type="button" @click="keepDraft">
         {{ copy.keep }}
       </button>
       <button type="button" @click="apply(replacement)">{{ copy.use }}</button>
@@ -366,6 +360,7 @@ const retry = ref(false);
 const active = shallowRef<AbortController | null>(null);
 const pending = computed(() => !!active.value);
 const useDraft = ref<HTMLButtonElement>();
+const keepButton = ref<HTMLButtonElement>();
 const partyToggle = ref<HTMLButtonElement>();
 const numberInput = ref<HTMLInputElement>();
 const countText = ref('');
@@ -485,12 +480,17 @@ function cancelParty() {
   editingParty.value = false;
   void nextTick(() => partyToggle.value?.focus({ preventScroll: true }));
 }
+function keepDraft() {
+  replacement.value = null;
+  focus();
+}
 function dismissEditor(event: KeyboardEvent) {
-  if (event.isComposing || event.keyCode === 229 || (!suggestion.value && !editingParty.value))
-    return;
+  if (event.isComposing || event.keyCode === 229) return;
+  if (!suggestion.value && !editingParty.value && !replacement.value) return;
   event.preventDefault();
   event.stopPropagation();
-  if (editingParty.value) cancelParty();
+  if (replacement.value) keepDraft();
+  else if (editingParty.value) cancelParty();
   else keepOriginal();
 }
 function editKey(event: KeyboardEvent) {
@@ -514,7 +514,7 @@ function edited() {
   retry.value = false;
   replacement.value = null;
 }
-function apply(draft: Draft) {
+function apply(draft: Draft, fromAnswer = false) {
   edited();
   restoredSubject.value = draft.fromPrevious ? draft.question : '';
   dayCleared.value = false;
@@ -523,6 +523,8 @@ function apply(draft: Draft) {
   asOf.value = draft.asOf;
   requireDate.value = !!draft.requireDate;
   void nextTick(() => {
+    // A late clarification can update the draft but must not interrupt another field.
+    if (fromAnswer && !input.value?.matches(':focus')) return;
     if (missingDate.value) calendar.value?.focus({ preventScroll: true });
     else {
       input.value?.focus({ preventScroll: true });
@@ -548,7 +550,7 @@ function previousSubject(turn: Turn) {
     return '';
   return previous.refinement.query;
 }
-function prepare(turn: Turn, follow: boolean) {
+function prepare(turn: Turn, follow: boolean, fromAnswer = false) {
   const resolved = turn.result.refinement;
   // A year cohort is not equivalent to one day. Preserve its original wording.
   const retainText = !resolved || resolved.effectiveYear != null;
@@ -570,9 +572,10 @@ function prepare(turn: Turn, follow: boolean) {
     (question.value !== next.question || asOf.value !== next.asOf)
   ) {
     replacement.value = next;
+    void nextTick(() => keepButton.value?.focus({ preventScroll: true }));
     return;
   }
-  apply(next);
+  apply(next, fromAnswer);
 }
 function keydown(e: KeyboardEvent) {
   if (
@@ -668,6 +671,8 @@ async function ask() {
     return;
   }
   const draft = { question: question.value.trim(), asOf: asOf.value, document: selected.value };
+  // Keep focus when the send/retry button is removed. Never reclaim it on completion.
+  input.value?.focus({ preventScroll: true });
   const controller = new AbortController();
   active.value = controller;
   edited();
@@ -706,7 +711,7 @@ async function ask() {
       result.groundingStatus === 'date_clarification' ||
       result.groundingStatus === 'audience_clarification'
     ) {
-      prepare(turn, false);
+      prepare(turn, false, true);
       if (!question.value) notice.value = props.copy.subject;
     }
     scroll();
@@ -714,10 +719,7 @@ async function ask() {
     if (controller === active.value) failed(error);
   } finally {
     clearTimeout(timeout);
-    if (controller === active.value) {
-      active.value = null;
-      if (!missingDate.value) focus();
-    }
+    if (controller === active.value) active.value = null;
   }
 }
 watch(

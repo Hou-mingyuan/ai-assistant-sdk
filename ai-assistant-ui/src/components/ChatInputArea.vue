@@ -24,7 +24,9 @@
           :key="`${idx}-${thumb.slice(0, 24)}`"
           class="ai-pending-image-item"
         >
-          <img :src="thumb" :alt="t.pendingImage" class="ai-pending-image-thumb" />
+          <button type="button" class="ai-pending-image-preview" aria-haspopup="dialog">
+            <img :src="thumb" :alt="t.pendingImage" class="ai-pending-image-thumb" />
+          </button>
           <button
             type="button"
             class="ai-pending-image-remove-one"
@@ -110,7 +112,7 @@
           ref="toolsRef"
           class="ai-composer-tools"
           @focusout="onToolsFocusOut"
-          @keydown.esc.stop.prevent="closeTools"
+          @keydown.esc="dismissTools"
         >
           <button
             ref="toolsTrigger"
@@ -291,6 +293,12 @@ const emit = defineEmits<{
 const toolsOpen = ref(false);
 const toolsRef = ref<HTMLElement>();
 const toolsTrigger = ref<HTMLButtonElement>();
+function dismissTools(event: KeyboardEvent) {
+  if (!toolsOpen.value || event.isComposing || event.keyCode === 229) return;
+  event.stopPropagation();
+  event.preventDefault();
+  closeTools();
+}
 function closeTools() {
   toolsOpen.value = false;
   toolsTrigger.value?.focus();
