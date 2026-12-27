@@ -100,8 +100,10 @@ public final class KnowledgeGrounding {
         }
         String originalTask = originalTaskNode == null ? null : originalTaskNode.textValue();
         KnowledgeGroundingContract.validateOriginalTask(originalTask);
+        var tables = new KnowledgeTableChecks(evidence);
         String system =
                 GENERATION
+                        + (databaseResult == null ? tables.guidance(question) : "")
                         + (databaseResult == null ? "" : MIXED_RULE)
                         + (originalTask == null ? "" : MIXED_TASK_RULE)
                         + "本次限制：最多"
@@ -178,6 +180,13 @@ public final class KnowledgeGrounding {
                     "insufficient_support",
                     List.of(),
                     List.of(REJECTED_LIMITATION, CHECKED_LIMITATION));
+        }
+        if (tables.conflicts(proposal.claims())) {
+            return new Generation(
+                    KnowledgeTableChecks.MESSAGE,
+                    "insufficient_support",
+                    List.of(),
+                    List.of(KnowledgeTableChecks.LIMITATION, CHECKED_LIMITATION));
         }
         String rendered = task.callback(() -> KnowledgeGroundingContract.render(proposal));
         if (rendered.isBlank() || rendered.length() > maxAnswerChars) {

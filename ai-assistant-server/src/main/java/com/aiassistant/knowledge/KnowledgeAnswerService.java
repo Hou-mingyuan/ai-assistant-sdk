@@ -325,6 +325,8 @@ public final class KnowledgeAnswerService {
                     limitations,
                     generated.claims());
         }
+        var tables = new KnowledgeTableChecks(selected);
+        String instruction = SYSTEM_PROMPT + tables.guidance(question);
         String answer;
         try {
             validate.run();
@@ -333,7 +335,7 @@ public final class KnowledgeAnswerService {
                             validate,
                             () ->
                                     llm.answerKnowledge(
-                                            SYSTEM_PROMPT, context.toString(), model, upstream));
+                                            instruction, context.toString(), model, upstream));
         } catch (UpstreamConfigResolver.InvalidUpstreamException ex) {
             throw new ResponseStatusException(
                     HttpStatus.valueOf(ex.getStatusCode()), "Knowledge upstream is not allowed");
@@ -359,21 +361,23 @@ public final class KnowledgeAnswerService {
                     HttpStatus.BAD_GATEWAY,
                     "Knowledge model returned an empty or oversized answer");
         }
+        boolean conflict = tables.conflicts(answer);
         validate.run();
         String withSources =
-                answer.strip()
+                (conflict ? KnowledgeTableChecks.MESSAGE : answer.strip())
                         + dateSummary(resolution)
                         + audience.qualification(selected)
                         + KnowledgeSourceFormatter.sourceList(selected);
         List<String> limitations = new ArrayList<>(selection.limitations());
-        limitations.add(GROUNDING_LIMITATION);
+        limitations.add(conflict ? KnowledgeTableChecks.LIMITATION : GROUNDING_LIMITATION);
         return new KnowledgeModels.AnswerResult(
                 withSources,
                 selected,
                 search.retrievalMode(),
-                "evidence_provided_unverified",
+                conflict ? "insufficient_support" : "evidence_provided_unverified",
                 true,
-                limitations);
+                limitations,
+                conflict ? List.of() : null);
     }
 
     /** Server-owned condition text; no new visual controls or model-authored date assertions. */
