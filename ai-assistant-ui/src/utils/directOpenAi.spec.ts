@@ -418,3 +418,394 @@ describe('directOpenAi helpers', () => {
     expect(Array.isArray(sentBody?.messages?.[2].content)).toBe(true);
   });
 });
+
+describe.each(['SSE', 'JSON'])('direct %s completion status', (format) => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  function run(protocol: DirectProtocol, json: unknown) {
+    const response =
+      format === 'SSE'
+        ? frame(json)
+        : new Response(JSON.stringify(json), {
+            headers: {
+              'Content-Type': 'Application/JSON; charset=utf-8',
+              'X-Request-Id': 'req-direct',
+            },
+          });
+    return directReply(protocol, response).events;
+  }
+
+  const responses = {
+    output: [{ type: 'message', content: [{ type: 'output_text', text: 'partial' }] }],
+  };
+  const responseFrame = (state: object) =>
+    format === 'SSE'
+      ? { type: 'response.completed', response: { ...responses, ...state } }
+      : { ...responses, ...state };
+  const anthropicStop = (reason: string) =>
+    format === 'SSE'
+      ? { type: 'message_delta', delta: { stop_reason: reason } }
+      : { stop_reason: reason, content: [{ type: 'text', text: 'partial' }] };
+  const chat = (reason: string) => ({
+    choices: [{ finish_reason: reason, message: { content: 'partial' } }],
+  });
+  const gemini = (reason: string) => ({
+    candidates: [{ finishReason: reason, content: { parts: [{ text: 'partial' }] } }],
+  });
+
+  it.each([
+    ['openai', chat('length')],
+    [
+      'openai-responses',
+      responseFrame({ status: 'incomplete', incomplete_details: { reason: 'max_output_tokens' } }),
+    ],
+    ['openai-responses', responseFrame({ status: 'cancelled' })],
+    [
+      'openai-responses',
+      responseFrame({
+        output: [{ status: 'incomplete', content: [{ type: 'output_text', text: 'partial' }] }],
+      }),
+    ],
+    ['anthropic', anthropicStop('max_tokens')],
+    ['anthropic', anthropicStop('model_context_window_exceeded')],
+    ['gemini', gemini('MAX_TOKENS')],
+  ] as const)(
+    'rejects %s incomplete results %j before publishing a terminal token',
+    async (protocol, json) => {
+      await expect(run(protocol, json).next()).rejects.toMatchObject({
+        name: 'AiAssistantApiError',
+        errorCode: 'STREAM_INCOMPLETE',
+        status: 200,
+        requestId: 'req-direct',
+      });
+    },
+  );
+
+  it.each([
+    ['openai', chat('content_filter')],
+    [
+      'openai-responses',
+      responseFrame({ status: 'incomplete', incomplete_details: { reason: 'content_filter' } }),
+    ],
+    ['gemini', gemini('SAFETY')],
+    ['gemini', { promptFeedback: { blockReason: 'PROHIBITED_CONTENT' } }],
+  ] as const)('rejects %s filtered output %j', async (protocol, json) => {
+    await expect(run(protocol, json).next()).rejects.toMatchObject({
+      name: 'AiAssistantApiError',
+      errorCode: 'CONTENT_FILTERED',
+      status: 200,
+      requestId: 'req-direct',
+    });
+  });
+
+  it('handles Gemini thoughts separately from visible text', async () => {
+    const parts = [
+      { text: 'internal', thought: true },
+      { text: ' 429 人，' },
+      { text: '503.01 元', thought: false },
+    ];
+    await expect(
+      collect(run('gemini', { candidates: [{ content: { parts }, finishReason: 'STOP' }] })),
+    ).resolves.toEqual([' 429 人，503.01 元']);
+    await expect(
+      run('gemini', { candidates: [{ content: { parts: parts.slice(0, 1) } }] }).next(),
+    ).rejects.toThrow('no assistant text');
+  });
+
+  it('allows normal Chat Completions answers', async () => {
+    await expect(collect(run('openai', chat('stop')))).resolves.toEqual(['partial']);
+  });
+
+  it('allows visible Responses refusal text without reasoning content', async () => {
+    const json =
+      format === 'SSE'
+        ? { type: 'response.refusal.delta', delta: 'declined' }
+        : {
+            status: 'completed',
+            output: [
+              { type: 'reasoning', content: [{ type: 'output_text', text: 'hidden' }] },
+              { type: 'message', content: [{ type: 'refusal', refusal: 'declined' }] },
+            ],
+          };
+    await expect(collect(run('openai-responses', json))).resolves.toEqual(['declined']);
+  });
+
+  it('allows only visible Anthropic text', async () => {
+    const json =
+      format === 'SSE'
+        ? { type: 'content_block_delta', delta: { type: 'text_delta', text: 'visible' } }
+        : {
+            stop_reason: 'end_turn',
+            content: [
+              { type: 'thinking', text: 'hidden' },
+              { type: 'text', text: 'visible' },
+            ],
+          };
+    await expect(collect(run('anthropic', json))).resolves.toEqual(['visible']);
+  });
+});
+
+type DirectProtocol = Parameters<typeof streamDirectProviderChat>[0];
+
+const token = (content: string) => ({ choices: [{ delta: { content } }] });
+const frame = (json: unknown) => 'data: ' + JSON.stringify(json) + '\n\n';
+
+function directReply(
+  protocol: DirectProtocol,
+  body: string | Uint8Array[] | Response,
+  signal?: AbortSignal,
+) {
+  const response =
+    body instanceof Response
+      ? body
+      : new Response(
+          typeof body === 'string'
+            ? body
+            : new ReadableStream<Uint8Array>({
+                start(controller) {
+                  for (const chunk of body) controller.enqueue(chunk);
+                  controller.close();
+                },
+              }),
+          { headers: { 'Content-Type': 'text/event-stream', 'X-Request-Id': 'req-direct' } },
+        );
+  const request = vi.fn().mockResolvedValue(response);
+  vi.stubGlobal('fetch', request);
+  const events = streamDirectProviderChat(
+    protocol,
+    '/mock',
+    { model: 'local', text: 'test' },
+    undefined,
+    signal,
+  );
+  return { events, request };
+}
+
+async function collect(events: AsyncGenerator<string>) {
+  const chunks: string[] = [];
+  for await (const chunk of events) chunks.push(chunk);
+  return chunks;
+}
+
+describe('direct provider stream integrity', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('keeps the original reason when stopping during the fetch handshake', async () => {
+    const stop = new AbortController();
+    const { events, request } = directReply('openai', '', stop.signal);
+    request.mockImplementationOnce(async () => {
+      stop.abort('user-stop');
+      throw new TypeError('network error');
+    });
+    await expect(events.next()).rejects.toBe('user-stop');
+    expect(request).toHaveBeenCalledOnce();
+  });
+
+  it('releases the response body when the consumer finishes early', async () => {
+    const cancel = vi.fn();
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode(frame(token('first'))));
+      },
+      cancel,
+    });
+    const { events } = directReply('openai', new Response(body));
+    expect((await events.next()).value).toBe('first');
+    await events.return(undefined);
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(body.locked).toBe(false);
+  });
+
+  it('prefers a structured error to text from the same event', async () => {
+    const { events } = directReply(
+      'openai',
+      frame({ ...token('late'), error: { message: 'failed', code: 503 } }),
+    );
+    await expect(events.next()).rejects.toMatchObject({
+      errorCode: 'LLM_ERROR',
+      status: 503,
+      message: 'failed',
+      requestId: 'req-direct',
+    });
+  });
+
+  it('recognizes an incomplete Responses event named only by its event field', async () => {
+    const { events } = directReply(
+      'openai-responses',
+      'event: response.incomplete' +
+        String.fromCharCode(10) +
+        frame({ response: { status: 'incomplete' } }),
+    );
+    await expect(events.next()).rejects.toMatchObject({ errorCode: 'STREAM_INCOMPLETE' });
+  });
+
+  it.each(['\n', '\r', '\r\n'])(
+    'accepts complete %j events cut at every byte, including multiline data',
+    async (eol) => {
+      const bytes = new TextEncoder().encode(
+        [
+          ': ping',
+          '',
+          'id: 8',
+          'data: {"choices":[',
+          'data: {"delta":{"content":" 你🙂"}}]}',
+          '',
+          'data: {"choices":[{"delta":{"content":"429 人，503.01 元"}}]}',
+          '',
+          '',
+        ].join(eol),
+      );
+      for (let i = 0; i <= bytes.length; i++) {
+        const { events } = directReply('openai', [
+          bytes.slice(0, i),
+          new Uint8Array(),
+          bytes.slice(i),
+        ]);
+        await expect(collect(events)).resolves.toEqual([' 你🙂', '429 人，503.01 元']);
+      }
+    },
+  );
+
+  it.each([
+    'd',
+    'da',
+    'dat',
+    'data',
+    'data:',
+    'data: {',
+    frame(token('tail')).trimEnd(),
+    frame(token('tail')).slice(0, -1),
+  ])('rejects an unterminated final event %j without publishing it', async (suffix) => {
+    const { events, request } = directReply('openai', frame(token('ok')) + suffix);
+    expect((await events.next()).value).toBe('ok');
+    await expect(events.next()).rejects.toMatchObject({
+      name: 'AiAssistantApiError',
+      errorCode: 'STREAM_INCOMPLETE',
+      status: 200,
+      requestId: 'req-direct',
+    });
+    expect(request).toHaveBeenCalledOnce();
+  });
+
+  it.each(['data: [DONE]', 'data: [DONE]\n\n' + frame(token('ignore'))])(
+    'stops cleanly on %j',
+    async (suffix) => {
+      const { events } = directReply('openai', frame(token('ok')) + suffix);
+      await expect(collect(events)).resolves.toEqual(['ok']);
+    },
+  );
+
+  it.each(['{', 'null', '[]', 'false', '"invalid"', '{bad json}', '[DONE]x'])(
+    'does not skip a broken data frame %j between valid tokens',
+    async (value) => {
+      const { events } = directReply(
+        'openai',
+        frame(token('one')) + 'data: ' + value + '\n\n' + frame(token('two')),
+      );
+      expect((await events.next()).value).toBe('one');
+      await expect(events.next()).rejects.toMatchObject({
+        name: 'AiAssistantApiError',
+        status: 200,
+        errorCode: 'INVALID_RESPONSE',
+        requestId: 'req-direct',
+      });
+    },
+  );
+
+  it.each(['\n\n', ''])(
+    'keeps the first structured error despite JSON in its message and final separator %j',
+    async (ending) => {
+      const tail = ending ? 'data: {\n\n' + frame(token('two')) : '';
+      const { events } = directReply(
+        'openai',
+        frame(token('one')) +
+          'data: {"error":{"message":"invalid JSON from model","code":"rate_limit_exceeded"}}' +
+          ending +
+          tail,
+      );
+      expect((await events.next()).value).toBe('one');
+      await expect(events.next()).rejects.toMatchObject({
+        name: 'AiAssistantApiError',
+        errorCode: 'RATE_LIMITED',
+        status: 200,
+        message: 'invalid JSON from model',
+        requestId: 'req-direct',
+      });
+    },
+  );
+
+  it.each([
+    ['openai', 'event: error\ndata: {"message":"JSON error"}\n\n'],
+    [
+      'openai-responses',
+      frame({ type: 'response.failed', response: { error: { message: 'JSON error' } } }),
+    ],
+    ['anthropic', frame({ type: 'error', error: { type: 'api_error', message: 'JSON error' } })],
+    ['gemini', frame({ error: { code: 400, message: 'JSON error' } })],
+  ] as const)('surfaces %s errors with no subsequent replay', async (protocol, value) => {
+    const { events, request } = directReply(protocol, value);
+    await expect(events.next()).rejects.toMatchObject({
+      name: 'AiAssistantApiError',
+      errorCode: 'LLM_ERROR',
+      message: 'JSON error',
+    });
+    expect(request).toHaveBeenCalledOnce();
+  });
+
+  it.each([403, 429, 503])(
+    'keeps HTTP %i and request ID when reading its details fails',
+    async (status) => {
+      const response = new Response(null, { status, headers: { 'request-id': 'req-error' } });
+      vi.spyOn(response, 'text').mockRejectedValue(new TypeError('disconnected'));
+      const { events } = directReply('openai', response);
+      await expect(events.next()).rejects.toMatchObject({
+        name: 'AiAssistantApiError',
+        status,
+        requestId: 'req-error',
+      });
+    },
+  );
+
+  it('does not start an already cancelled request', async () => {
+    const stop = new AbortController();
+    stop.abort('user-stop');
+    const { events, request } = directReply('openai', frame(token('late')), stop.signal);
+    await expect(events.next()).rejects.toBe('user-stop');
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it('stops between events in the same read and releases the reader once', async () => {
+    const stop = new AbortController();
+    const cancel = vi.fn();
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode(frame(token('one')) + frame(token('two'))));
+      },
+      cancel,
+    });
+    const { events } = directReply('openai', new Response(body), stop.signal);
+    expect((await events.next()).value).toBe('one');
+    stop.abort('user-stop');
+    await expect(events.next()).rejects.toBe('user-stop');
+    expect(cancel).toHaveBeenCalledOnce();
+  });
+
+  it.each([200, 503])(
+    'retains cancellation while reading an HTTP %i JSON response',
+    async (status) => {
+      const stop = new AbortController();
+      const response = new Response('{}', {
+        status,
+        headers: { 'Content-Type': 'application/json' },
+      });
+      const cancel = async () => {
+        stop.abort('user-stop');
+        throw new TypeError('disconnected');
+      };
+      vi.spyOn(response, 'text').mockImplementation(cancel);
+      vi.spyOn(response, 'json').mockImplementation(cancel);
+      const { events } = directReply('openai', response, stop.signal);
+      await expect(events.next()).rejects.toBe('user-stop');
+    },
+  );
+});

@@ -88,7 +88,7 @@ public final class StreamingToolCallingLoop {
                             probeBody.put("stream", false);
                             try {
                                 String rawResponse = chatClient.completeRaw(probeBody, apiKey);
-                                JsonNode root = objectMapper.readTree(rawResponse);
+                                JsonNode root = readResponse(rawResponse, true);
                                 JsonNode choices = root.path("choices");
                                 if (!choices.isArray() || choices.isEmpty()) {
                                     return Flux.just(
@@ -152,7 +152,11 @@ public final class StreamingToolCallingLoop {
                         JsonNode curToolCalls = toolCalls;
 
                         for (int round = 0; round < maxRounds; round++) {
+                            if (sink.isCancelled()) return;
                             if (System.currentTimeMillis() > deadline) {
+                                if (OpenAiCompatibleChatClient.usesNativeChat(chatClient)) {
+                                    throw new IllegalStateException("Tool calling loop timed out");
+                                }
                                 sink.next(
                                         "\n\n> ⚠️ Tool calling loop timed out after "
                                                 + (getLoopTimeoutMs() / 1000)
@@ -189,6 +193,7 @@ public final class StreamingToolCallingLoop {
                                 sink.next(
                                         "\n\n<tool_call>" + callTag.toString() + "</tool_call>\n");
 
+                                if (sink.isCancelled()) return;
                                 String toolResult;
                                 try {
                                     toolResult = toolRegistry.execute(fnName, args);
@@ -210,8 +215,9 @@ public final class StreamingToolCallingLoop {
                                 toolMsg.put("content", toolResult);
                             }
 
+                            if (sink.isCancelled()) return;
                             String rawResponse = chatClient.completeRaw(bodyClone, apiKey);
-                            JsonNode root = objectMapper.readTree(rawResponse);
+                            JsonNode root = readResponse(rawResponse, round + 1 < maxRounds);
                             JsonNode choices = root.path("choices");
                             if (!choices.isArray() || choices.isEmpty()) {
                                 sink.next(responsePostProcessor.parseContentFromRaw(rawResponse));
@@ -235,6 +241,12 @@ public final class StreamingToolCallingLoop {
                         sink.error(e);
                     }
                 });
+    }
+
+    private JsonNode readResponse(String raw, boolean allowTools) throws java.io.IOException {
+        return OpenAiCompatibleChatClient.usesNativeChat(chatClient)
+                ? OpenAiCompatibleChatClient.readChatResponse(raw, allowTools)
+                : objectMapper.readTree(raw);
     }
 
     static String truncate(String s, int maxLen) {

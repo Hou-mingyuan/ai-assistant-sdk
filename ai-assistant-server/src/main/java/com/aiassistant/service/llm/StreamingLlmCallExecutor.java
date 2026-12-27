@@ -34,7 +34,7 @@ import reactor.core.publisher.SignalType;
  *   <li>If the tool registry has callable tools AND the body declares tools, route through {@link
  *       StreamingToolCallingLoop#stream} (K20) which handles probe + per-round progress markers.
  *   <li>Otherwise stream directly via {@link ChatCompletionClient#completeStream} with an
- *       onBackpressureBuffer(256, DROP_OLDEST) safety net, mark the key bad on upstream error.
+ *       onBackpressureBuffer(256, ERROR) safety net, mark the key bad on upstream error.
  *   <li>Both branches run the stream through {@link ResponsePostProcessor#filterStream} for PII /
  *       content filtering, accumulate char-count, and emit a single audit event on terminal signal
  *       (ON_COMPLETE / ON_ERROR / cancel — the latter logged as error in the audit).
@@ -152,9 +152,10 @@ public final class StreamingLlmCallExecutor {
         Flux<String> upstream =
                 chatClient
                         .completeStream(body, key)
-                        .onBackpressureBuffer(
-                                BACKPRESSURE_BUFFER, BufferOverflowStrategy.DROP_OLDEST)
-                        .doOnError(e -> keyRotator.markFailed(key));
+                        .doOnError(e -> keyRotator.markFailed(key))
+                        // A local overflow must fail the answer without penalizing the provider
+                        // key.
+                        .onBackpressureBuffer(BACKPRESSURE_BUFFER, BufferOverflowStrategy.ERROR);
         upstream = responsePostProcessor.filterStream(upstream, modelId);
         Timer.Sample sample = meterRegistry != null ? Timer.start(meterRegistry) : null;
         return upstream.doOnNext(chunk -> streamCharCount.addAndGet(chunk.length()))

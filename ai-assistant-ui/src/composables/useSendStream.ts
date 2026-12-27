@@ -24,7 +24,8 @@ import { computed, type ComputedRef, type Ref, ref, watch } from 'vue';
 import type { AiAssistantOptions } from '../index';
 import type { ChatPayload, ChatRuntimeMeta, UrlPreviewResult } from '../utils/api';
 import type { I18nMessages } from '../utils/i18n';
-import { type Message, extractThinking } from '../types/message';
+import type { Message } from '../types/message';
+import { createReplyText } from './replyText';
 import { isDatabaseQuestion, isPageTurn } from './privateDatabaseHistory';
 import type { PageConsent } from './usePageReview';
 import { historyPayload, recentChatContext, type HistoryChoice } from './chatContext';
@@ -32,9 +33,9 @@ import { parseDatabaseTable } from '../utils/databaseResult';
 import { AiAssistantApiError } from '../utils/apiErrors';
 import { MAX_QUERY_FRAME } from '../utils/chatStreamReader';
 import {
+  assistantFailureMessage,
   hasVisibleAssistantContent,
   isAssistantAbortError,
-  normalizeAssistantServiceError,
   sanitizeAssistantContent,
   shouldWarnForVisionModel,
 } from './sendStreamHelpers';
@@ -67,6 +68,11 @@ export interface UseSendStreamDeps {
   sessionTitle: Ref<string>;
   /** Active multi-session id, sent as `sessionId` for server-side memory. */
   activeSessionId: Ref<string>;
+  /** Retain the boundary across tab changes, pruning and local reloads. */
+  sessionMemory?: {
+    getActiveSession(): { memoryDetached?: boolean } | undefined;
+    detachMemory(id: string): void;
+  };
   /** Identity and clear/reset generation shared by all replies in this view. */
   getDatabaseScope?: () => number;
   /** Current request action: translate / summarize / chat. */
@@ -166,7 +172,7 @@ export function useSendStream(deps: UseSendStreamDeps) {
 
   /**
    * E2: TTFT (Time To First Token) ms 时间戳。
-   * - 在 applyStreamToAssistantMessage 内首次收到非空 chunk 时 set
+   * - 首次收到可见正文时记录，忽略空白、思考过程与工具帧
    * - finally 块重置为 null
    * 模板侧用 (firstTokenAt - streamStartedAt) / 1000 显示"首字 1.2s"，
    * 帮助用户感知模型延迟（特别是模型 cold start 或 RAG 重排序时）。
@@ -187,6 +193,7 @@ export function useSendStream(deps: UseSendStreamDeps) {
     stream: AsyncIterable<string>,
     canApply: () => boolean,
   ): Promise<string> {
+    const reply = createReplyText();
     let pending = '';
     let raf = 0;
     let flushTimer: ReturnType<typeof setTimeout> | null = null;
@@ -195,10 +202,7 @@ export function useSendStream(deps: UseSendStreamDeps) {
       raf = 0;
       if (!canApply()) return;
       lastFlushAt = performance.now();
-      const sanitized = sanitizeAssistantContent(pending, tNow());
-      const { thinking, content } = extractThinking(sanitized);
-      slot.content = content;
-      if (thinking) slot.thinking = thinking;
+      slot.content = sanitizeAssistantContent(pending);
       deps.scrollToBottom(false);
     }
     function scheduleFlush() {
@@ -218,24 +222,28 @@ export function useSendStream(deps: UseSendStreamDeps) {
     try {
       for await (const chunk of stream) {
         if (!canApply()) break;
-        pending += chunk;
-        /* E2: 记录首字时间 - 在 chunk 到来时取，比 RAF flush 后取更准
-         * （避免 flush 调度本身被计入延迟）。仅记录第一次。 */
-        if (firstTokenAt.value == null && pending.length > 0) {
+        const delta = reply.push(chunk);
+        if (!delta || (!pending && !delta.trim())) continue;
+        pending += delta;
+        if (
+          firstTokenAt.value == null &&
+          delta.trim() &&
+          hasVisibleAssistantContent(pending, true)
+        ) {
           firstTokenAt.value = Date.now();
         }
-        scheduleFlush();
+        if (firstTokenAt.value != null) scheduleFlush();
       }
+      pending += reply.finish();
+      if (reply.incomplete() && hasVisibleAssistantContent(pending))
+        throw new AiAssistantApiError('Incomplete reply.', 200, 'STREAM_INCOMPLETE');
     } finally {
       if (flushTimer) clearTimeout(flushTimer);
       if (raf) cancelAnimationFrame(raf);
       if (canApply()) {
-        pending = sanitizeAssistantContent(pending, tNow());
-        const { thinking, content } = extractThinking(pending);
-        slot.content = content;
-        if (thinking) slot.thinking = thinking;
+        pending = sanitizeAssistantContent(pending);
+        slot.content = pending;
         deps.scrollToBottom(false);
-        deps.trimMessagesForMemoryCap();
       }
     }
     return pending;
@@ -352,7 +360,14 @@ export function useSendStream(deps: UseSendStreamDeps) {
     if (choice === 'separate' || (deps.options.maxHistoryChars ?? 1) <= 0) return;
     const context = recentChatContext(deps.messages.value, deps.options.maxHistoryChars, before);
     if (context.pairs.length || replay) payload.history = historyPayload(context);
-    if (deps.activeSessionId.value && !context.limited)
+    if (
+      deps.activeSessionId.value &&
+      !replay &&
+      !hasImageAttachment &&
+      !context.limited &&
+      before === context.pairs.length * 2 &&
+      !deps.sessionMemory?.getActiveSession()?.memoryDetached
+    )
       payload.sessionId = deps.activeSessionId.value;
   }
 
@@ -388,6 +403,7 @@ export function useSendStream(deps: UseSendStreamDeps) {
       timestamp: completedAt,
       meta: {
         historyScope: 'page',
+        replyStatus: 'complete',
         model: requestModel,
         requestedModel: requestModel,
         elapsedMs: completedAt - requestStartedAt,
@@ -513,6 +529,7 @@ export function useSendStream(deps: UseSendStreamDeps) {
       content: '',
       timestamp: requestStartedAt,
       meta: {
+        replyStatus: 'streaming',
         ...(databaseTurn && { historyScope: 'database' as const }),
         ...(pageTurn && { historyScope: 'page' as const }),
         model: requestModel,
@@ -564,13 +581,12 @@ export function useSendStream(deps: UseSendStreamDeps) {
     requestStartedAt: number,
     urlPreviewImgs: string[],
   ) {
-    /* 流式正文为空时若先插图再被「无响应」覆盖，会丢掉预览图 */
-    const visibleContent = deps.messages.value[msgIndex]?.content ?? fullContent;
+    // A link preview is never evidence that the model answered.
     const hasContent =
       deps.messages.value[msgIndex]?.meta?.historyScope === 'database'
-        ? !!visibleContent.trim()
-        : hasVisibleAssistantContent(visibleContent, tNow());
-    if (!hasContent && !urlPreviewImgs.length) {
+        ? !!fullContent.trim()
+        : hasVisibleAssistantContent(fullContent);
+    if (!hasContent) {
       const prevSlot = deps.messages.value[msgIndex];
       const emptyResponse =
         prevSlot?.meta?.visionInputCount && prevSlot.meta.visionInputCount > 0
@@ -579,24 +595,21 @@ export function useSendStream(deps: UseSendStreamDeps) {
       deps.messages.value[msgIndex] = {
         role: 'assistant',
         content: emptyResponse,
-        thinking: prevSlot?.thinking,
-        toolCalls: prevSlot?.toolCalls,
-        agentSteps: prevSlot?.agentSteps,
         timestamp: prevSlot?.timestamp,
-        contentArchive: prevSlot?.contentArchive,
-        feedback: prevSlot?.feedback,
-        meta: withResponseTiming(prevSlot?.meta, requestStartedAt),
+        meta: {
+          ...withResponseTiming(prevSlot?.meta, requestStartedAt),
+          replyStatus: 'failed',
+          ttftMs: undefined,
+        },
       };
+      deps.emitError(emptyResponse);
+      return;
     } else {
-      stampAssistantMeta(msgIndex, requestStartedAt);
+      if (firstTokenAt.value == null) firstTokenAt.value = Date.now();
+      stampAssistantMeta(msgIndex, requestStartedAt, 'complete');
       const reply = deps.messages.value[msgIndex];
-      if (
-        hasContent &&
-        reply?.meta &&
-        !reply.meta.historyScope &&
-        (deps.options.maxHistoryChars ?? 1) > 0
-      ) {
-        reply.meta.answerChars = visibleContent.length;
+      if (reply?.meta && !reply.meta.historyScope && (deps.options.maxHistoryChars ?? 1) > 0) {
+        reply.meta.answerChars = fullContent.length;
       }
       appendUrlPreviewImagesToAssistant(msgIndex, urlPreviewImgs);
     }
@@ -616,7 +629,12 @@ export function useSendStream(deps: UseSendStreamDeps) {
   function applyRuntimeMeta(msgIndex: number, meta: ChatRuntimeMeta) {
     const current = deps.messages.value[msgIndex];
     if (!current || current.role !== 'assistant') return;
-    current.meta = { ...current.meta, ...meta, historyScope: current.meta?.historyScope };
+    current.meta = {
+      ...current.meta,
+      ...meta,
+      historyScope: current.meta?.historyScope,
+      replyStatus: current.meta?.replyStatus,
+    };
   }
 
   function handleStreamError(e: unknown, msgIndex: number, requestStartedAt: number): boolean {
@@ -624,46 +642,40 @@ export function useSendStream(deps: UseSendStreamDeps) {
       const target = deps.messages.value[msgIndex];
       if (target?.meta?.historyScope === 'database') {
         target.content = tNow().database?.stopped ?? 'Query stopped.';
-        stampAssistantMeta(msgIndex, requestStartedAt);
+        stampAssistantMeta(msgIndex, requestStartedAt, 'stopped');
         deps.scrollToBottom(false);
         return true;
       }
-      const currentContent = sanitizeAssistantContent(
-        deps.messages.value[msgIndex]?.content || '',
-        tNow(),
-      );
-      if (currentContent) {
-        const prevSlot = deps.messages.value[msgIndex];
-        deps.messages.value[msgIndex] = {
-          role: 'assistant',
-          content: currentContent,
-          timestamp: prevSlot?.timestamp,
-          contentArchive: prevSlot?.contentArchive,
-          feedback: prevSlot?.feedback,
-          meta: withResponseTiming(prevSlot?.meta, requestStartedAt),
-        };
+      if (target && hasVisibleAssistantContent(target.content)) {
+        stampAssistantMeta(msgIndex, requestStartedAt, 'stopped');
       } else {
         deps.messages.value.splice(msgIndex, 1);
       }
       deps.scrollToBottom(false);
       return true;
     }
-    const message =
-      e instanceof AiAssistantApiError && e.errorCode === 'DATABASE_INCOMPLETE'
-        ? (tNow().database?.incomplete ?? e.message)
-        : e instanceof AiAssistantApiError && e.errorCode === 'DATABASE_TOO_LARGE'
-          ? (tNow().database?.oversized ?? e.message)
-          : normalizeAssistantServiceError(e instanceof Error ? e.message : String(e), tNow());
-    const currentContent = deps.messages.value[msgIndex]?.content || '';
-    if (!currentContent) {
-      const prevSlot = deps.messages.value[msgIndex];
+    const message = assistantFailureMessage(e, tNow());
+    const prevSlot = deps.messages.value[msgIndex];
+    const denied =
+      e instanceof AiAssistantApiError &&
+      (e.status === 401 || e.status === 403 || e.errorCode === 'DATABASE_PERMISSION_ERROR');
+    if (
+      !denied &&
+      prevSlot &&
+      prevSlot.meta?.historyScope !== 'database' &&
+      hasVisibleAssistantContent(prevSlot.content)
+    ) {
+      stampAssistantMeta(msgIndex, requestStartedAt, 'interrupted');
+    } else {
       deps.messages.value[msgIndex] = {
         role: 'assistant',
         content: `${tNow().errorPrefix}: ${message}`,
         timestamp: prevSlot?.timestamp,
-        contentArchive: prevSlot?.contentArchive,
-        feedback: prevSlot?.feedback,
-        meta: withResponseTiming(prevSlot?.meta, requestStartedAt),
+        meta: {
+          ...withResponseTiming(prevSlot?.meta, requestStartedAt),
+          replyStatus: 'failed',
+          ttftMs: undefined,
+        },
       };
     }
     deps.reportAssistantError('send', message);
@@ -743,6 +755,9 @@ export function useSendStream(deps: UseSendStreamDeps) {
     const activeSessionAtStart = deps.activeSessionId.value;
     const scopeAtStart = deps.getDatabaseScope?.();
     if (replayIndex !== undefined) {
+      // The discarded branch may include ordinary turns even when this question
+      // was separate, used translation, or has a zero-length context window.
+      deps.sessionMemory?.detachMemory(activeSessionAtStart);
       deps.messages.value.splice(replayIndex + 1);
       deps.clearRenderCache();
     }
@@ -755,10 +770,13 @@ export function useSendStream(deps: UseSendStreamDeps) {
     let msgIndex = initialIndex;
     const slot = deps.messages.value[msgIndex];
     let urlPreviewImgs: string[] = [];
-    let streamDone = false;
 
     const { controller, release } = startStream();
     let cancelled = false;
+    const detachUnfinished = () => {
+      if (payload.sessionId && slot.meta?.replyStatus !== 'complete')
+        deps.sessionMemory?.detachMemory(activeSessionAtStart);
+    };
     const inScope = () =>
       activeSessionAtStart === deps.activeSessionId.value &&
       scopeAtStart === deps.getDatabaseScope?.();
@@ -775,8 +793,10 @@ export function useSendStream(deps: UseSendStreamDeps) {
     };
     // Fetch can remain pending after abort in a custom transport. Free the UI now.
     const onAbort = () => {
+      detachUnfinished();
       if (controller.signal.reason === 'user-stop' && canApply()) {
         handleStreamError(new DOMException('Aborted', 'AbortError'), msgIndex, requestStartedAt);
+        deps.trimMessagesForMemoryCap();
       }
       cancelled = true;
       release();
@@ -799,7 +819,7 @@ export function useSendStream(deps: UseSendStreamDeps) {
         startUrlPreviewSideChannel(
           text,
           () => (canApply() && !controller.signal.aborted ? msgIndex : -1),
-          () => streamDone,
+          () => slot.meta?.replyStatus === 'complete',
           (images) => {
             urlPreviewImgs = images;
           },
@@ -823,17 +843,17 @@ export function useSendStream(deps: UseSendStreamDeps) {
       const fullContent = databaseTurn
         ? await receiveDatabaseReply(stream, canApply, controller.signal)
         : await applyStreamToAssistantMessage(slot, stream, canApply);
-      streamDone = true;
       if (canApply()) {
         if (databaseTurn) deps.messages.value[msgIndex]!.content = fullContent;
         handleStreamSuccess(fullContent, text, msgIndex, requestStartedAt, urlPreviewImgs);
-        if (databaseTurn) deps.trimMessagesForMemoryCap();
       }
     } catch (e: unknown) {
       if (canApply() && handleStreamError(e, msgIndex, requestStartedAt)) return;
     } finally {
       stopScopeWatch?.();
       controller.signal.removeEventListener('abort', onAbort);
+      if (!cancelled && inScope()) deps.trimMessagesForMemoryCap();
+      detachUnfinished();
       release();
     }
   }
@@ -848,15 +868,14 @@ export function useSendStream(deps: UseSendStreamDeps) {
     let result = '';
     for await (const chunk of stream) {
       if (!canApply() || signal.aborted) break;
-      if (firstTokenAt.value == null && chunk.length) firstTokenAt.value = Date.now();
       result += chunk;
       const cap = deps.options.maxTotalCharsInMemory;
       if (result.length > MAX_QUERY_FRAME || (cap && cap > 0 && result.length > cap))
-        throw new Error(tNow().database?.oversized ?? 'Query result too large.');
+        throw new AiAssistantApiError('Query result too large.', 200, 'DATABASE_TOO_LARGE');
     }
     if (signal.aborted || !canApply()) throw new DOMException('Aborted', 'AbortError');
     if (result.trimStart().startsWith('| ') && !parseDatabaseTable(result))
-      throw new Error(tNow().database?.incomplete ?? 'Incomplete query result.');
+      throw new AiAssistantApiError('Incomplete query result.', 200, 'DATABASE_INCOMPLETE');
     return result;
   }
 
@@ -871,17 +890,14 @@ export function useSendStream(deps: UseSendStreamDeps) {
     };
   }
 
-  function stampAssistantMeta(msgIndex: number, requestStartedAt: number) {
+  function stampAssistantMeta(
+    msgIndex: number,
+    requestStartedAt: number,
+    replyStatus: NonNullable<Message['meta']>['replyStatus'],
+  ) {
     const current = deps.messages.value[msgIndex];
     if (!current || current.role !== 'assistant') return;
-    current.meta = withResponseTiming(current.meta, requestStartedAt);
-  }
-
-  function sanitizeForTemplate(message: string): string {
-    return sanitizeAssistantContent(message, tNow());
-  }
-  function hasVisibleForTemplate(message: string): boolean {
-    return hasVisibleAssistantContent(message, tNow());
+    current.meta = { ...withResponseTiming(current.meta, requestStartedAt), replyStatus };
   }
 
   return {
@@ -894,7 +910,7 @@ export function useSendStream(deps: UseSendStreamDeps) {
     resend: (userIndex: number) => send(userIndex),
     streamStartedAt,
     firstTokenAt,
-    sanitizeAssistantContent: sanitizeForTemplate,
-    hasVisibleAssistantContent: hasVisibleForTemplate,
+    sanitizeAssistantContent,
+    hasVisibleAssistantContent,
   };
 }

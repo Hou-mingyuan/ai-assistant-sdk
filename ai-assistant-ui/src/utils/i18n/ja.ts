@@ -65,6 +65,11 @@ export const ja: I18nMessages = {
   codeCopied: '✓',
   noResponse: '応答がありません',
   errorPrefix: 'エラー',
+  answerInterrupted: '回答が中断されたため、内容が不完全です。',
+  answerTruncated:
+    '保存上限を超えたため、回答の一部を省略しました。範囲を絞って再度質問してください。',
+  answerStopped: '生成を停止しました。回答は途中までです。',
+  chatAccessDenied: 'ログイン状態または権限が変わりました。確認してから再試行してください。',
   replying: 'アシスタントが返信中…',
   showEarlierTemplate: '{n}件の古いメッセージを非表示 — タップで全表示',
   closePanel: '閉じる',

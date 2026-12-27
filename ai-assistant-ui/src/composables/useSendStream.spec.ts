@@ -148,38 +148,40 @@ describe('isAssistantAbortError', () => {
 });
 
 describe('sanitizeAssistantContent', () => {
-  it('returns abort messages as empty string (no further processing)', () => {
-    expect(sanitizeAssistantContent('Error: AbortError', en)).toBe('');
+  it('keeps a successful answer even when it quotes an abort error', () => {
+    expect(sanitizeAssistantContent('Error: AbortError')).toBe('Error: AbortError');
   });
 
-  it('chains normalize → strip-tool-trace', () => {
+  it('strips internal traces from the answer', () => {
     const input = ['> 🔧 **cap_x** {', '  "a": 1', '}', 'Answer body.'].join('\n');
-    expect(sanitizeAssistantContent(input, en)).toBe('Answer body.');
+    expect(sanitizeAssistantContent(input)).toBe('Answer body.');
   });
 
-  it('translates upstream 429 even when wrapped in a multi-line response', () => {
-    expect(sanitizeAssistantContent('HTTP 429 too many requests', en)).toBe(en.serviceBusyError);
+  it('preserves HTTP examples in successful answers', () => {
+    expect(sanitizeAssistantContent('HTTP 429 too many requests')).toBe(
+      'HTTP 429 too many requests',
+    );
   });
 });
 
 describe('hasVisibleAssistantContent', () => {
-  it('returns false for empty, whitespace-only, and abort messages', () => {
-    expect(hasVisibleAssistantContent('', en)).toBe(false);
-    expect(hasVisibleAssistantContent('   \n  ', en)).toBe(false);
-    expect(hasVisibleAssistantContent('Error: AbortError', en)).toBe(false);
+  it('counts examples of errors as text and ignores whitespace', () => {
+    expect(hasVisibleAssistantContent('')).toBe(false);
+    expect(hasVisibleAssistantContent('   \n  ')).toBe(false);
+    expect(hasVisibleAssistantContent('Error: AbortError')).toBe(true);
   });
 
   it('returns false when the only content is a tool trace block', () => {
     const input = ['> 🔧 **cap_x** {', '  "a": 1', '}'].join('\n');
-    expect(hasVisibleAssistantContent(input, en)).toBe(false);
+    expect(hasVisibleAssistantContent(input)).toBe(false);
   });
 
   it('returns false when the stream only contains thinking markup', () => {
-    expect(hasVisibleAssistantContent('<think>Inspecting the page...</think>', zh)).toBe(false);
+    expect(hasVisibleAssistantContent('<think>Inspecting the page...</think>')).toBe(false);
   });
 
   it('returns true for any plain response body', () => {
-    expect(hasVisibleAssistantContent('Hi there', en)).toBe(true);
+    expect(hasVisibleAssistantContent('Hi there')).toBe(true);
   });
 });
 

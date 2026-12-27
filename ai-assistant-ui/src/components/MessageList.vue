@@ -70,7 +70,7 @@
         <div
           v-else
           class="ai-bubble"
-          v-html="renderBubble(msg.content, displayOffset + renderedStart + idx, false)"
+          v-html="renderBubble(msg.content, displayOffset + renderedStart + idx, false, 'user')"
         ></div>
         <!-- eslint-enable vue/no-v-html -->
         <div v-if="msg.timestamp || !loading" class="ai-user-meta">
@@ -132,6 +132,9 @@
             "
           ></div>
           <!-- eslint-enable vue/no-v-html -->
+          <div v-if="replyWarning(msg, t)" class="ai-answer-interrupted" role="status">
+            {{ replyWarning(msg, t) }}
+          </div>
           <div
             v-if="isActiveStreaming(displayOffset + renderedStart + idx, msg)"
             class="ai-stream-row"
@@ -242,7 +245,11 @@
               </span>
             </button>
             <button
-              v-if="formAutoFillEnabled && msg.meta?.historyScope !== 'database'"
+              v-if="
+                formAutoFillEnabled &&
+                msg.meta?.historyScope !== 'database' &&
+                (!msg.meta?.replyStatus || msg.meta.replyStatus === 'complete')
+              "
               type="button"
               class="ai-msg-form-fill"
               :title="t.formFillAction || 'Fill form'"
@@ -253,7 +260,7 @@
               <span>{{ t.formFillAction || 'Fill form' }}</span>
             </button>
             <button
-              v-if="msg.meta?.historyScope !== 'database'"
+              v-if="msg.meta?.historyScope !== 'database' && msg.meta?.replyStatus !== 'truncated'"
               type="button"
               class="ai-msg-regenerate"
               :title="t.regenerate"
@@ -290,6 +297,7 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import type { Message } from '../types/message';
 import type { I18nMessages } from '../utils/i18n/types';
 import type { VirtualWindow } from '../composables/useMessageVirtualScroll';
+import { replyWarning } from '../composables/replyText';
 import AssistantIcon from './AssistantIcon.vue';
 import DatabaseReply from './DatabaseReply.vue';
 
@@ -352,7 +360,9 @@ const props = defineProps({
     required: true,
   },
   renderBubble: {
-    type: Function as PropType<(content: string, globalIdx: number, isLast: boolean) => string>,
+    type: Function as PropType<
+      (content: string, globalIdx: number, isLast: boolean, role?: Message['role']) => string
+    >,
     required: true,
   },
   isErrorMessage: {
@@ -426,14 +436,16 @@ function onEditInput(event: Event) {
   emit('update:editing-text', target.value);
 }
 
-const editTextareaRef = ref<HTMLTextAreaElement | null>(null);
+// Vue collects template refs inside v-for in an array, even with a single editor.
+const editTextareaRef = ref<HTMLTextAreaElement[]>([]);
 
 watch(
   () => props.editingIdx,
   (idx) => {
     if (idx == null) return;
     nextTick(() => {
-      const el = editTextareaRef.value;
+      if (idx !== props.editingIdx) return;
+      const el = editTextareaRef.value[0];
       if (el) {
         el.focus();
         try {

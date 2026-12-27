@@ -28,6 +28,18 @@ describe('useMultiSession', () => {
     expect(ms.activeSessionId.value).toBe(s.id);
   });
 
+  it('keeps server memory detached after a reload and when switching back from another conversation', () => {
+    const tabs = useMultiSession(STORAGE_KEY);
+    const first = tabs.activeSessionId.value;
+    tabs.detachMemory(first);
+    const restored = useMultiSession(STORAGE_KEY);
+    expect(restored.getActiveSession()?.memoryDetached).toBe(true);
+    const second = restored.createSession();
+    expect(second.memoryDetached).toBeUndefined();
+    restored.switchSession(first);
+    expect(restored.getActiveSession()?.memoryDetached).toBe(true);
+  });
+
   it('keeps the active session selected when removing a background session', () => {
     const ms = useMultiSession(STORAGE_KEY);
     const original = ms.sessions.value[0];
@@ -42,6 +54,49 @@ describe('useMultiSession', () => {
     ms.createSession();
     ms.switchSession(s1.id);
     expect(ms.activeSessionId.value).toBe(s1.id);
+  });
+
+  it('recognizes a unique legacy match but always trusts an explicit selection on reload', () => {
+    const messages = [{ role: 'user' as const, content: '旧消息' }];
+    const existing = [
+      { id: 'other', title: '同名', messages: [], createdAt: 2 },
+      { id: 'match', title: '同名', messages, createdAt: 1 },
+    ];
+    const legacy = vi.fn(() => messages);
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(existing));
+    const tabs = useMultiSession(STORAGE_KEY, () => true, legacy);
+    expect(tabs.activeSessionId.value).toBe('match');
+    expect(tabs.sessions.value).toEqual(existing);
+    expect(localStorage.getItem(STORAGE_KEY)).toBe(JSON.stringify(existing));
+    tabs.switchSession('other');
+    const restored = useMultiSession(STORAGE_KEY, () => true, legacy);
+    expect(legacy).toHaveBeenCalledOnce();
+    expect(restored.activeSessionId.value).toBe('other');
+    expect(restored.sessions.value).toEqual(existing);
+  });
+
+  it('never evicts an existing tab while reading legacy history at capacity', () => {
+    const existing = Array.from({ length: 20 }, (_, i) => ({
+      id: String(i),
+      title: '标签 ' + i,
+      createdAt: i,
+      messages: [],
+    }));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(existing));
+    const tabs = useMultiSession(
+      STORAGE_KEY,
+      () => true,
+      () => [{ role: 'user', content: '旧问题' }],
+    );
+    expect(tabs.sessions.value).toEqual(existing);
+    expect(localStorage.getItem(STORAGE_KEY)).toBe(JSON.stringify(existing));
+  });
+
+  it('never imports old transcripts for an account-bound component', () => {
+    const read = vi.fn(() => [{ role: 'user' as const, content: '先前的问题' }]);
+    const tabs = useMultiSession(STORAGE_KEY, () => false, read);
+    expect(tabs.getActiveSession()?.messages).toEqual([]);
+    expect(read).not.toHaveBeenCalled();
   });
 
   it('deletes session and switches to first', () => {
@@ -231,6 +286,7 @@ describe('useMultiSession', () => {
 
     expect(() => ms.updateActiveMessages([{ role: 'user', content: 'ignored' }])).not.toThrow();
     expect(() => ms.updateActiveTitle('ignored')).not.toThrow();
+    expect(() => ms.clearActiveSession()).not.toThrow();
   });
 
   it('returns null when forking from an invalid message reference', () => {

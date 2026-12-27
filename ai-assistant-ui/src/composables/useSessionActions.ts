@@ -23,7 +23,6 @@ export interface UseSessionActionsOptions {
   maxRenderedMessages: number;
   resetSearch: () => void;
   clearRenderCache: () => void;
-  clearStoredHistory: () => void;
   scrollToBottom: (force: boolean) => void;
   resetReplyAnnouncement?: () => void;
 }
@@ -39,7 +38,6 @@ export function useSessionActions(deps: UseSessionActionsOptions) {
     maxRenderedMessages,
     resetSearch,
     clearRenderCache,
-    clearStoredHistory,
     scrollToBottom,
   } = deps;
 
@@ -127,9 +125,8 @@ export function useSessionActions(deps: UseSessionActionsOptions) {
     renderAllMessages.value = false;
     resetSearch();
     clearRenderCache();
-    clearStoredHistory();
     sessionTitle.value = '';
-    multiSessions.updateActiveMessages([]);
+    multiSessions.clearActiveSession();
   }
 
   function showAllOlderMessages() {

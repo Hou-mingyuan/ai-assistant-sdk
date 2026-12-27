@@ -65,6 +65,11 @@ export const ko: I18nMessages = {
   codeCopied: '✓',
   noResponse: '응답을 받지 못했습니다',
   errorPrefix: '오류',
+  answerInterrupted: '응답이 중단되어 내용이 완전하지 않습니다.',
+  answerTruncated:
+    '저장 한도를 초과해 답변의 일부가 생략되었습니다. 범위를 좁혀 다시 질문해 주세요.',
+  answerStopped: '생성을 중지했습니다. 응답이 완전하지 않습니다.',
+  chatAccessDenied: '로그인 상태 또는 권한이 변경되었습니다. 확인 후 다시 시도하세요.',
   replying: '어시스턴트가 응답 중…',
   showEarlierTemplate: '{n}개의 이전 메시지 숨김 — 탭하여 모두 표시',
   closePanel: '닫기',

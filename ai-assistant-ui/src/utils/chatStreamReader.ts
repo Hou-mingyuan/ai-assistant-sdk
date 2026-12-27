@@ -1,18 +1,102 @@
 import { AiAssistantApiError, throwForStreamErrorFrame } from './apiErrors';
 
 function parseSseDataEvent(event: string): string | undefined {
-  /* 服务端按 SSE 规范发 `data: <token>`，冒号后补**一个**分隔空格。按规范，消费端需剥掉 `data:`
-   * 之后的**第一个**前导空格（且仅一个）；token 自带的前导空格（如 ` id=`、` import`）此时会多一个
-   * 分隔空格（变成 `data:  id=`），剥一个后恰好原样还原。故用 `/^data:\s?/`（`\s?` 只吃这一个分隔
-   * 空格），既兼容原生 EventSource，又避免相邻 token 粘连（`<artifactid=`、`importReact`）。 */
-  const data = event
-    .split('\n')
-    .filter((line) => line.startsWith('data:'))
-    .map((line) => line.replace(/^data:\s?/, ''))
-    .join('\n');
-  if (!data) return undefined;
-  if (data === '[DONE]') return undefined;
-  return data;
+  const lines: string[] = [];
+  for (const line of event.split('\n')) {
+    // SseFormatter adds one ASCII space. Tabs and any further spaces belong to the token.
+    if (line === 'data') lines.push('');
+    else if (line.startsWith('data:')) lines.push(line.slice(line[5] === ' ' ? 6 : 5));
+  }
+  return lines.length ? lines.join('\n') : undefined;
+}
+
+function checkUnfinishedEvent(buffer: string, database: boolean, requestId?: string, eof = true) {
+  if (!buffer) return;
+  const data = parseSseDataEvent(buffer);
+  // Retain typed denials and rate limits even when the terminating blank line is lost.
+  if (data !== undefined) throwForStreamErrorFrame(data, requestId);
+  const partialField = /(?:^|\n)(?:d|da|dat)(?:\n|$)/.test(buffer);
+  if (!partialField && (data === undefined || (eof && data === '[DONE]'))) return;
+  throw new AiAssistantApiError(
+    database ? 'Incomplete query result.' : 'Incomplete response.',
+    200,
+    database ? 'DATABASE_INCOMPLETE' : 'STREAM_INCOMPLETE',
+    requestId,
+  );
+}
+
+interface SseParser {
+  /** null stops reading, undefined skips an event. An empty string is still data. */
+  parse(event: string): string | null | undefined;
+  checkTail(buffer: string, eof: boolean): void;
+  checkSize?(bufferLength: number): void;
+}
+
+export async function* readSseEvents(
+  reader: ReadableStreamDefaultReader<Uint8Array>,
+  signal: AbortSignal | undefined,
+  parser: SseParser,
+): AsyncGenerator<string> {
+  const decoder = new TextDecoder();
+  let buffer = '';
+  let previousCR = false;
+  let cancelled = false;
+  const cancel = () => {
+    if (cancelled) return;
+    cancelled = true;
+    reader.cancel().catch(() => {});
+  };
+  signal?.addEventListener('abort', cancel, { once: true });
+  try {
+    signal?.throwIfAborted();
+    while (true) {
+      let frame: ReadableStreamReadResult<Uint8Array>;
+      try {
+        frame = await reader.read();
+      } catch (error) {
+        signal?.throwIfAborted();
+        if (
+          error != null &&
+          typeof error === 'object' &&
+          'name' in error &&
+          error.name === 'AbortError'
+        )
+          throw error;
+        // An interrupted first token is already a response. Do not replay the request over WS.
+        if (buffer) parser.checkTail(buffer, false);
+        throw error;
+      }
+      const { done, value } = frame;
+      signal?.throwIfAborted();
+      let chunk = decoder.decode(value, { stream: !done });
+      let scanFrom = Math.max(0, buffer.length - 1);
+      if (chunk) {
+        // A network read can split CRLF. Process a leading LF just once.
+        if (previousCR && chunk.startsWith('\n')) chunk = chunk.slice(1);
+        previousCR = chunk.endsWith('\r');
+        buffer += chunk.replace(/\r\n?/g, '\n');
+      }
+      let boundary;
+      while ((boundary = buffer.indexOf('\n\n', scanFrom)) >= 0) {
+        const data = parser.parse(buffer.slice(0, boundary));
+        buffer = buffer.slice(boundary + 2);
+        scanFrom = 0;
+        if (data === null) return;
+        if (data === undefined) continue;
+        yield data;
+        signal?.throwIfAborted();
+      }
+      parser.checkSize?.(buffer.length);
+      if (done) {
+        if (buffer) parser.checkTail(buffer, true);
+        return;
+      }
+    }
+  } finally {
+    signal?.removeEventListener('abort', cancel);
+    cancel();
+    reader.releaseLock?.();
+  }
 }
 
 /** The compatibility endpoint closes after its last complete event. A [DONE] marker is optional. */
@@ -22,31 +106,21 @@ export async function* readChatEvents(
   requestId?: string,
   signal?: AbortSignal,
 ): AsyncGenerator<string> {
-  const decoder = new TextDecoder();
-  let buffer = '';
-  let previousCR = false;
   let result = '';
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-      let chunk = decoder.decode(value, { stream: !done });
-      if (chunk) {
-        // A network read can split CRLF. Process a leading LF just once.
-        if (previousCR && chunk.startsWith('\n')) chunk = chunk.slice(1);
-        previousCR = chunk.endsWith('\r');
-        buffer += chunk.replace(/\r\n?/g, '\n');
-      }
-      let boundary;
-      while ((boundary = buffer.indexOf('\n\n')) >= 0) {
-        const data = parseSseDataEvent(buffer.slice(0, boundary));
-        buffer = buffer.slice(boundary + 2);
-        if (!data) continue;
-        throwForStreamErrorFrame(data, requestId);
-        if (databaseTurn) result += data;
-        else yield data;
-      }
-      if (databaseTurn && result.length + buffer.length > MAX_QUERY_FRAME) {
+  yield* readSseEvents(reader, signal, {
+    parse(event) {
+      const data = parseSseDataEvent(event);
+      if (data === undefined) return;
+      if (data === '[DONE]') return databaseTurn ? undefined : null;
+      throwForStreamErrorFrame(data, requestId);
+      if (!databaseTurn) return data;
+      result += data;
+    },
+    checkTail(buffer, eof) {
+      checkUnfinishedEvent(buffer, databaseTurn, requestId, eof);
+    },
+    checkSize(bufferLength) {
+      if (databaseTurn && result.length + bufferLength > MAX_QUERY_FRAME) {
         throw new AiAssistantApiError(
           'Query result too large.',
           200,
@@ -54,27 +128,11 @@ export async function* readChatEvents(
           requestId,
         );
       }
-      if (!done) continue;
-      const tail = parseSseDataEvent(buffer);
-      if (tail) {
-        // Preserve the original permission denial even for a truncated error event.
-        throwForStreamErrorFrame(tail, requestId);
-        if (databaseTurn)
-          throw new AiAssistantApiError(
-            'Incomplete query result.',
-            200,
-            'DATABASE_INCOMPLETE',
-            requestId,
-          );
-        yield tail;
-      }
-      // SQL is a single result. Publish nothing if a later event revokes access.
-      if (databaseTurn && result) yield result;
-      return;
-    }
-  } finally {
-    reader.cancel().catch(() => {});
-  }
+    },
+  });
+  // SQL is a single result. Publish nothing if a later event revokes access.
+  signal?.throwIfAborted();
+  if (databaseTurn && result) yield result;
 }
 
 // 100 rows × 20 values of 240 escaped characters plus column labels and separators.

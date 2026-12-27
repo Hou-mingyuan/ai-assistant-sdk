@@ -68,6 +68,17 @@ async function select(w: View) {
   await w.get('.ai-kb-pick-files button').trigger('click');
   await nextTick();
 }
+function citationMismatch(status = 502) {
+  return Response.json(
+    {
+      errorCode: 'KNOWLEDGE_CITATION_MISMATCH',
+      detail: 'private-detail',
+      answer: 'private-answer',
+      citations: [{ quote: 'private-quote' }],
+    },
+    { status },
+  );
+}
 beforeEach(() => {
   localStorage.clear();
   request.mockReset();
@@ -181,6 +192,128 @@ describe('choosing one source for knowledge answers', () => {
     });
     expect(w.get('.ai-kb-answer').text()).toContain('123');
     expect(w.text()).not.toContain(copy.outputLimit);
+  });
+
+  it.each([
+    ['zh', '引文和原文对不上', '问题已保留'],
+    ['en', 'quote did not match the source', 'question is still here'],
+    ['ja', '引用が原文と一致しない', '質問は入力欄に残っています'],
+    ['ko', '인용문이 원문과 일치하지 않아', '질문은 입력란에 남아 있습니다'],
+  ] as const)(
+    'explains a mismatched quote in %s and retries only the chosen version',
+    async (locale, reason, retained) => {
+      const w = view();
+      const labels = knowledgeLabels[locale];
+      await w.setProps({ copy: labels });
+      await select(w);
+      const date = w.get<HTMLInputElement>('input[type=date]');
+      await date.setValue('2025-08-10');
+      const original = '2人团队的营业收入多少？';
+      await draft(w).setValue(original);
+      request.mockResolvedValueOnce(citationMismatch());
+      await w.get('.ai-send').trigger('click');
+      await flushPromises();
+
+      expect(request).toHaveBeenCalledTimes(2);
+      const hint = w.get('.ai-kb-hint[role=status]');
+      expect(hint.text()).toContain(reason);
+      expect(hint.text()).toContain(retained);
+      expect(hint.get('button').text()).toBe(labels.again);
+      expect(w.html()).not.toMatch(/private-|KNOWLEDGE_CITATION_MISMATCH/);
+      expect(w.find('.ai-kb-turn').exists()).toBe(false);
+      expect(w.get('.ai-kb-pick-toggle').text()).toContain('v3');
+      expect(w.get('.ai-kb-party-toggle b').text()).toBe('2');
+      expect(draft(w).element.value).toBe(original);
+      expect(date.element.value).toBe('2025-08-10');
+
+      request.mockResolvedValueOnce(
+        Response.json({ ...result, refinement: { ...result.refinement, query: original } }),
+      );
+      await hint.get('button').trigger('click');
+      await flushPromises();
+      expect(request).toHaveBeenCalledTimes(3);
+      for (const [url, init] of request.mock.calls.slice(1)) {
+        expect(url).toBe('/svc/knowledge/documents/' + first.id + '/versions/3/answer');
+        expect(init).toMatchObject({
+          method: 'POST',
+          credentials: 'same-origin',
+          redirect: 'error',
+          headers: { 'X-AI-Token': props.token },
+        });
+        expect(JSON.parse(String(init?.body))).toEqual({
+          question: original,
+          collection: 'finance',
+          asOf: '2025-08-10',
+        });
+      }
+      expect(request.mock.calls[2]?.[1]?.signal).not.toBe(request.mock.calls[1]?.[1]?.signal);
+      expect(w.find('.ai-kb-hint').exists()).toBe(false);
+      expect(w.findAll('.ai-kb-turn')).toHaveLength(1);
+      expect(w.get('.ai-kb-answer').text()).toContain('123');
+      expect(JSON.stringify(localStorage)).not.toMatch(/private-|营业收入/);
+    },
+  );
+
+  it('keeps the generic retry when the mismatch code arrives with another service status', async () => {
+    const w = view();
+    await select(w);
+    request.mockResolvedValueOnce(citationMismatch(503));
+    await draft(w).setValue(question);
+    await w.get('.ai-send').trigger('click');
+    await flushPromises();
+    expect(w.get('.ai-kb-hint').text()).toContain(copy.failure);
+    expect(w.get('.ai-kb-hint button').text()).toBe(copy.again);
+    expect(w.html()).not.toMatch(/private-|KNOWLEDGE_CITATION_MISMATCH/);
+    expect(request).toHaveBeenCalledTimes(2);
+  });
+
+  it('drops the mismatch notice on edit and clears private work if access changes on resubmit', async () => {
+    const w = view();
+    await select(w);
+    request.mockResolvedValueOnce(citationMismatch()).mockResolvedValueOnce(citationMismatch(403));
+    await draft(w).setValue('2人同行的住宿标准');
+    await w.get('.ai-send').trigger('click');
+    await flushPromises();
+    expect(w.get('.ai-kb-hint').text()).toContain(copy.citationMismatch);
+    await w.get('.ai-kb-party-toggle').trigger('click');
+    await w.get('.ai-kb-party-plus').trigger('click');
+    await w.get('.ai-kb-party-apply').trigger('click');
+    expect(w.find('.ai-kb-hint').exists()).toBe(false);
+    expect(draft(w).element.value).toBe('3人同行的住宿标准');
+    expect(request).toHaveBeenCalledTimes(2);
+    await draft(w).trigger('keydown', { key: 'Enter' });
+    await flushPromises();
+    expect(request).toHaveBeenCalledTimes(3);
+    expect(request.mock.calls[2]?.[0]).toBe(
+      '/svc/knowledge/documents/' + first.id + '/versions/3/answer',
+    );
+    expect(JSON.parse(String(request.mock.calls[2]?.[1]?.body)).question).toBe('3人同行的住宿标准');
+    expect(w.get('.ai-kb-hint').text()).toBe(copy.denied);
+    expect(w.find('.ai-kb-hint button').exists()).toBe(false);
+    expect(draft(w).element.value).toBe('');
+    expect(w.html()).not.toMatch(/private-|季度简报/);
+  });
+
+  it('ignores a late citation mismatch after cancellation and a successful retry', async () => {
+    const w = view();
+    await select(w);
+    let finish!: (response: Response) => void;
+    request.mockReturnValueOnce(
+      new Promise<Response>((resolve) => {
+        finish = resolve;
+      }),
+    );
+    await draft(w).setValue(question);
+    await w.get('.ai-send').trigger('click');
+    await w.get('.ai-kb-stop').trigger('click');
+    request.mockResolvedValueOnce(Response.json(result));
+    await w.get('.ai-kb-hint button').trigger('click');
+    await flushPromises();
+    finish(citationMismatch());
+    await flushPromises();
+    expect(w.find('.ai-kb-hint').exists()).toBe(false);
+    expect(w.get('.ai-kb-answer').text()).toContain('123');
+    expect(request).toHaveBeenCalledTimes(3);
   });
 
   it('keeps invalid versions disabled when reselected from an earlier answer', async () => {

@@ -20,6 +20,7 @@ function plainText(message: Message) {
 
 function readPair(user: Message, reply: Message): HistoryPair | undefined {
   if (user.role !== 'user' || reply.role !== 'assistant') return;
+  if (reply.meta?.replyStatus && reply.meta.replyStatus !== 'complete') return;
   if (isPageTurn(user) || isPageTurn(reply)) return;
   if (plainText(user) && plainText(reply)) {
     if (

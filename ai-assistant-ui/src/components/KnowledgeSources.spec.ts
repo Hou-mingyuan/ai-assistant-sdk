@@ -81,6 +81,43 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+describe('unverified source inspection', () => {
+  it.each(['zh', 'en', 'ja', 'ko'] as const)(
+    'shows the action on each source without linking model labels in %s',
+    async (locale) => {
+      const answer = '住宿费上限为680元。[来源1] [来源9]';
+      const result = {
+        ...checked,
+        answer,
+        groundingStatus: 'evidence_provided_unverified' as const,
+      };
+      delete result.claims;
+      const wrapper = view(result, locale);
+      const sources = wrapper.findAll('.ai-kb-source');
+      expect(sources).toHaveLength(evidence.length);
+      for (const [index, source] of sources.entries()) {
+        const summary = source.get('summary');
+        const action = summary.get('.ai-kb-inspect');
+        expect(action.text()).toBe(knowledgeLabels[locale].inspect);
+        expect(summary.attributes('aria-label')).toBe(
+          [action.text(), index + 1, evidence[index].sourceName].join(' '),
+        );
+        expect(summary.find('button, a').exists()).toBe(false);
+        await action.trigger('click');
+        expect((source.element as HTMLDetailsElement).open).toBe(true);
+        expect(source.get('.ai-kb-excerpt p').text()).toBe(clips[index]);
+        await action.trigger('click');
+        expect((source.element as HTMLDetailsElement).open).toBe(false);
+      }
+      expect(wrapper.get('.ai-kb-answer').text()).toBe(answer);
+      expect(wrapper.find('.ai-kb-cite, mark').exists()).toBe(false);
+      await wrapper.setProps({ result: checked });
+      expect(wrapper.find('.ai-kb-inspect').exists()).toBe(false);
+      expect(wrapper.findAll('.ai-kb-cite')).toHaveLength(4);
+    },
+  );
+});
+
 describe('verified claim to source navigation', () => {
   it.each(['zh', 'en', 'ja', 'ko'] as const)(
     'keeps the current location and a return button visible in %s',

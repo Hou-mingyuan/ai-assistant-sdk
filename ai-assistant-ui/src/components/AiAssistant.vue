@@ -425,6 +425,7 @@ import {
   nextTick,
   watch,
   onMounted,
+  onBeforeUnmount,
   onUnmounted,
   defineAsyncComponent,
   type Ref,
@@ -462,7 +463,6 @@ import {
 import {
   loadPersistedMessages,
   pruneTransientAssistantMessages,
-  useChatHistoryPersistence,
 } from '../composables/useChatHistoryPersistence';
 import { useMessageMemoryCap } from '../composables/useMessageMemoryCap';
 import { useMessageCopy } from '../composables/useMessageCopy';
@@ -470,6 +470,9 @@ import { useChatOrchestrator } from '../composables/useChatOrchestrator';
 import { isDirectPageSnapshotRequest } from '../utils/pageSnapshotDom';
 import { useStreamWithFallback } from '../composables/useStreamWithFallback';
 import { useSendStream } from '../composables/useSendStream';
+import { assistantFailureMessage } from '../composables/sendStreamHelpers';
+import { createAnswerBuffer, replyWarning } from '../composables/replyText';
+import { AiAssistantApiError } from '../utils/apiErrors';
 import { useImagePasteAndDrop } from '../composables/useImagePasteAndDrop';
 import { useImageLightbox } from '../composables/useImageLightbox';
 import { usePromptHistory } from '../composables/usePromptHistory';
@@ -754,17 +757,27 @@ watch(selectedChatModel, (v) => {
 });
 
 /* Messages & Sessions */
-const multiSessions = useMultiSession(undefined, canShareStorage);
-const shouldPersistHistory = () => canShareStorage() && !!options.persistHistory;
-const messages = ref<Message[]>(
-  pruneTransientAssistantMessages(loadPersistedMessages(shouldPersistHistory())),
+const shouldPersistHistory = () => canShareStorage() && options.persistHistory === true;
+const multiSessions = useMultiSession(undefined, shouldPersistHistory, () =>
+  loadPersistedMessages(shouldPersistHistory()),
 );
+const restoredSession = multiSessions.getActiveSession();
+const messages = ref<Message[]>(restoredSession?.messages.slice() ?? []);
+sessionTitle.value = restoredSession?.title ?? '';
 const renderAllMessages = ref(false);
-const { saveHistory, clearStoredHistory } = useChatHistoryPersistence(
-  messages,
-  shouldPersistHistory,
+const { trimMessagesForMemoryCap } = useMessageMemoryCap(messages, options, clearRenderCache, () =>
+  multiSessions.detachMemory(multiSessions.activeSessionId.value),
 );
-const { trimMessagesForMemoryCap } = useMessageMemoryCap(messages, options, clearRenderCache);
+trimMessagesForMemoryCap();
+
+function saveHistory() {
+  if (shouldPersistHistory()) multiSessions.updateActiveMessages(messages.value);
+}
+
+// Wait until a tab switch has replaced both the active ID and its messages.
+// A completed stream may leave the number of rows unchanged.
+watch([messages, () => messages.value.length, loading], saveHistory);
+onBeforeUnmount(saveHistory);
 
 const { displayOffset, displayedMessages, hiddenOlderCount, resetSearch } = useSessionSearch(
   messages,
@@ -861,6 +874,8 @@ function onPageHide() {
   closePanelOverlays();
   leaveKnowledge();
   clearPrivateResults();
+  saveHistory();
+  multiSessions.cleanup();
 }
 
 watch(
@@ -872,8 +887,9 @@ watch(
       removeTransientAssistantMessages();
       const last = messages.value[messages.value.length - 1];
       if (last?.role === 'assistant' && last.content.trim()) {
+        const warning = replyWarning(last, t.value);
         replyAnnouncement.queue(
-          last.content,
+          warning ? warning + ' ' + last.content : last.content,
           replyScopeAtStart,
           () => messages.value[messages.value.length - 1] === last,
         );
@@ -883,15 +899,11 @@ watch(
   { flush: 'sync' },
 );
 
-watch(
-  () => messages.value.length,
-  () => {
-    removeTransientAssistantMessages();
-    trimMessagesForMemoryCap();
-    scrollToBottom(false);
-    saveHistory();
-  },
-);
+watch([messages, () => messages.value.length], () => {
+  removeTransientAssistantMessages();
+  trimMessagesForMemoryCap();
+  scrollToBottom(false);
+});
 
 const {
   startNewSession,
@@ -910,7 +922,6 @@ const {
   maxRenderedMessages: MAX_RENDERED_MESSAGES,
   resetSearch,
   clearRenderCache,
-  clearStoredHistory,
   scrollToBottom,
   resetReplyAnnouncement: replyAnnouncement.reset,
 });
@@ -988,51 +999,53 @@ watch(selectedChatModel, (v) => {
   }
 });
 
+function failFileReply(reply: Message, message: string, discard = false) {
+  if (!discard && reply.content.trim()) {
+    reply.meta = { replyStatus: 'interrupted' };
+  } else {
+    reply.content = `${t.value.errorPrefix}: ${message}`;
+    reply.meta = { replyStatus: 'failed' };
+  }
+  reportAssistantError('file-upload', message);
+  emit('error', message);
+}
+
 async function runDirectFileQuestion(
   file: File,
   trimmedQ: string,
   controller: AbortController,
   current: () => boolean,
+  reply: Message,
 ) {
   const parsed = await readTextFileForDirectQa(file, trimmedQ || undefined);
   if (!current()) return;
   if (!parsed.ok) {
-    const content = `${t.value.errorPrefix}: ${parsed.error}`;
-    messages.value.push({ role: 'assistant', content, timestamp: Date.now() });
-    scrollToBottom(true);
-    reportAssistantError('file-upload', parsed.error);
-    emit('error', parsed.error);
+    failFileReply(reply, parsed.error);
     return;
   }
 
-  messages.value.push({ role: 'assistant', content: '', timestamp: Date.now() });
-  const reply = messages.value[messages.value.length - 1];
-  try {
-    for await (const chunk of streamDirectProviderChat(
-      activeProtocol.value,
-      effectiveBaseUrl.value,
-      {
-        action: 'chat',
-        text: parsed.promptText,
-        model: selectedChatModel.value.trim() || undefined,
-      },
-      effectiveToken.value || undefined,
-      controller.signal,
-      undefined,
-      effortForModel(selectedChatModel.value),
-    )) {
-      if (!current() || !messages.value.includes(reply)) return;
-      reply.content += chunk;
-      scrollToBottom(false);
-    }
-    if (current() && messages.value.includes(reply) && reply.content) {
-      emit('response', reply.content);
-    }
-  } finally {
-    if (!current()) {
-      const index = messages.value.indexOf(reply);
-      if (index >= 0) messages.value.splice(index, 1);
-    }
+  const answer = createAnswerBuffer();
+  for await (const chunk of streamDirectProviderChat(
+    activeProtocol.value,
+    effectiveBaseUrl.value,
+    {
+      action: 'chat',
+      text: parsed.promptText,
+      model: selectedChatModel.value.trim() || undefined,
+    },
+    effectiveToken.value || undefined,
+    controller.signal,
+    undefined,
+    effortForModel(selectedChatModel.value),
+  )) {
+    if (!current()) return;
+    reply.content = answer.push(chunk);
+    scrollToBottom(false);
+  }
+  if (current()) {
+    reply.content = answer.finish();
+    reply.meta = { replyStatus: 'complete' };
+    emit('response', reply.content);
   }
 }
 
@@ -1064,19 +1077,39 @@ async function submitPendingFileQuestion(file: File, questionText: string, repla
     original.content = displayUserText;
     original.contentArchive = undefined;
     original.request = { kind: 'file', question: trimmedQ };
+    multiSessions.detachMemory(multiSessions.activeSessionId.value);
     messages.value.splice(replayIndex + 1);
     clearRenderCache();
   }
   if (!sessionTitle.value) sessionTitle.value = file.name.slice(0, 20);
   multiSessions.updateActiveTitle(sessionTitle.value);
   loading.value = true;
+  messages.value.push({
+    role: 'assistant',
+    content: '',
+    timestamp: Date.now(),
+    meta: { replyStatus: 'streaming' },
+  });
+  const reply = messages.value[messages.value.length - 1];
   scrollToBottom(true);
   const controller = new AbortController();
   streamAbortController = controller;
-  const current = () => !controller.signal.aborted && scope === replyAnnouncement.scope();
+  const current = () =>
+    !controller.signal.aborted &&
+    scope === replyAnnouncement.scope() &&
+    messages.value.includes(reply);
   const stopWatch = watch(replyAnnouncement.scope, () => controller.abort(), { flush: 'sync' });
   function releaseFileRequest() {
     if (streamAbortController !== controller) return;
+    if (controller.signal.aborted && reply.meta?.replyStatus === 'streaming') {
+      if (controller.signal.reason === 'user-stop' && reply.content.trim()) {
+        reply.meta = { replyStatus: 'stopped' };
+      } else {
+        const index = messages.value.indexOf(reply);
+        if (index >= 0) messages.value.splice(index, 1);
+      }
+    }
+    if (messages.value.includes(reply)) trimMessagesForMemoryCap();
     streamAbortController = null;
     loading.value = false;
     scrollToBottom(false);
@@ -1087,7 +1120,7 @@ async function submitPendingFileQuestion(file: File, questionText: string, repla
     emit('send', { action: 'summarize', text: displayUserText });
     if (!current()) return;
     if (isDirectMode.value && !isRelayViaBackend.value) {
-      await runDirectFileQuestion(file, trimmedQ, controller, current);
+      await runDirectFileQuestion(file, trimmedQ, controller, current, reply);
       return;
     }
     const targetUrl = isRelayViaBackend.value ? effectiveBackendUrl.value : effectiveBaseUrl.value;
@@ -1116,32 +1149,16 @@ async function submitPendingFileQuestion(file: File, questionText: string, repla
       controller.signal,
     );
     if (!current()) return;
-    const content = res.success ? res.result! : `${t.value.errorPrefix}: ${res.error}`;
-    messages.value.push({ role: 'assistant', content, timestamp: Date.now() });
-    scrollToBottom(true);
-    if (res.success) {
-      emit('response', content);
-    } else {
-      reportAssistantError('file-upload', res.error || 'Unknown error');
-      emit('error', res.error || 'Unknown error');
-    }
+    if (!res.success) throw new AiAssistantApiError('File processing failed.', 200, res.errorCode);
+    const answer = createAnswerBuffer();
+    answer.push(typeof res.result === 'string' ? res.result : '');
+    reply.content = answer.finish();
+    reply.meta = { replyStatus: 'complete' };
+    emit('response', reply.content);
   } catch (e: unknown) {
-    if (!current() || (e instanceof Error && e.name === 'AbortError')) return;
-    const message = e instanceof Error ? e.message : String(e);
-    const errText = `${t.value.errorPrefix}: ${message}`;
-    const lastMsg = messages.value[messages.value.length - 1];
-    if (lastMsg && lastMsg.role === 'assistant' && !lastMsg.content) {
-      lastMsg.content = errText;
-    } else {
-      messages.value.push({
-        role: 'assistant',
-        content: errText,
-        timestamp: Date.now(),
-      });
-    }
-    scrollToBottom(true);
-    reportAssistantError('file-upload', message);
-    emit('error', message || 'Unknown error');
+    if (!current()) return;
+    const denied = e instanceof AiAssistantApiError && (e.status === 401 || e.status === 403);
+    failFileReply(reply, assistantFailureMessage(e, t.value), denied);
   } finally {
     stopWatch();
     controller.signal.removeEventListener('abort', releaseFileRequest);
@@ -1247,6 +1264,7 @@ const {
   loading,
   sessionTitle,
   activeSessionId: multiSessions.activeSessionId,
+  sessionMemory: multiSessions,
   getDatabaseScope: replyAnnouncement.scope,
   mode,
   targetLang,
@@ -1303,7 +1321,7 @@ watch(streamStartedAt, (v) => {
 const promptHistory = usePromptHistory({
   max: 50,
   storageKey: 'ai-assistant.prompt-history.v1',
-  canPersist: canShareStorage,
+  canPersist: shouldPersistHistory,
   shouldRemember: (prompt) => !isDatabaseQuestion(prompt) && !isDirectPageSnapshotRequest(prompt),
 });
 
@@ -1639,8 +1657,15 @@ function triggerClipboardFormFill() {
 }
 
 function fillFormFromMessage(globalIdx: number) {
-  if (!formAutoFillEnabled.value) return;
+  if (!formAutoFillEnabled.value || loading.value) return;
   const msg = messages.value[globalIdx];
+  if (
+    msg?.role !== 'assistant' ||
+    msg.meta?.historyScope === 'database' ||
+    isErrorMessage(msg) ||
+    (msg.meta?.replyStatus && msg.meta.replyStatus !== 'complete')
+  )
+    return;
   const text = msg?.contentArchive ?? msg?.content ?? '';
   if (!text.trim()) {
     showFormFillFailureToast('empty');

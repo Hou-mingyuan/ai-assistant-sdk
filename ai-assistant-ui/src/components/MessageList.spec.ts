@@ -30,6 +30,30 @@ function mountList(messages: Message[], overrides: Partial<Record<string, unknow
 }
 
 describe('MessageList', () => {
+  it('keeps stopped answers readable with a status and no form action', () => {
+    const wrapper = mountList(
+      [{ role: 'assistant', content: '金额 503.01 元', meta: { replyStatus: 'stopped' } }],
+      { formAutoFillEnabled: true },
+    );
+    expect(wrapper.get('.ai-bubble').text()).toBe('金额 503.01 元');
+    expect(wrapper.get('.ai-answer-interrupted[role="status"]').text()).toBe(
+      getMessages('en').answerStopped,
+    );
+    expect(wrapper.find('.ai-msg-form-fill').exists()).toBe(false);
+    expect(wrapper.find('.ai-msg-regenerate').exists()).toBe(true);
+  });
+  it('labels partial output and keeps the retry control separate from its original text', async () => {
+    const wrapper = mountList(
+      [{ role: 'assistant', content: '第 429 条', meta: { replyStatus: 'interrupted' } }],
+      { isErrorMessage: () => true, formAutoFillEnabled: true },
+    );
+    expect(wrapper.get('.ai-bubble').text()).toBe('第 429 条');
+    expect(wrapper.get('.ai-answer-interrupted[role="status"]').text()).toContain('incomplete');
+    expect(wrapper.find('.ai-msg-form-fill').exists()).toBe(false);
+    await wrapper.get('.ai-retry-btn').trigger('click');
+    expect(wrapper.emitted('retry-last-error')).toEqual([[0]]);
+  });
+
   it('renders user and assistant bubbles with streamlined metadata', () => {
     const wrapper = mountList([
       { role: 'user', content: 'hi', timestamp: Date.now() },

@@ -446,6 +446,8 @@ export interface Message {
   reactions?: { selected?: string; counts?: Record<string, number> };
   /** Lightweight runtime metadata for assistant responses. */
   meta?: {
+    /** Local stream outcome. Absent for older transcripts and host-supplied messages. */
+    replyStatus?: 'streaming' | 'complete' | 'failed' | 'interrupted' | 'stopped' | 'truncated';
     /** Explicit database turns are visible locally, never replayed as ordinary history. */
     historyScope?: 'database' | 'page';
     /** Local-only decision for resending the same question. */

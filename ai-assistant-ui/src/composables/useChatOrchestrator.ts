@@ -1,4 +1,4 @@
-import { nextTick, type Ref } from 'vue';
+import { nextTick, shallowRef, watch, type Ref } from 'vue';
 import type { Message } from '../types/message';
 
 /**
@@ -48,6 +48,9 @@ export function useChatOrchestrator(deps: UseChatOrchestratorDeps) {
 
   function isErrorMessage(msg: Message): boolean {
     if (msg.role !== 'assistant') return false;
+    if (msg.meta?.replyStatus) {
+      return msg.meta.replyStatus === 'failed' || msg.meta.replyStatus === 'interrupted';
+    }
     const prefixes = deps.errorPrefixes ?? DEFAULT_ERROR_PREFIXES;
     return prefixes.some((p) => msg.content.startsWith(p));
   }
@@ -73,6 +76,17 @@ export function useChatOrchestrator(deps: UseChatOrchestratorDeps) {
     regenerateAt(globalIdx);
   }
 
+  // A trimmed or regenerated conversation can reuse a row for an unrelated file.
+  const editingMessage = shallowRef<Message>();
+  watch(
+    () => (editingMessage.value ? deps.messages.value.indexOf(editingMessage.value) : -1),
+    (index) => {
+      if (index < 0) cancelEdit();
+      else deps.editingMsgIdx.value = index;
+    },
+    { flush: 'sync' },
+  );
+
   function startEdit(globalIdx: number) {
     if (deps.loading.value) return;
     const msg = deps.messages.value[globalIdx];
@@ -83,27 +97,31 @@ export function useChatOrchestrator(deps: UseChatOrchestratorDeps) {
         : msg.request?.kind === 'chat'
           ? (msg.request.payload.text ?? msg.content)
           : (msg.contentArchive ?? msg.content).replace(/^🖼️\s*/, '');
+    editingMessage.value = msg;
     deps.editingMsgIdx.value = globalIdx;
     deps.editingText.value = raw;
   }
 
   function cancelEdit() {
+    editingMessage.value = undefined;
     deps.editingMsgIdx.value = null;
     deps.editingText.value = '';
   }
 
   function confirmEditAndResend(globalIdx: number) {
     const newText = deps.editingText.value.trim();
-    if (!newText || deps.loading.value) return;
-    if (deps.submitEdit) {
-      if (deps.editingMsgIdx.value === globalIdx && deps.submitEdit(globalIdx, newText))
-        cancelEdit();
+    if (!newText || deps.loading.value || deps.editingMsgIdx.value !== globalIdx) return;
+    if (!editingMessage.value || deps.messages.value[globalIdx] !== editingMessage.value) {
+      cancelEdit();
       return;
     }
+    if (deps.submitEdit) {
+      if (deps.submitEdit(globalIdx, newText)) cancelEdit();
+      return;
+    }
+    cancelEdit();
     deps.messages.value.splice(globalIdx);
     deps.clearRenderCache();
-    deps.editingMsgIdx.value = null;
-    deps.editingText.value = '';
     deps.input.value = newText;
     nextTick(() => {
       void deps.send();

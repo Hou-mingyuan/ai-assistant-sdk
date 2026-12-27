@@ -1,5 +1,6 @@
 /** 对话历史 localStorage 持久化：消息变更时自动保存，支持清除。 */
 import type { Ref } from 'vue';
+import type { Message } from '../types/message';
 import { withoutPrivateTurns } from './privateDatabaseHistory';
 
 const DEFAULT_STORAGE_KEY = 'ai-assistant-history';
@@ -9,7 +10,7 @@ export interface PersistableChatMessage {
   role: 'user' | 'assistant';
   content: string;
   contentArchive?: string;
-  meta?: { historyScope?: 'database' | 'page' };
+  meta?: Pick<NonNullable<Message['meta']>, 'historyScope' | 'replyStatus'>;
 }
 
 function isValidMsg(o: unknown): o is PersistableChatMessage {
@@ -31,17 +32,23 @@ export function isAbortCancellationMessage(message: string): boolean {
   );
 }
 
+export function isLegacyAbortMessage(msg: PersistableChatMessage): boolean {
+  return (
+    msg.role === 'assistant' && !msg.meta?.replyStatus && isAbortCancellationMessage(msg.content)
+  );
+}
+
 export function pruneTransientAssistantMessages<T extends PersistableChatMessage>(
   messages: T[],
 ): T[] {
-  return messages.filter(
-    (msg) => !(msg.role === 'assistant' && isAbortCancellationMessage(msg.content)),
-  );
+  return messages.filter((msg) => !isLegacyAbortMessage(msg));
 }
 
 /** Filter persisted snapshots only; do not remove active streaming slots. */
 export function persistableChatHistory<T extends PersistableChatMessage>(messages: T[]): T[] {
-  return pruneTransientAssistantMessages(withoutPrivateTurns(messages));
+  return pruneTransientAssistantMessages(withoutPrivateTurns(messages)).filter(
+    (msg) => msg.role !== 'assistant' || msg.meta?.replyStatus !== 'streaming',
+  );
 }
 
 export function loadPersistedMessages(

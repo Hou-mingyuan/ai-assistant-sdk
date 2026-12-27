@@ -1,5 +1,6 @@
 package com.aiassistant.knowledge;
 
+import com.aiassistant.knowledge.grounding.KnowledgeCitationMismatchException;
 import com.aiassistant.service.llm.KnowledgeOutputLimitException;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.Map;
@@ -97,6 +98,19 @@ public final class KnowledgeAnswerController {
                                 "KNOWLEDGE_OUTPUT_LIMIT",
                                 "message",
                                 "The answer was cut short. Try asking about one item at a time."));
+    }
+
+    @ExceptionHandler(KnowledgeCitationMismatchException.class)
+    ResponseEntity<Map<String, Object>> citationMismatch() {
+        return ResponseEntity.status(HttpStatus.BAD_GATEWAY)
+                .body(
+                        Map.of(
+                                "status",
+                                502,
+                                "errorCode",
+                                "KNOWLEDGE_CITATION_MISMATCH",
+                                "message",
+                                "The citations could not be verified. Try asking about one item at a time."));
     }
 
     private static void checkQuestion(AnswerRequest body) {

@@ -645,7 +645,7 @@ describe('streamChat', () => {
 
   it('preserves token leading spaces (server emits spec data: <token> with one separator space)', async () => {
     /* 规范后端按 SSE 标准发 `data: <token>`，冒号后补**一个**分隔空格；token 自带的前导空格会再多
-     * 一个分隔空格（如 ` world` → `data:  world`）。parseSseDataEvent 用 `/^data:\s?/` 只剥掉这一个
+     * 一个分隔空格（如 ` world` → `data:  world`）。parseSseDataEvent 只剥掉这一个
      * 分隔空格，原样保留 token 自带空格，否则相邻 token 会粘连成 `Helloworld`，并破坏
      * `<artifact id=...>` 标签与英文/代码（中文无空格故此前未暴露）。本用例锁定该规范契约。 */
     mockFetch.mockResolvedValueOnce(
@@ -661,15 +661,39 @@ describe('streamChat', () => {
     expect(chunks.join('')).toBe('Hello world');
   });
 
-  it('yields trailing SSE data when stream ends without separator', async () => {
-    mockFetch.mockResolvedValueOnce(streamResponse(['data: trailing']));
+  it.each(['', 'data: 已收到\n\n'])(
+    'rejects an incomplete tail after %j without replay',
+    async (prefix) => {
+      mockFetch.mockResolvedValueOnce(
+        streamResponse([prefix, 'data: trailing'], { 'X-Request-Id': 'req-truncated' }),
+      );
+      const stream = useStreamWithFallback().streamWithFallback('/ai', { text: 'hi' });
+      if (prefix) await expect(stream.next()).resolves.toEqual({ done: false, value: '已收到' });
+      await expect(stream.next()).rejects.toMatchObject({
+        name: 'AiAssistantApiError',
+        status: 200,
+        errorCode: 'STREAM_INCOMPLETE',
+        requestId: 'req-truncated',
+      });
+      expect(mockFetch).toHaveBeenCalledOnce();
+      expect(wsStreamChat).not.toHaveBeenCalled();
+    },
+  );
 
-    const chunks = [];
-    for await (const chunk of streamChat('/ai', { action: 'chat', text: 'hi' })) {
-      chunks.push(chunk);
-    }
-
-    expect(chunks).toEqual(['trailing']);
+  it('prevents replay when a connection breaks midway through the first data event', async () => {
+    const response = streamResponse([]);
+    response.body
+      .getReader()
+      .read.mockResolvedValueOnce({
+        done: false,
+        value: new TextEncoder().encode('data: partial'),
+      })
+      .mockRejectedValueOnce(new TypeError('connection interrupted'));
+    mockFetch.mockResolvedValueOnce(response);
+    const stream = useStreamWithFallback().streamWithFallback('/ai', { text: 'hi' });
+    await expect(stream.next()).rejects.toMatchObject({ errorCode: 'STREAM_INCOMPLETE' });
+    expect(mockFetch).toHaveBeenCalledOnce();
+    expect(wsStreamChat).not.toHaveBeenCalled();
   });
 
   it('holds back database rows until a clean end and preserves a split CRLF', async () => {
@@ -958,6 +982,77 @@ describe('streamChat', () => {
     expect((await stream.return(undefined)).done).toBe(true);
     expect(reader.cancel).toHaveBeenCalledOnce();
   });
+
+  it.each([403, 429, 503])(
+    'keeps HTTP %d when the error stream breaks, without replay',
+    async (status) => {
+      const res = new Response(null, {
+        status,
+        headers: { 'Content-Type': 'text/event-stream', 'X-Request-Id': 'req-failed-body' },
+      });
+      vi.spyOn(res, 'text').mockRejectedValueOnce(new TypeError('network interrupted'));
+      mockFetch.mockResolvedValueOnce(res);
+      const { streamWithFallback } = useStreamWithFallback();
+      await expect(streamWithFallback('/ai', { text: 'hi' }).next()).rejects.toMatchObject({
+        name: 'AiAssistantApiError',
+        status,
+        requestId: 'req-failed-body',
+        message: expect.stringContaining('HTTP ' + status),
+      });
+      expect(mockFetch).toHaveBeenCalledOnce();
+      expect(wsStreamChat).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    [429, 'RATE_LIMITED', '503.01 元'],
+    [503, 'LLM_ERROR', '429 人'],
+    [400, 'VALIDATION_ERROR', 'input too large'],
+    [400, 'INVALID_UPSTREAM_CONFIG', 'Invalid upstream base URL'],
+    [403, 'SSRF_BLOCKED', 'Upstream unavailable'],
+  ] as const)(
+    'preserves both HTTP %d and the SSE code %s separately from the message',
+    async (status, errorCode, message) => {
+      mockFetch.mockResolvedValueOnce(
+        new Response('data: [' + errorCode + '] ' + message + '\r\n\r\n', {
+          status,
+          headers: {
+            'Content-Type': 'text/event-stream;charset=UTF-8',
+            'X-Request-Id': 'req-frame',
+          },
+        }),
+      );
+      await expect(streamChat('/ai', { text: 'hi' }).next()).rejects.toMatchObject({
+        name: 'AiAssistantApiError',
+        status,
+        errorCode,
+        message,
+        requestId: 'req-frame',
+      });
+    },
+  );
+
+  it.each(['text/event-stream', 'application/json'])(
+    'honours cancellation while reading a failed %s response',
+    async (type) => {
+      const controller = new AbortController();
+      const reason = new DOMException('User stopped', 'AbortError');
+      const res = new Response(null, { status: 503, headers: { 'Content-Type': type } });
+      vi.spyOn(res, type === 'text/event-stream' ? 'text' : 'json').mockImplementationOnce(
+        async () => {
+          controller.abort(reason);
+          throw new TypeError('network interrupted');
+        },
+      );
+      mockFetch.mockResolvedValueOnce(res);
+      const { streamWithFallback } = useStreamWithFallback();
+      await expect(
+        streamWithFallback('/ai', { text: 'hi' }, undefined, controller.signal).next(),
+      ).rejects.toBe(reason);
+      expect(mockFetch).toHaveBeenCalledOnce();
+      expect(wsStreamChat).not.toHaveBeenCalled();
+    },
+  );
 
   it('throws on failed streaming response', async () => {
     mockFetch.mockResolvedValueOnce({ ok: false, status: 503, statusText: 'Unavailable' });

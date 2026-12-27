@@ -609,15 +609,24 @@ public class LlmService {
                             imageDataList);
 
             if (memory != null && !DatabaseQuestions.matches(prepared)) {
-                StringBuilder fullResponse = new StringBuilder();
+                // Retrying the same publisher must not append an earlier, incomplete turn.
                 flux =
-                        flux.doOnNext(fullResponse::append)
-                                .doOnComplete(
-                                        () ->
-                                                recordToMemory(
-                                                        memory,
-                                                        userMessage,
-                                                        fullResponse.toString()));
+                        flux.transformDeferred(
+                                stream -> {
+                                    StringBuilder answer = new StringBuilder();
+                                    return stream.doOnNext(
+                                                    chunk -> {
+                                                        if (toolRegistry == null
+                                                                || !isToolProgress(chunk))
+                                                            answer.append(chunk);
+                                                    })
+                                            .doOnComplete(
+                                                    () ->
+                                                            recordToMemory(
+                                                                    memory,
+                                                                    userMessage,
+                                                                    answer.toString()));
+                                });
             }
             return flux.doFinally(signal -> releaseQuota(tenantId, reserved));
         } catch (Exception e) {
@@ -1249,34 +1258,44 @@ public class LlmService {
                                     imageDataList);
             Flux<String> filteredFlux =
                     responsePostProcessor.filterStream(rawFlux, effectiveModelId);
-            StringBuilder assembled = new StringBuilder();
             Flux<String> tracked =
                     filteredFlux
-                            .doOnNext(assembled::append)
-                            .doOnComplete(
-                                    () -> {
-                                        String full = assembled.toString();
-                                        if (memory != null
-                                                && !DatabaseQuestions.matches(ctx.userMessage())) {
-                                            recordToMemory(memory, userMessage, full);
-                                        }
-                                        emitAuditEvent(
-                                                operation,
-                                                effectiveModelId,
-                                                0,
-                                                full.length() / 4,
-                                                System.currentTimeMillis() - startedAt,
-                                                com.aiassistant.audit.AuditEvent.Outcome.SUCCESS);
+                            .transformDeferred(
+                                    stream -> {
+                                        StringBuilder assembled = new StringBuilder();
+                                        return stream.doOnNext(assembled::append)
+                                                .doOnComplete(
+                                                        () -> {
+                                                            String full = assembled.toString();
+                                                            if (memory != null
+                                                                    && !DatabaseQuestions.matches(
+                                                                            ctx.userMessage())) {
+                                                                recordToMemory(
+                                                                        memory, userMessage, full);
+                                                            }
+                                                            emitAuditEvent(
+                                                                    operation,
+                                                                    effectiveModelId,
+                                                                    0,
+                                                                    full.length() / 4,
+                                                                    System.currentTimeMillis()
+                                                                            - startedAt,
+                                                                    com.aiassistant.audit.AuditEvent
+                                                                            .Outcome.SUCCESS);
+                                                        })
+                                                .doOnError(
+                                                        err ->
+                                                                emitAuditEvent(
+                                                                        operation,
+                                                                        effectiveModelId,
+                                                                        0,
+                                                                        0,
+                                                                        System.currentTimeMillis()
+                                                                                - startedAt,
+                                                                        com.aiassistant.audit
+                                                                                .AuditEvent.Outcome
+                                                                                .ERROR));
                                     })
-                            .doOnError(
-                                    err ->
-                                            emitAuditEvent(
-                                                    operation,
-                                                    effectiveModelId,
-                                                    0,
-                                                    0,
-                                                    System.currentTimeMillis() - startedAt,
-                                                    com.aiassistant.audit.AuditEvent.Outcome.ERROR))
                             .doFinally(signal -> releaseQuota(tenantId, reserved));
             return tracked;
         } catch (RuntimeException e) {
@@ -1387,9 +1406,33 @@ public class LlmService {
         }
     }
 
+    private static boolean isToolProgress(String chunk) {
+        return (chunk.startsWith("\n\n<tool_call>") && chunk.endsWith("</tool_call>\n"))
+                || (chunk.startsWith("<tool_result name=\"")
+                        && chunk.endsWith("</tool_result>\n\n"));
+    }
+
+    // Providers may split a reasoning block across multiple transport chunks.
+    private static String withoutReasoning(String text) {
+        int start = text.indexOf("<think>");
+        if (start < 0) return text;
+        var out = new StringBuilder();
+        int offset = 0;
+        while (start >= 0) {
+            out.append(text, offset, start);
+            int end = text.indexOf("</think>", start + 7);
+            if (end < 0) return out.toString().strip();
+            offset = end + 8;
+            start = text.indexOf("<think>", offset);
+        }
+        return out.append(text, offset, text.length()).toString().strip();
+    }
+
     private void recordToMemory(
             ConversationMemory memory, String userMessage, String assistantMessage) {
-        if (memory == null) return;
+        if (memory == null || assistantMessage == null) return;
+        assistantMessage = withoutReasoning(assistantMessage);
+        if (assistantMessage.isBlank()) return;
         try {
             // Filter both sides before either one reaches a memory provider. A host interceptor
             // can add personal information after response filtering.

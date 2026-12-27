@@ -10,11 +10,16 @@ export interface SessionEntry {
   createdAt: number;
   /** H5: 收藏标记 - 真值时在 SessionsDrawer 顶部"Pinned"分组显示 */
   pinned?: boolean;
+  /** This local transcript diverged from any earlier server-side memory. */
+  memoryDetached?: true;
 }
 
 type SessionMessage = PersistableChatMessage & {
   feedback?: 'up' | 'down';
 };
+
+// The marker exists only on disk. The selection and transcript are one atomic write.
+type StoredSession = SessionEntry & { active?: true };
 
 const STORAGE_KEY = 'ai-assistant-sessions';
 const MAX_SESSIONS = 20;
@@ -24,11 +29,15 @@ function genId(): string {
 }
 
 // eslint-disable-next-line max-lines-per-function
-export function useMultiSession(storageKey = STORAGE_KEY, canPersist = () => true) {
+export function useMultiSession(
+  storageKey = STORAGE_KEY,
+  canPersist = () => true,
+  readLegacy?: () => SessionMessage[],
+) {
   const sessions = ref<SessionEntry[]>([]);
   const activeSessionId = ref('');
 
-  function isValidSession(o: unknown): o is SessionEntry {
+  function isValidSession(o: unknown): o is StoredSession {
     return (
       typeof o === 'object' &&
       o !== null &&
@@ -50,73 +59,81 @@ export function useMultiSession(storageKey = STORAGE_KEY, canPersist = () => tru
     return persistableChatHistory(messages.filter(isValidSessionMessage));
   }
 
-  function cleanSessions(input: SessionEntry[]): SessionEntry[] {
-    return input
-      .map((session) => ({
-        ...session,
-        title:
-          typeof session.title !== 'string' ||
-          isDatabaseQuestion(session.title) ||
-          session.messages.some(
-            (m) =>
-              isValidSessionMessage(m) &&
-              isPageTurn(m) &&
-              session.title.startsWith(m.content.slice(0, 20)),
-          )
-            ? ''
-            : session.title,
-        messages: cleanMessages(session.messages),
-      }))
-      .slice(0, MAX_SESSIONS);
+  function cleanSessions(input: StoredSession[]): SessionEntry[] {
+    return input.slice(0, MAX_SESSIONS).map(({ active: _active, ...session }) => ({
+      ...session,
+      title:
+        typeof session.title !== 'string' ||
+        isDatabaseQuestion(session.title) ||
+        session.messages.some(
+          (m) =>
+            isValidSessionMessage(m) &&
+            isPageTurn(m) &&
+            session.title.startsWith(m.content.slice(0, 20)),
+        )
+          ? ''
+          : session.title,
+      messages: cleanMessages(session.messages),
+    }));
+  }
+
+  function restoreLegacy() {
+    if (!readLegacy || !canPersist()) return;
+    const messages = cleanMessages(readLegacy());
+    if (!messages.length) return;
+    // Older widgets saved the visible transcript without a tab ID. Never attach
+    // it to a different conversation based on order, a shared title or length.
+    const serialized = JSON.stringify(messages);
+    const matches = sessions.value.filter((s) => JSON.stringify(s.messages) === serialized);
+    if (matches.length === 1) return matches[0].id;
+    // Leave the old key intact. Importing it must not evict another saved tab.
+    if (sessions.value.length >= MAX_SESSIONS) return;
+    const id = genId();
+    sessions.value.unshift({
+      id,
+      title: '',
+      messages,
+      createdAt: Date.now(),
+      memoryDetached: true,
+    });
+    return id;
   }
 
   function loadSessions() {
     if (typeof window === 'undefined') return;
+    let selected: string | undefined;
+    let scrub = false;
     try {
       const raw = canPersist() ? localStorage.getItem(storageKey) : null;
       if (raw) {
         const parsed = JSON.parse(raw);
         if (Array.isArray(parsed)) {
           const valid = parsed.filter(isValidSession);
+          const active = valid.slice(0, MAX_SESSIONS).filter((s) => s.active === true);
+          if (active.length === 1) selected = active[0].id;
           sessions.value = cleanSessions(valid);
-          if (
+          scrub =
             sessions.value.length !== parsed.length ||
             sessions.value.some(
               (session, i) =>
                 session.title !== valid[i].title ||
                 session.messages.length !== valid[i].messages.length,
-            )
-          ) {
-            try {
-              localStorage.setItem(storageKey, JSON.stringify(sessions.value));
-            } catch {
-              /* Ignore unavailable storage; never restore the private entries. */
-            }
-          }
+            );
         }
       }
     } catch {
       /* ignore */
     }
-    if (sessions.value.length === 0) {
-      createSession();
-    } else {
-      activeSessionId.value = sessions.value[0].id;
-    }
+    selected ??= restoreLegacy();
+    if (sessions.value.length === 0) return createSession();
+    activeSessionId.value = selected ?? sessions.value[0].id;
+    if (scrub) saveSessionsImmediate();
   }
 
   let saveTimer: ReturnType<typeof setTimeout> | null = null;
   function saveSessions() {
     if (saveTimer || !canPersist()) return;
-    saveTimer = setTimeout(() => {
-      saveTimer = null;
-      if (!canPersist()) return;
-      try {
-        localStorage.setItem(storageKey, JSON.stringify(cleanSessions(sessions.value)));
-      } catch {
-        /* ignore */
-      }
-    }, 300);
+    saveTimer = setTimeout(saveSessionsImmediate, 300);
   }
   function saveSessionsImmediate() {
     if (saveTimer) {
@@ -125,7 +142,10 @@ export function useMultiSession(storageKey = STORAGE_KEY, canPersist = () => tru
     }
     if (!canPersist()) return;
     try {
-      localStorage.setItem(storageKey, JSON.stringify(cleanSessions(sessions.value)));
+      const saved: StoredSession[] = cleanSessions(sessions.value);
+      const active = saved.find((s) => s.id === activeSessionId.value);
+      if (active) active.active = true;
+      localStorage.setItem(storageKey, JSON.stringify(saved));
     } catch {
       /* ignore */
     }
@@ -149,7 +169,9 @@ export function useMultiSession(storageKey = STORAGE_KEY, canPersist = () => tru
 
   function switchSession(id: string) {
     const found = sessions.value.find((s) => s.id === id);
-    if (found) activeSessionId.value = id;
+    if (!found || activeSessionId.value === id) return;
+    activeSessionId.value = id;
+    saveSessionsImmediate();
   }
 
   function deleteSession(id: string) {
@@ -164,6 +186,22 @@ export function useMultiSession(storageKey = STORAGE_KEY, canPersist = () => tru
 
   function getActiveSession(): SessionEntry | undefined {
     return sessions.value.find((s) => s.id === activeSessionId.value);
+  }
+
+  function detachMemory(id: string) {
+    const session = sessions.value.find((s) => s.id === id);
+    if (!session || session.memoryDetached) return;
+    session.memoryDetached = true;
+    saveSessionsImmediate();
+  }
+
+  function clearActiveSession() {
+    const session = getActiveSession();
+    if (!session) return;
+    session.messages = [];
+    session.title = '';
+    session.memoryDetached = true;
+    saveSessionsImmediate();
   }
 
   function updateActiveMessages(msgs: SessionEntry['messages']) {
@@ -211,13 +249,7 @@ export function useMultiSession(storageKey = STORAGE_KEY, canPersist = () => tru
     return forked;
   }
 
-  const cleanup = () => {
-    if (saveTimer) {
-      clearTimeout(saveTimer);
-      saveTimer = null;
-    }
-    saveSessionsImmediate();
-  };
+  const cleanup = saveSessionsImmediate;
   if (getCurrentInstance()) {
     onUnmounted(cleanup);
   }
@@ -231,6 +263,8 @@ export function useMultiSession(storageKey = STORAGE_KEY, canPersist = () => tru
     switchSession,
     deleteSession,
     getActiveSession,
+    clearActiveSession,
+    detachMemory,
     updateActiveMessages,
     updateActiveTitle,
     renameSession,

@@ -50,6 +50,7 @@ const zh = {
   cancelled: '已停止，问题已保留。',
   failure: '暂时无法查询，请稍后重试。',
   outputLimit: '回答太长，生成中断。已保留问题，可以分开提问或重试。',
+  citationMismatch: '引文和原文对不上，回答未展示。问题已保留，可修改后发送或重试。',
   denied: '登录或权限已变化，已清空本次问答。',
   invalid: '请检查问题和日期后再发送。',
   unavailable: '当前服务未启用知识问答。',
@@ -125,6 +126,8 @@ export const knowledgeLabels: Record<Locale, KnowledgeLabels> = {
     failure: 'Could not get an answer. Try again.',
     outputLimit:
       'The response hit its length limit. Your question is still here. Ask one part at a time or retry.',
+    citationMismatch:
+      'A quote did not match the source, so we didn’t show the answer. Your question is still here. Edit and send it or retry.',
     denied: 'Access changed. This conversation has been cleared.',
     invalid: 'Check your question and date.',
     unavailable: 'Knowledge answers are unavailable on this service.',
@@ -198,6 +201,8 @@ export const knowledgeLabels: Record<Locale, KnowledgeLabels> = {
     failure: '回答できません。再試行してください。',
     outputLimit:
       '回答が長さの上限に達しました。質問は入力欄に残っています。分けて質問するか、再試行してください。',
+    citationMismatch:
+      '引用が原文と一致しないため、回答を表示しませんでした。質問は入力欄に残っています。編集して送信するか、再試行してください。',
     denied: '権限が変わったため会話を消去しました。',
     invalid: '質問と日付を確認してください。',
     unavailable: 'ナレッジ機能が無効です。',
@@ -271,6 +276,8 @@ export const knowledgeLabels: Record<Locale, KnowledgeLabels> = {
     failure: '답변을 받지 못했습니다. 다시 시도하세요.',
     outputLimit:
       '답변이 길이 제한에 도달했습니다. 입력한 질문은 그대로입니다. 질문을 나누거나 다시 시도하세요.',
+    citationMismatch:
+      '인용문이 원문과 일치하지 않아 답변을 표시하지 않았습니다. 질문은 입력란에 남아 있습니다. 수정해서 보내거나 다시 시도하세요.',
     denied: '권한이 변경되어 대화가 삭제되었습니다.',
     invalid: '질문과 날짜를 확인하세요.',
     unavailable: '지식 검색을 사용할 수 없습니다.',

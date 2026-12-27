@@ -57,6 +57,10 @@ export interface I18nMessages {
   noResponse: string;
   /** 错误前缀，后接技术信息 */
   errorPrefix: string;
+  answerInterrupted?: string;
+  answerTruncated?: string;
+  answerStopped?: string;
+  chatAccessDenied?: string;
   serviceBusyError: string;
   serviceUnavailableError: string;
   serviceGenericError: string;
