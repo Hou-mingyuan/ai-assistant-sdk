@@ -15,6 +15,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.core.io.buffer.DefaultDataBufferFactory;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -296,6 +299,177 @@ class DirectUpstreamRelayClientTest {
                         () -> errorClient.complete(secretTarget, null, "hi", List.of(), List.of()));
         assertFalse(err.getMessage().contains("sk-must-not-leak"));
         assertTrue(err.getMessage().contains("401"));
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = '|',
+            value = {
+                "openai|{\"choices\":[{\"message\":{\"content\":\"503.0\"},\"finish_reason\":\"length\"}]}",
+                "openai|{\"choices\":[{\"message\":{\"content\":\"503.0\"},\"finish_reason\":\"content_filter\"}]}",
+                "openai|{\"choices\":[{\"message\":{\"reasoning_content\":\"503.0\"}}]}",
+                "openai|{\"choices\":[{\"message\":{\"content\":\"503.0\"}}]}{}",
+                "openai|{\"choices\":[{\"message\":{\"content\":\"503.0\"},\"finish_reason\":\"length\",\"finish_reason\":\"stop\"}]}",
+                "openai-responses|{\"status\":\"incomplete\",\"output\":[{\"content\":[{\"type\":\"output_text\",\"text\":\"503.0\"}]}]}",
+                "openai-responses|{\"status\":\"completed\",\"output\":[{\"status\":\"incomplete\",\"content\":[{\"type\":\"output_text\",\"text\":\"503.0\"}]}]}",
+                "openai-responses|{\"output\":[{\"content\":[{\"type\":\"output_text\",\"text\":true}]}]}",
+                "anthropic|{\"stop_reason\":\"max_tokens\",\"content\":[{\"type\":\"text\",\"text\":\"503.0\"}]}",
+                "anthropic|{\"stop_reason\":\"model_context_window_exceeded\",\"content\":[{\"type\":\"text\",\"text\":\"503.0\"}]}",
+                "anthropic|{\"content\":[{\"type\":\"thinking\",\"thinking\":\"503.0\"}]}",
+                "gemini|{\"candidates\":[{\"finishReason\":\"MAX_TOKENS\",\"content\":{\"parts\":[{\"text\":\"503.0\"}]}}]}",
+                "gemini|{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"503.0\"},{\"text\":true}]}}]}",
+                "gemini|{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"503.0\",\"thought\":true}]}}]}"
+            })
+    void rejectsIncompleteOrInvalidBlockingAnswer(String protocol, String body) {
+        var client =
+                clientWith(req -> jsonResponse(HttpStatus.OK, body), new AiAssistantProperties());
+        var failure =
+                assertThrows(
+                        IllegalStateException.class,
+                        () ->
+                                client.complete(
+                                        target(protocol), "", "amount", List.of(), List.of()));
+        assertFalse(failure.toString().contains("503.0"));
+        assertNull(failure.getCause());
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = '|',
+            value = {
+                "openai|{\"choices\":[{\"finish_reason\":\"stop\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"ok\"}]}}]}",
+                "openai-responses|{\"status\":\"completed\",\"output\":[{\"type\":\"message\",\"content\":[{\"type\":\"refusal\",\"refusal\":\"ok\"}]}]}",
+                "anthropic|{\"stop_reason\":\"stop_sequence\",\"content\":[{\"type\":\"text\",\"text\":\"ok\"}]}",
+                "gemini|{\"candidates\":[{\"finishReason\":\"STOP\",\"content\":{\"parts\":[{\"text\":\"ok\"}]}},{\"finishReason\":\"MAX_TOKENS\"}]}"
+            })
+    void preservesCompleteAnswersIncludingResponsesRefusal(String protocol, String body) {
+        var client =
+                clientWith(req -> jsonResponse(HttpStatus.OK, body), new AiAssistantProperties());
+        assertEquals("ok", client.complete(target(protocol), "", "question", List.of(), List.of()));
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = '|',
+            value = {
+                "openai|{\"choices\":[{\"delta\":{\"content\":\"9\"},\"finish_reason\":\"length\"}]}",
+                "openai|{\"choices\":[{\"finish_reason\":\"content_filter\"}]}",
+                "openai|{\"choices\":[{\"delta\":{\"content\":42}}]}",
+                "openai|{\"choices\":[{\"finish_reason\":\"length\",\"finish_reason\":\"stop\"}]}",
+                "openai-responses|{\"type\":\"response.incomplete\"}",
+                "openai-responses|{\"type\":\"response.completed\",\"response\":{\"status\":\"incomplete\"}}",
+                "openai-responses|{\"type\":\"response.output_item.done\",\"item\":{\"status\":\"incomplete\"}}",
+                "openai-responses|{\"type\":\"response.output_text.delta\",\"delta\":false}",
+                "anthropic|{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"max_tokens\"}}",
+                "anthropic|{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"model_context_window_exceeded\"}}",
+                "anthropic|{\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":9}}",
+                "gemini|{\"candidates\":[{\"finishReason\":\"MAX_TOKENS\"}]}",
+                "gemini|{\"candidates\":[{\"finishReason\":\"SAFETY\",\"content\":{\"parts\":[{\"text\":\"9\"}]}}]}",
+                "gemini|{\"candidates\":[{\"content\":{\"parts\":[{\"text\":true}]}}]}"
+            })
+    void lateProviderFailureNeverCompletesOrEmitsTheBadFrame(String protocol, String tail) {
+        assertInterrupted(protocol, data(tail));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"openai", "openai-responses", "anthropic", "gemini"})
+    void malformedOrErrorFrameAfterTextIsTerminal(String protocol) {
+        assertInterrupted(protocol, "data: {\"text\":\"private");
+        assertInterrupted(protocol, data("{} private"));
+        assertInterrupted(protocol, data("{}"));
+        assertInterrupted(protocol, data("[DONE]") + data("{\"error\":{\"message\":\"private\"}}"));
+        assertInterrupted(protocol, data("{\"error\":{\"message\":\"private\"}}"));
+        assertInterrupted(protocol, "event: error\ndata: {\"message\":\"private\"}\n\n");
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = '|',
+            value = {
+                "openai|{\"choices\":[{\"delta\":{\"reasoning_content\":\"private\"}}]}",
+                "openai-responses|{\"type\":\"response.output_text.delta\",\"delta\":\" \"}",
+                "anthropic|{\"type\":\"content_block_delta\",\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"private\"}}",
+                "gemini|{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"private\",\"thought\":true}]}}]}"
+            })
+    void thinkingAndWhitespaceDoNotCountAsAnAnswer(String protocol, String frame) {
+        var client =
+                clientWith(
+                        req -> sseResponse(data(frame), data("[DONE]")),
+                        new AiAssistantProperties());
+        assertThrows(
+                IllegalStateException.class,
+                () ->
+                        client.stream(target(protocol), "", "amount", List.of(), List.of())
+                                .blockLast());
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = '|',
+            value = {
+                "openai|{\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}",
+                "openai-responses|{\"type\":\"response.completed\",\"response\":{\"status\":\"completed\"}}",
+                "anthropic|{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"}}",
+                "gemini|{\"candidates\":[{\"finishReason\":\"STOP\"}]}"
+            })
+    void keepsNormalFinishMetadataAndHeartbeats(String protocol, String tail) {
+        // A few compatible providers close directly after a valid JSON event.
+        var compatible =
+                clientWith(
+                        req -> sseResponse(prefix(protocol).stripTrailing()),
+                        new AiAssistantProperties());
+        assertEquals(
+                List.of("503.0"),
+                compatible.stream(target(protocol), "", "amount", List.of(), List.of())
+                        .collectList()
+                        .block());
+        var client =
+                clientWith(
+                        req -> sseResponse(": heartbeat\n\n", prefix(protocol), data(tail)),
+                        new AiAssistantProperties());
+        assertEquals(
+                List.of("503.0"),
+                client.stream(target(protocol), "", "amount", List.of(), List.of())
+                        .collectList()
+                        .block());
+    }
+
+    private static void assertInterrupted(String protocol, String tail) {
+        var client =
+                clientWith(req -> sseResponse(prefix(protocol), tail), new AiAssistantProperties());
+        List<String> seen = new ArrayList<>();
+        var failure =
+                assertThrows(
+                        IllegalStateException.class,
+                        () ->
+                                client.stream(target(protocol), "", "amount", List.of(), List.of())
+                                        .doOnNext(seen::add)
+                                        .blockLast());
+        assertEquals(List.of("503.0"), seen);
+        assertFalse(failure.toString().contains("private"));
+        assertNull(failure.getCause());
+    }
+
+    private static String prefix(String protocol) {
+        return data(
+                switch (protocol) {
+                    case "openai-responses" ->
+                            "{\"type\":\"response.output_text.delta\",\"delta\":\"503.0\"}";
+                    case "anthropic" ->
+                            "{\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"503.0\"}}";
+                    case "gemini" ->
+                            "{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"503.0\"}]}}]}";
+                    default ->
+                            "{\"choices\":[{\"delta\":{\"content\":\"503.0\"},\"finish_reason\":null}]}";
+                });
+    }
+
+    private static String data(String json) {
+        return "data: " + json + "\n\n";
+    }
+
+    private static UpstreamTarget target(String protocol) {
+        return new UpstreamTarget(protocol, PUBLIC_V1, "test-key", "model");
     }
 
     private static Mono<ClientResponse> jsonResponse(HttpStatus status, String json) {

@@ -33,6 +33,8 @@ public class AiAssistantClient {
     private static final Pattern SAFE_TENANT_ID = Pattern.compile("[a-zA-Z0-9_.:-]{1,64}");
     private static final Pattern DATABASE_COMMAND =
             Pattern.compile("(?iuU)^\\s*(?:/db(?=\\s|$)|查(?:测试库|数据库|库))");
+    private static final Pattern STREAM_ERROR =
+            Pattern.compile("\\[([A-Z_]*ERROR|RATE_LIMITED|TIMEOUT|QUOTA_EXCEEDED)]");
     private static final int MAX_QUERY_CHARS = 3_000_000;
 
     private final String baseUrl;
@@ -107,6 +109,11 @@ public class AiAssistantClient {
         return readResult(resp);
     }
 
+    /**
+     * Delivers complete SSE events as they arrive. If the stream ends inside a data event, earlier
+     * chunks may already be visible, but the call fails with {@code STREAM_INCOMPLETE}. Database
+     * queries hold all rows until the stream ends successfully.
+     */
     public void chatStream(String text, Consumer<String> onChunk) throws Exception {
         chatStream(text, null, null, onChunk);
     }
@@ -145,24 +152,39 @@ public class AiAssistantClient {
                 new BufferedReader(
                         new InputStreamReader(response.body(), StandardCharsets.UTF_8))) {
             StringBuilder eventData = new StringBuilder();
+            boolean partialDataField = false;
             String line;
             while ((line = reader.readLine()) != null) {
                 if (call != null) call.check();
                 if (line.isEmpty()) {
-                    if (dispatchSseEvent(eventData, deliver, id) && !query) break;
-                } else if (line.startsWith("data:")) {
+                    partialDataField = false;
+                    String data = takeSseData(eventData, id);
+                    if (data == null) continue;
+                    if ("[DONE]".equals(data)) {
+                        if (!query) break;
+                    } else {
+                        deliver.accept(data);
+                    }
+                } else if (line.equals("data") || line.startsWith("data:")) {
                     // A blank data line still contributes a newline, even at the start.
                     eventData.append(parseSseDataLine(line)).append('\n');
                     if (query && (long) result.length() + eventData.length() > MAX_QUERY_CHARS + 1L)
                         throw new ApiException(
                                 200, "DATABASE_TOO_LARGE", "Query result too large.", "", id);
+                } else if ("data".startsWith(line)) {
+                    // An unfinished event can end in the middle of the next data field name.
+                    partialDataField = true;
                 }
             }
-            if (!eventData.isEmpty()) {
-                // Dispatch to the private buffer first to retain a trailing typed error.
-                if (!dispatchSseEvent(eventData, deliver, id) && query)
-                    throw new ApiException(
-                            200, "DATABASE_INCOMPLETE", "Incomplete query result.", "", id);
+            // Preserve a typed error or an exact [DONE] marker, but never publish a partial event.
+            String tail = takeSseData(eventData, id);
+            if (partialDataField || (tail != null && !"[DONE]".equals(tail))) {
+                throw new ApiException(
+                        200,
+                        query ? "DATABASE_INCOMPLETE" : "STREAM_INCOMPLETE",
+                        query ? "Incomplete query result." : "Incomplete chat stream.",
+                        "",
+                        id);
             }
         }
         if (query && !result.isEmpty()) onChunk.accept(result.toString());
@@ -245,33 +267,26 @@ public class AiAssistantClient {
         return headers == null ? null : headers.firstValue("X-Request-Id").orElse(null);
     }
 
-    private static boolean dispatchSseEvent(
-            StringBuilder eventData, Consumer<String> onChunk, String requestId) {
+    private static String takeSseData(StringBuilder eventData, String requestId) {
         if (eventData.isEmpty()) {
-            return false;
+            return null;
         }
         String data = eventData.substring(0, eventData.length() - 1);
         eventData.setLength(0);
-        if ("[DONE]".equals(data)) {
-            return true;
-        }
-        if (data.startsWith("[") && data.contains("]")) {
-            int markerEnd = data.indexOf(']');
-            String code = data.substring(1, markerEnd);
-            if (code.endsWith("ERROR")
-                    || "RATE_LIMITED".equals(code)
-                    || "TIMEOUT".equals(code)
-                    || "QUOTA_EXCEEDED".equals(code)
-                    || "VALIDATION_ERROR".equals(code)) {
-                String message = data.substring(markerEnd + 1).trim();
-                throw new ApiException(200, code, message, data, requestId);
+        if (data.startsWith("[")) {
+            var marker = STREAM_ERROR.matcher(data);
+            if (marker.lookingAt()) {
+                String code = marker.group(1);
+                String message = data.substring(marker.end()).trim();
+                throw new ApiException(
+                        200, code, message.isEmpty() ? code : message, data, requestId);
             }
         }
-        onChunk.accept(data);
-        return false;
+        return data;
     }
 
     private static String parseSseDataLine(String line) {
+        if (line.equals("data")) return "";
         String data = line.substring(5);
         return data.startsWith(" ") ? data.substring(1) : data;
     }

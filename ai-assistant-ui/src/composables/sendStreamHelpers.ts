@@ -8,6 +8,8 @@
  * (including the spec) keep working unchanged.
  */
 import type { I18nMessages } from '../utils/i18n';
+import { AiAssistantApiError, API_REDIRECT_BLOCKED } from '../utils/apiErrors';
+import { API_REDIRECT_MESSAGE } from '../utils/backendFetch';
 import {
   extractThinking,
   extractToolCalls,
@@ -92,7 +94,7 @@ export function stripInternalToolTrace(message: string): string {
       .trim();
     const isToolTrace =
       /^>\s*(?:🔧|🛠|⚙️)?\s*\*\*?cap_[\w-]+\*\*?/i.test(trimmed) ||
-      /^>\s*(?:✅|✓)\s*/i.test(trimmed) ||
+      /^>\s*(?:✅|✓)\s*[*`]*cap_[\w-]+/i.test(trimmed) ||
       /^```?\s*cap_[\w-]+/i.test(trimmed) ||
       /^cap_[\w-]+\s*(?:\(|\{|\[|$)/i.test(trimmed) ||
       /^`?cap_[\w-]+`?\s*(?:\(|\{|\[|$)/i.test(trimmed) ||
@@ -151,30 +153,84 @@ export function normalizeAssistantServiceError(message: string, t: I18nMessages)
   return message;
 }
 
-/** Treat user-initiated stops plus `AbortError` / abort signals as cancellation. */
+/** HTTP status and protocol codes take precedence over the text of a diagnostic. */
+export function assistantFailureMessage(error: unknown, t: I18nMessages): string {
+  if (!(error instanceof AiAssistantApiError)) {
+    const raw = error instanceof Error ? error.message : String(error);
+    const friendly = normalizeAssistantServiceError(raw, t);
+    return friendly && friendly !== raw ? friendly : t.serviceGenericError;
+  }
+  if (error.status === 429) return t.serviceBusyError;
+  if (error.status === 503) return t.serviceUnavailableError;
+  if (error.status === 401 || error.status === 403)
+    return t.chatAccessDenied ?? t.serviceGenericError;
+  if (error.status >= 500) return t.serviceGenericError;
+  switch (error.errorCode) {
+    case API_REDIRECT_BLOCKED:
+      return API_REDIRECT_MESSAGE;
+    case 'DATABASE_PERMISSION_ERROR':
+      return t.chatAccessDenied ?? t.serviceGenericError;
+    case 'DATABASE_INCOMPLETE':
+      return t.database?.incomplete ?? t.serviceGenericError;
+    case 'DATABASE_TOO_LARGE':
+      return t.database?.oversized ?? t.serviceGenericError;
+    case 'RATE_LIMITED':
+      return t.serviceBusyError;
+    case 'EMPTY_RESPONSE':
+      return t.noResponse;
+    case 'STREAM_INCOMPLETE':
+    case 'TIMEOUT':
+      return t.connectionLostError;
+    case 'LLM_ERROR': {
+      const status = /^Upstream \S+ request failed \((\d{3})\)/.exec(error.message)?.[1];
+      if (status === '429') return t.serviceBusyError;
+      if (status === '503') return t.serviceUnavailableError;
+      return t.serviceGenericError;
+    }
+    default:
+      return t.serviceGenericError;
+  }
+}
+
+/** A protocol error remains a failure even when its diagnostic mentions an abort. */
 export function isAssistantAbortError(error: unknown, streamStoppedByUser: boolean): boolean {
   if (streamStoppedByUser) return true;
-  if (error instanceof DOMException && error.name === 'AbortError') return true;
-  if (error instanceof Error) {
-    const raw = `${error.name} ${error.message}`.toLowerCase();
-    return raw.includes('abort') || raw.includes('signal is aborted');
-  }
-  return String(error).toLowerCase().includes('abort');
+  if (error instanceof AiAssistantApiError) return false;
+  if ((error instanceof DOMException || error instanceof Error) && error.name === 'AbortError')
+    return true;
+  const raw = error instanceof Error ? error.message : String(error);
+  return (
+    isAbortCancellationMessage(raw) || /^(?:request )?aborted(?: by user)?[.!]?$/i.test(raw.trim())
+  );
 }
 
-/** Pipeline: translate-service-error → strip-tool-trace, keep empties as-is. */
-export function sanitizeAssistantContent(message: string, t: I18nMessages): string {
-  const normalized = normalizeAssistantServiceError(message, t);
-  if (!normalized.trim()) return normalized;
-  return stripInternalToolTrace(normalized);
+/** The transport has already separated errors from successful response text. */
+export function sanitizeAssistantContent(message: string): string {
+  return stripInternalToolTrace(message);
 }
 
-/** True iff the sanitised body has any non-whitespace character. */
-export function hasVisibleAssistantContent(message: string, t: I18nMessages): boolean {
-  const sanitized = sanitizeAssistantContent(message || '', t);
+/** Reasoning, tool metadata and whitespace alone are not an answer. */
+export function hasVisibleAssistantContent(message: string, streaming = false): boolean {
+  const sanitized = sanitizeAssistantContent(message || '');
   const { content: afterThink } = extractThinking(sanitized);
   const { content: afterTools } = extractToolCalls(afterThink);
   const { content: afterSteps } = extractAgentSteps(afterTools);
   const { content, artifacts } = extractArtifacts(afterSteps);
-  return content.trim().length > 0 || artifacts.length > 0;
+  if (streaming && content && !artifacts.length) {
+    const prefix = content.trim().toLowerCase();
+    if (
+      [
+        '<think>',
+        '<tool_call>',
+        '<tool_result>',
+        '<agent_step',
+        '<artifact',
+        '> 🔧 **cap_',
+        '> ✅',
+      ].some((tag) => tag.startsWith(prefix))
+    )
+      return false;
+    if (/^<(?:agent_step|artifact|tool_result)\s+[^>]*$/.test(prefix)) return false;
+  }
+  return content.trim().length > 0 || artifacts.some((artifact) => !!artifact.content.trim());
 }

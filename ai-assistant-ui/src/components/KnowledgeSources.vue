@@ -36,6 +36,12 @@
         <span class="ai-kb-number">{{ index + 1 }}</span>
         <span class="ai-kb-name" :title="source.sourceName">{{ source.sourceName }}</span>
         <span class="ai-kb-locator">{{ location(source) }}</span>
+        <span
+          v-if="result.groundingStatus === 'evidence_provided_unverified'"
+          class="ai-kb-inspect"
+        >
+          {{ copy.inspect }}
+        </span>
         <AssistantIcon name="chevron-down" :size="14" />
       </summary>
       <div
@@ -321,3 +327,24 @@ function reveal(e: Event) {
     );
 }
 </script>
+
+<style scoped>
+.ai-kb-inspect {
+  flex: none;
+  color: var(--dock-accent);
+  font-size: 12px;
+  font-weight: 600;
+}
+.ai-kb-source summary:has(.ai-kb-inspect) {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  grid-auto-flow: column;
+  row-gap: 0;
+}
+.ai-kb-source summary:has(.ai-kb-inspect) > :is(.ai-kb-number, .ai-kb-inspect, svg) {
+  grid-row: span 2;
+}
+.ai-kb-source summary:has(.ai-kb-inspect) .ai-kb-locator {
+  max-width: none;
+}
+</style>

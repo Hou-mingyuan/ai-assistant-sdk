@@ -2,7 +2,7 @@ import { type ComputedRef, type Ref } from 'vue';
 import type { I18nMessages } from '../utils/i18n';
 import type { Message } from '../types/message';
 import { highlightSearchInHtml } from './useSessionSearch';
-import { isAbortCancellationMessage } from './useChatHistoryPersistence';
+import { isLegacyAbortMessage } from './useChatHistoryPersistence';
 
 /** Minimal HTML escaping (ampersand + angle brackets) for the streaming-plain fast path. */
 export function escapeHtmlLite(s: string): string {
@@ -32,8 +32,13 @@ export function useBubbleRenderer(deps: UseBubbleRendererOptions) {
     searchRegex,
   } = deps;
 
-  function renderBubble(content: string, globalIdx: number, isStreamingLast: boolean): string {
-    const sanitized = sanitizeAssistantContent(content);
+  function renderBubble(
+    content: string,
+    globalIdx: number,
+    isStreamingLast: boolean,
+    role: Message['role'] = 'assistant',
+  ): string {
+    const sanitized = role === 'user' ? content : sanitizeAssistantContent(content);
     let html: string;
     if (isStreamingLast && sanitized.length > 200) {
       html =
@@ -54,12 +59,8 @@ export function useBubbleRenderer(deps: UseBubbleRendererOptions) {
     return html;
   }
 
-  function isTransientAbortAssistantMessage(msg: Message): boolean {
-    return msg.role === 'assistant' && isAbortCancellationMessage(msg.content);
-  }
-
   return {
     renderBubble,
-    isTransientAbortAssistantMessage,
+    isTransientAbortAssistantMessage: isLegacyAbortMessage,
   };
 }

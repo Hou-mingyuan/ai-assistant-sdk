@@ -10,6 +10,7 @@ vi.mock('../utils/wsChat', () => ({
 }));
 
 import { streamChat } from '../utils/api';
+import { AiAssistantApiError } from '../utils/apiErrors';
 import { wsStreamChat } from '../utils/wsChat';
 
 const mockedStreamChat = vi.mocked(streamChat);
@@ -20,6 +21,101 @@ async function collectAsync(gen: AsyncGenerator<string>): Promise<string[]> {
   for await (const c of gen) chunks.push(c);
   return chunks;
 }
+
+async function* interrupted(error: Error, ...chunks: string[]): AsyncGenerator<string> {
+  yield* chunks;
+  throw error;
+}
+
+describe('stream replay boundaries', () => {
+  const request = { text: '预算是多少？' };
+  beforeEach(() => {
+    mockedStreamChat.mockReset();
+    mockedWsStreamChat.mockReset();
+  });
+
+  it.each(['首段', ' ', ''])('does not switch to WS after SSE has yielded %j', async (chunk) => {
+    const error = new TypeError('connection interrupted');
+    mockedStreamChat.mockReturnValueOnce(interrupted(error, chunk));
+    const stream = useStreamWithFallback().streamWithFallback('/ai', request);
+    await expect(stream.next()).resolves.toEqual({ done: false, value: chunk });
+    await expect(stream.next()).rejects.toBe(error);
+    expect(mockedWsStreamChat).not.toHaveBeenCalled();
+    expect(mockedStreamChat).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['fallback', 'preferred'])('never replays interrupted %s WS content', async (mode) => {
+    const error = new Error('WebSocket connection error');
+    const { streamWithFallback, preferredProtocol } = useStreamWithFallback();
+    if (mode === 'preferred') preferredProtocol.value = 'ws';
+    else mockedStreamChat.mockReturnValueOnce(interrupted(new TypeError('Failed to fetch')));
+    mockedWsStreamChat.mockReturnValueOnce(interrupted(error, '预算 503.01 元'));
+    const stream = streamWithFallback('/ai', request);
+    await expect(stream.next()).resolves.toEqual({ done: false, value: '预算 503.01 元' });
+    await expect(stream.next()).rejects.toBe(error);
+    expect(mockedStreamChat).toHaveBeenCalledTimes(mode === 'preferred' ? 0 : 1);
+    expect(mockedWsStreamChat).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    new AiAssistantApiError('HTTP 503', 503),
+    new AiAssistantApiError('connection rate exceeded', 429),
+    new AiAssistantApiError('network denied', 403),
+    new AiAssistantApiError('connection refused', 200, 'DATABASE_PERMISSION_ERROR'),
+    new AiAssistantApiError('Failed to fetch', 200, 'RATE_LIMITED'),
+    new AiAssistantApiError('HTTP 500', 200, 'LLM_ERROR'),
+  ])(
+    'propagates an API result even if the text sounds like a network issue (%s)',
+    async (error) => {
+      mockedStreamChat.mockReturnValueOnce(interrupted(error));
+      await expect(useStreamWithFallback().streamWithFallback('/ai', request).next()).rejects.toBe(
+        error,
+      );
+      expect(mockedStreamChat).toHaveBeenCalledTimes(1);
+      expect(mockedWsStreamChat).not.toHaveBeenCalled();
+    },
+  );
+
+  it('does not try SSE again after an explicit WS service error', async () => {
+    const error = new AiAssistantApiError('connection limit', 0, 'WS_ERROR');
+    mockedStreamChat.mockReturnValueOnce(interrupted(new TypeError('Failed to fetch')));
+    mockedWsStreamChat.mockReturnValueOnce(interrupted(error));
+    await expect(useStreamWithFallback().streamWithFallback('/ai', request).next()).rejects.toBe(
+      error,
+    );
+    expect(mockedStreamChat).toHaveBeenCalledTimes(1);
+    expect(mockedWsStreamChat).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    { text: '/db 查本月费用' },
+    { text: '查库 华东' },
+    { text: '查数据库 429 人', action: 'chat' as const },
+    { text: '请说明', pageContext: '本轮已确认的资料' },
+  ])('keeps private turns on SSE even after a WS preference change ($text)', async (payload) => {
+    const { streamWithFallback, preferredProtocol } = useStreamWithFallback('wss://ws.invalid/alt');
+    for (const choice of ['sse', 'ws'] as const) {
+      preferredProtocol.value = choice;
+      const error = new TypeError('Failed to fetch');
+      mockedStreamChat.mockReturnValueOnce(interrupted(error));
+      await expect(streamWithFallback('/ai', payload).next()).rejects.toBe(error);
+    }
+    expect(mockedStreamChat).toHaveBeenCalledTimes(2);
+    expect(mockedWsStreamChat).not.toHaveBeenCalled();
+  });
+
+  it('keeps an upstream request on SSE with the declared tenant even when WS is preferred', async () => {
+    const { streamWithFallback, preferredProtocol } = useStreamWithFallback();
+    preferredProtocol.value = 'ws';
+    const upstream = { protocol: 'openai' as const, baseUrl: 'https://provider.invalid' };
+    const error = new TypeError('Failed to fetch');
+    mockedStreamChat.mockReturnValueOnce(interrupted(error));
+    const args = ['/ai', request, undefined, undefined, undefined, 'tenant-a', upstream] as const;
+    await expect(streamWithFallback(...args).next()).rejects.toBe(error);
+    expect(mockedStreamChat).toHaveBeenCalledWith(...args);
+    expect(mockedWsStreamChat).not.toHaveBeenCalled();
+  });
+});
 
 describe('useStreamWithFallback', () => {
   beforeEach(() => {

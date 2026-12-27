@@ -17,6 +17,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CancellationException;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
@@ -103,7 +104,13 @@ public final class KnowledgeGroundingContract {
                 if (!seen.add(new QuoteKey(source, quote))) {
                     throw failed();
                 }
-                checked.add(quote(source, quote, sources, props.getMaxQuoteChars()));
+                checked.add(
+                        quote(
+                                source,
+                                quote,
+                                sources,
+                                props.getMaxQuoteChars(),
+                                KnowledgeCitationMismatchException::new));
             }
             claims.add(new KnowledgeModels.Claim(prefix + (claims.size() + 1), text, checked));
         }
@@ -202,7 +209,8 @@ public final class KnowledgeGroundingContract {
                                 citation.source(),
                                 citation.quote(),
                                 available,
-                                props.getMaxQuoteChars());
+                                props.getMaxQuoteChars(),
+                                KnowledgeGroundingContract::failed);
                 if (!expected.equals(citation)) {
                     throw failed();
                 }
@@ -382,7 +390,11 @@ public final class KnowledgeGroundingContract {
     }
 
     private static KnowledgeModels.ClaimCitation quote(
-            String label, String quote, Map<String, Source> sources, int maximum) {
+            String label,
+            String quote,
+            Map<String, Source> sources,
+            int maximum,
+            Supplier<ResponseStatusException> mismatch) {
         checkCancelled();
         if (label == null
                 || quote == null
@@ -393,11 +405,13 @@ public final class KnowledgeGroundingContract {
         }
         Source source = sources.get(label);
         if (source == null) {
-            throw failed();
+            throw mismatch.get();
         }
         int position = source.text().indexOf(quote);
-        if (position < 0
-                || !boundary(source.text(), position)
+        if (position < 0) {
+            throw mismatch.get();
+        }
+        if (!boundary(source.text(), position)
                 || !boundary(source.text(), position + quote.length())) {
             throw failed();
         }

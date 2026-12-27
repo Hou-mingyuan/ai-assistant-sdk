@@ -156,13 +156,25 @@ class KnowledgeGroundingContractTest {
                 "private-document-id"
             })
     void modelCannotNameAnUnavailableOrForgedSource(String source) {
-        bad(() -> parse(raw(CLAIM, source, QUOTE), EVIDENCE, TABLE));
+        assertInstanceOf(
+                KnowledgeCitationMismatchException.class,
+                bad(() -> parse(raw(CLAIM, source, QUOTE), EVIDENCE, TABLE)));
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"报销必须审批", "报销 须审批", "", " ", "\n", "报销须审批！"})
-    void quotationMustBeNonblankAndAnExactCurrentSourceSubstring(String quote) {
-        bad(() -> parse(raw(CLAIM, "来源1", quote), EVIDENCE, null));
+    @ValueSource(strings = {"报销必须审批", "报销 须审批", "报销须审批！", "前言:报销须审批", "报销审批"})
+    void generatedQuoteMustBeAnExactContinuousSubstring(String quote) {
+        assertInstanceOf(
+                KnowledgeCitationMismatchException.class,
+                bad(() -> parse(raw(CLAIM, "来源1", quote), EVIDENCE, null)));
+    }
+
+    @Test
+    void blankAndOversizedQuotesRemainGenericContractFailures() {
+        for (var quote : List.of("", " ", "\n", "字".repeat(settings().getMaxQuoteChars() + 1))) {
+            var failure = bad(() -> parse(raw(CLAIM, "来源1", quote), EVIDENCE, null));
+            assertEquals(ResponseStatusException.class, failure.getClass());
+        }
     }
 
     @Test
@@ -721,10 +733,15 @@ class KnowledgeGroundingContractTest {
                 () ->
                         KnowledgeGroundingContract.verificationContext(
                                 "问题", stale, EVIDENCE, null, settings()));
-        bad(
-                () ->
-                        KnowledgeGroundingContract.verificationContext(
-                                "问题", proposal, List.of(evidence("证据已变化", 37)), null, settings()));
+        for (var sources :
+                List.of(List.<KnowledgeModels.Evidence>of(), List.of(evidence("证据已变化", 37)))) {
+            var failure =
+                    bad(
+                            () ->
+                                    KnowledgeGroundingContract.verificationContext(
+                                            "问题", proposal, sources, null, settings()));
+            assertEquals(ResponseStatusException.class, failure.getClass());
+        }
         bad(
                 () ->
                         KnowledgeGroundingContract.verificationContext(

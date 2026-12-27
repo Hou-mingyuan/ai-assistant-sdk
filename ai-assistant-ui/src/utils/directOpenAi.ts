@@ -1,5 +1,13 @@
 import type { ProviderProtocol } from '../composables/useConnectionConfig';
 import type { ChatPayload, ChatRuntimeMeta } from './api';
+import { AiAssistantApiError } from './apiErrors';
+import { readSseEvents } from './chatStreamReader';
+import {
+  directProviderEvent,
+  directProviderText,
+  incompleteResponse,
+  invalidResponse,
+} from './directProviderResponse';
 import { isTextDocument } from './fileTypes';
 import { withDeadline } from './requestDeadline';
 
@@ -433,158 +441,6 @@ function extractDirectErrorMessage(raw: string, status: number, statusText: stri
   return `HTTP ${status}: ${statusText || 'Request failed'}`;
 }
 
-function extractEventJson(rawEvent: string): Record<string, unknown> | null {
-  const dataLines = rawEvent
-    .split('\n')
-    .filter((line) => line.startsWith('data:'))
-    .map((line) => line.replace(/^data:\s?/, ''));
-  if (!dataLines.length) return null;
-  const joined = dataLines.join('\n').trim();
-  if (!joined || joined === '[DONE]') return null;
-  try {
-    const parsed = JSON.parse(joined) as Record<string, unknown>;
-    if (parsed.error && typeof parsed.error === 'object') {
-      const msg = (parsed.error as Record<string, unknown>).message;
-      throw new Error(typeof msg === 'string' ? msg : 'Upstream model error');
-    }
-    return parsed;
-  } catch (e: unknown) {
-    if (e instanceof Error && !e.message.toLowerCase().includes('json')) {
-      throw e;
-    }
-    return null;
-  }
-}
-
-function parseProviderSseDelta(protocol: ProviderProtocol, rawEvent: string): string | undefined {
-  const parsed = extractEventJson(rawEvent);
-  if (!parsed) return undefined;
-
-  if (protocol === 'openai-responses') {
-    if (parsed.type === 'response.output_text.delta' || parsed.type === 'response.refusal.delta') {
-      return typeof parsed.delta === 'string' ? parsed.delta : undefined;
-    }
-    if (parsed.type === 'response.failed' || parsed.type === 'response.incomplete') {
-      const response = parsed.response as Record<string, unknown> | undefined;
-      const error = response?.error as Record<string, unknown> | undefined;
-      const details = response?.incomplete_details as Record<string, unknown> | undefined;
-      throw new Error(String(error?.message || details?.reason || parsed.type));
-    }
-    if (parsed.type === 'error')
-      throw new Error(String(parsed.message || parsed.code || 'Upstream model error'));
-    return undefined;
-  }
-
-  if (protocol === 'openai') {
-    const choices = Array.isArray(parsed.choices) ? parsed.choices : [];
-    const first = choices[0] as Record<string, unknown> | undefined;
-    if (!first) return undefined;
-    const delta = first.delta as Record<string, unknown> | undefined;
-    if (delta && typeof delta.content === 'string') return delta.content;
-    const message = first.message as Record<string, unknown> | undefined;
-    if (message && typeof message.content === 'string') return message.content;
-    return undefined;
-  }
-
-  if (protocol === 'anthropic') {
-    if (parsed.type === 'content_block_delta') {
-      const delta = parsed.delta as Record<string, unknown> | undefined;
-      if (delta && typeof delta.text === 'string') return delta.text;
-    }
-    return undefined;
-  }
-
-  const candidates = Array.isArray(parsed.candidates) ? parsed.candidates : [];
-  const first = candidates[0] as Record<string, unknown> | undefined;
-  const content = first?.content as Record<string, unknown> | undefined;
-  const parts = Array.isArray(content?.parts) ? content.parts : [];
-  const text = parts
-    .map((part) =>
-      part && typeof (part as Record<string, unknown>).text === 'string'
-        ? ((part as Record<string, unknown>).text as string)
-        : '',
-    )
-    .join('');
-  return text || undefined;
-}
-
-function extractNonStreamText(protocol: ProviderProtocol, json: Record<string, unknown>): string {
-  if (json.error && typeof json.error === 'object') {
-    throw new Error(
-      String((json.error as Record<string, unknown>).message || 'Upstream model error'),
-    );
-  }
-  if (protocol === 'openai-responses') {
-    const output = Array.isArray(json.output) ? json.output : [];
-    return output
-      .flatMap((item) => (Array.isArray(item?.content) ? item.content : []))
-      .map((part) =>
-        part?.type === 'output_text'
-          ? String(part.text || '')
-          : part?.type === 'refusal'
-            ? String(part.refusal || '')
-            : '',
-      )
-      .join('');
-  }
-  if (protocol === 'openai') {
-    const first = (Array.isArray(json.choices) ? json.choices[0] : undefined) as
-      Record<string, unknown> | undefined;
-    const msg = first?.message as Record<string, unknown> | undefined;
-    return typeof msg?.content === 'string' ? msg.content : '';
-  }
-  if (protocol === 'anthropic') {
-    const content = Array.isArray(json.content) ? json.content : [];
-    return content
-      .map((item) =>
-        item && typeof (item as Record<string, unknown>).text === 'string'
-          ? ((item as Record<string, unknown>).text as string)
-          : '',
-      )
-      .join('');
-  }
-  const first = (Array.isArray(json.candidates) ? json.candidates[0] : undefined) as
-    Record<string, unknown> | undefined;
-  const content = first?.content as Record<string, unknown> | undefined;
-  const parts = Array.isArray(content?.parts) ? content.parts : [];
-  return parts
-    .map((p) =>
-      p && typeof (p as Record<string, unknown>).text === 'string'
-        ? ((p as Record<string, unknown>).text as string)
-        : '',
-    )
-    .join('');
-}
-
-async function* readSseTextStream(
-  reader: ReadableStreamDefaultReader<Uint8Array>,
-  parseEvent: (rawEvent: string) => string | undefined,
-): AsyncGenerator<string> {
-  const decoder = new TextDecoder();
-  let buffer = '';
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) {
-        const trailing = parseEvent(buffer);
-        if (trailing) yield trailing;
-        break;
-      }
-      buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, '\n').replace(/\r/g, '\n');
-      let eventEnd = buffer.indexOf('\n\n');
-      while (eventEnd >= 0) {
-        const event = buffer.slice(0, eventEnd);
-        buffer = buffer.slice(eventEnd + 2);
-        const delta = parseEvent(event);
-        if (delta) yield delta;
-        eventEnd = buffer.indexOf('\n\n');
-      }
-    }
-  } finally {
-    reader.cancel().catch(() => {});
-  }
-}
-
 export async function* streamDirectProviderChat(
   protocol: ProviderProtocol,
   baseUrl: string,
@@ -612,17 +468,33 @@ export async function* streamDirectProviderChat(
   if (effort && protocol === 'openai') body.reasoning_effort = effort;
   if (effort && protocol === 'openai-responses') body.reasoning = { effort };
 
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: buildProtocolHeaders(protocol, apiKey, true),
-    body: JSON.stringify(body),
-    redirect: 'error',
-    signal: signal ?? AbortSignal.timeout(DIRECT_CHAT_TIMEOUT_MS),
-  });
-
+  const deadline = withDeadline(DIRECT_CHAT_TIMEOUT_MS, signal);
+  deadline.throwIfAborted();
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      method: 'POST',
+      headers: buildProtocolHeaders(protocol, apiKey, true),
+      body: JSON.stringify(body),
+      redirect: 'error',
+      signal: deadline,
+    });
+  } catch (error) {
+    deadline.throwIfAborted();
+    throw error;
+  }
+  deadline.throwIfAborted();
+  const requestId =
+    res.headers?.get?.('x-request-id') || res.headers?.get?.('request-id') || undefined;
   if (!res.ok) {
     const rawErr = await res.text().catch(() => '');
-    throw new Error(extractDirectErrorMessage(rawErr, res.status, res.statusText));
+    deadline.throwIfAborted();
+    throw new AiAssistantApiError(
+      extractDirectErrorMessage(rawErr, res.status, res.statusText),
+      res.status,
+      res.status === 429 ? 'RATE_LIMITED' : 'LLM_ERROR',
+      requestId,
+    );
   }
 
   onMeta?.({
@@ -631,25 +503,50 @@ export async function* streamDirectProviderChat(
     provider: `direct-${protocol}`,
   });
 
-  const contentType = res.headers?.get?.('content-type') || '';
-  if (contentType.includes('application/json')) {
-    const json = (await res.json()) as Record<string, unknown>;
-    const text = extractNonStreamText(protocol, json);
-    if (!text.trim()) throw new Error('Upstream returned no assistant text');
+  deadline.throwIfAborted();
+  const contentType = res.headers?.get?.('content-type')?.toLowerCase() || '';
+  const noText = () =>
+    new AiAssistantApiError(
+      'Upstream returned no assistant text',
+      res.status,
+      'INVALID_RESPONSE',
+      requestId,
+    );
+  if (contentType.includes('application/json') || contentType.includes('+json')) {
+    let json: unknown;
+    try {
+      json = await res.json();
+    } catch (error) {
+      deadline.throwIfAborted();
+      if (error instanceof SyntaxError) throw invalidResponse(requestId);
+      throw error;
+    }
+    deadline.throwIfAborted();
+    const text = directProviderText(protocol, json, requestId);
+    if (!text?.trim()) throw noText();
     yield text;
     return;
   }
 
   const reader = res.body?.getReader();
-  if (!reader) throw new Error('Stream body is unavailable');
+  if (!reader) throw incompleteResponse(requestId);
   let hasText = false;
-  for await (const chunk of readSseTextStream(reader, (ev) =>
-    parseProviderSseDelta(protocol, ev),
-  )) {
+  const events = readSseEvents(reader, deadline, {
+    parse(event) {
+      return directProviderEvent(protocol, event, requestId);
+    },
+    checkTail(buffer) {
+      directProviderEvent(protocol, buffer, requestId, false);
+    },
+  });
+  for await (const chunk of events) {
+    deadline.throwIfAborted();
+    if (!chunk) continue;
     if (chunk.trim()) hasText = true;
     yield chunk;
   }
-  if (!hasText) throw new Error('Upstream returned no assistant text');
+  deadline.throwIfAborted();
+  if (!hasText) throw noText();
 }
 
 export async function* streamDirectOpenAiChat(

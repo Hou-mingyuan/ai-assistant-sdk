@@ -4367,6 +4367,14 @@
   margin-top: 1px;
 }
 
+.ai-assistant-wrapper .ai-assistant-card .ai-answer-interrupted {
+  margin-top: 8px;
+  color: var(--ai-color-text-secondary);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
 .ai-assistant-wrapper .ai-assistant-card .ai-stream-row {
   display: flex;
   align-items: center;

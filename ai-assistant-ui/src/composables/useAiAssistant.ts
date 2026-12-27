@@ -5,6 +5,7 @@ import type { ChatPayload, ChatResult, FileUploadResponse } from '../utils/api';
 import { postChat, streamChat, uploadFile as uploadFileApi } from '../utils/api';
 import { historyPayload, selectHistory, type HistoryPair } from './chatContext';
 import { isDatabaseQuestion } from './privateDatabaseHistory';
+import { createAnswerBuffer } from './replyText';
 
 export interface ConversationOptions {
   /** Remember up to six successful ordinary text exchanges in this instance only. */
@@ -19,6 +20,10 @@ export interface ChatTurnOptions {
 export interface StreamOptions extends ChatTurnOptions {
   action?: 'translate' | 'summarize' | 'chat';
   targetLang?: string;
+}
+
+function chatAnswer(payload: ChatPayload) {
+  if (payload.action === 'chat' && !isDatabaseQuestion(payload.text)) return createAnswerBuffer();
 }
 
 function useLocalHistory(
@@ -123,7 +128,10 @@ export function useAiAssistant({ rememberChat = false }: ConversationOptions = {
     try {
       if (active === controller) await task(controller.signal);
     } catch (e: unknown) {
-      if (active === controller) error.value = e instanceof Error ? e.message : String(e);
+      if (active === controller) {
+        result.value = '';
+        error.value = e instanceof Error ? e.message : String(e);
+      }
     } finally {
       // An adapter can settle after abort, even after a replacement request starts.
       if (active === controller) {
@@ -149,8 +157,12 @@ export function useAiAssistant({ rememberChat = false }: ConversationOptions = {
         options.tenantId,
         signal,
       );
-      publish(signal, res, fallback);
-      if (res.success && typeof res.result === 'string') remember?.(signal, res.result);
+      if (active?.signal !== signal) return;
+      const reply = res.success && chatAnswer(payload);
+      if (!reply) return publish(signal, res, fallback);
+      reply.push(typeof res.result === 'string' ? res.result : '');
+      result.value = reply.finish();
+      remember?.(signal, result.value);
     });
   }
 
@@ -166,7 +178,7 @@ export function useAiAssistant({ rememberChat = false }: ConversationOptions = {
     return run(async (signal) => {
       const payload = { action, text, targetLang };
       const remember = prepare(payload, opts.separate);
-      let answer = '';
+      const reply = chatAnswer(payload);
       for await (const chunk of streamChat(
         options.baseUrl ?? '/ai-assistant',
         payload,
@@ -176,10 +188,11 @@ export function useAiAssistant({ rememberChat = false }: ConversationOptions = {
         options.tenantId,
       )) {
         if (active?.signal !== signal) break;
-        answer += chunk;
-        result.value = answer;
+        result.value = reply ? reply.push(chunk) : result.value + chunk;
       }
-      remember?.(signal, answer);
+      if (active?.signal !== signal) return;
+      if (reply) result.value = reply.finish();
+      remember?.(signal, result.value);
     });
   }
 

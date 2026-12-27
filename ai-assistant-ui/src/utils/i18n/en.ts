@@ -63,6 +63,11 @@ export const en: I18nMessages = {
   codeCopied: '✓',
   noResponse: 'No response received',
   errorPrefix: 'Error',
+  answerInterrupted: 'The response was interrupted and is incomplete.',
+  answerTruncated:
+    'This response was shortened to fit the local history limit. Ask a narrower question.',
+  answerStopped: 'You stopped generation. This response is incomplete.',
+  chatAccessDenied: 'Your sign-in or permissions have changed. Check your access and retry.',
   serviceBusyError:
     'The AI service is busy right now. Please retry shortly or switch to another model.',
   serviceUnavailableError:

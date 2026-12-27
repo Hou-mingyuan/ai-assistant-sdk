@@ -15,6 +15,8 @@ import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class AiAssistantClientTest {
 
@@ -210,10 +212,97 @@ class AiAssistantClientTest {
     @Test
     void chatStreamDistinguishesAnEmptyPayloadFromEventsWithNoData() throws Exception {
         assertStreamChunks(
-                ": heartbeat\n\nevent: ping\n\ndata:\n\ndata: \ndata:\n\ndata:\ndata:",
+                ": heartbeat\n\nevent: ping\n\ndata:\n\ndata: \ndata:\n\ndata:\ndata:\n\ndata\n\n",
                 "",
                 "\n",
-                "\n");
+                "\n",
+                "");
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "data: 503.0",
+                "data: 503.0\r\n",
+                "data: first line\ndata: second",
+                "data:",
+                "data: \n",
+                "data: [DONE]x",
+                "data: [DONE] ",
+                "data: [DONE]\ndata:",
+                "data: [DONE]\nd",
+                "d",
+                "da",
+                "dat",
+                "data"
+            })
+    void incompleteChatEventNeverReachesTheCallback(String tail) throws Exception {
+        startServer(
+                "/ai-assistant/stream",
+                exchange -> {
+                    exchange.getResponseHeaders().add("X-Request-Id", "chat-truncated");
+                    respond(exchange, 200, tail, "text/event-stream");
+                });
+        var chunks = new ArrayList<String>();
+        var failure =
+                assertThrows(
+                        AiAssistantClient.ApiException.class,
+                        () -> client().chatStream("核对金额", chunks::add));
+        assertEquals(200, failure.statusCode());
+        assertEquals("STREAM_INCOMPLETE", failure.errorCode());
+        assertEquals("chat-truncated", failure.requestId());
+        assertEquals("", failure.responseBody());
+        assertTrue(chunks.isEmpty());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "data: [DONE]", "data: [DONE]\r\n", ": heartbeat\nid: 13\n"})
+    void acceptsCleanEofAndAnExactTrailingDoneMarker(String suffix) throws Exception {
+        assertStreamChunks(
+                "data: 429 人\r\rdata:\t503.01 元\r\n\r\n" + suffix, "429 人", "\t503.01 元");
+    }
+
+    @Test
+    void keepsBracketedHttpExamplesAndStopsAtTheFirstCompleteDoneMarker() throws Exception {
+        String example = "[HTTP 429 ERROR] WebSocket 示例，合计 503.01 元";
+        assertStreamChunks("data: " + example + "\n\ndata: [DONE]\n\ndata: late", example);
+    }
+
+    @Test
+    void preservesTypedErrorsEvenWhenTheLastSeparatorIsMissing() throws Exception {
+        startServer(
+                "/ai-assistant/stream",
+                exchange -> {
+                    exchange.getResponseHeaders().add("X-Request-Id", "chat-limit");
+                    respond(exchange, 200, "data: [RATE_LIMITED] busy", "text/event-stream");
+                });
+        var chunks = new ArrayList<String>();
+        var failure =
+                assertThrows(
+                        AiAssistantClient.ApiException.class,
+                        () -> client().chatStream("hi", chunks::add));
+        assertEquals("RATE_LIMITED", failure.errorCode());
+        assertEquals("chat-limit", failure.requestId());
+        assertTrue(chunks.isEmpty());
+    }
+
+    @Test
+    void incompleteDatabaseTailAfterDoneInvalidatesAllRows() throws Exception {
+        startServer(
+                "/ai-assistant/stream",
+                exchange ->
+                        respond(
+                                exchange,
+                                200,
+                                "data: | amount |\n\ndata: [DONE]\n\ndat",
+                                "text/event-stream"));
+        var chunks = new ArrayList<String>();
+        var failure =
+                assertThrows(
+                        AiAssistantClient.ApiException.class,
+                        () -> client().chatStream("/db orders", chunks::add));
+        assertEquals("DATABASE_INCOMPLETE", failure.errorCode());
+        assertTrue(chunks.isEmpty());
     }
 
     private void assertStreamChunks(String body, String... expected) throws Exception {

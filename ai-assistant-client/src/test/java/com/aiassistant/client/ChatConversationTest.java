@@ -61,6 +61,14 @@ class ChatConversationTest {
                     .add(
                             "Content-Type",
                             stream ? "text/event-stream; charset=utf-8" : "application/json");
+            if (stream && text.equals("disconnect")) {
+                // Advertise more bytes than we send so the HTTP client observes a transport error.
+                byte[] partial = "data: 503.0".getBytes(StandardCharsets.UTF_8);
+                exchange.getResponseHeaders().add("Connection", "close");
+                exchange.sendResponseHeaders(200, partial.length + 4);
+                exchange.getResponseBody().write(partial);
+                return;
+            }
             exchange.sendResponseHeaders(200, 0);
             var sink = exchange.getResponseBody();
             if (text.equals("blocked")) {
@@ -73,6 +81,10 @@ class ChatConversationTest {
                 body =
                         switch (text) {
                             case "error" -> "data: first\n\ndata: [TIMEOUT] synthetic\n\n";
+                            case "核对金额" ->
+                                    requests.size() == 2
+                                            ? "data: 金额为\r\n\r\ndata: 503.0"
+                                            : "data: 503.01 元\r\n\r\n";
                             case "cancel" -> "data: first\n\ndata: late\n\n";
                             case "查库：过大" -> "data: " + "0".repeat(3_000_001) + "\n\n";
                             case "查库：撤权" ->
@@ -237,6 +249,47 @@ class ChatConversationTest {
     private void assertCancelled(Future<?> future) {
         var stopped = assertThrows(ExecutionException.class, () -> future.get(2, TimeUnit.SECONDS));
         assertInstanceOf(CancellationException.class, stopped.getCause());
+    }
+
+    @Test
+    void droppedConnectionIsNotRetriedOrAddedToHistory() throws Exception {
+        try (var chat = client.newConversation()) {
+            var chunks = new ArrayList<String>();
+            assertThrows(IOException.class, () -> chat.chatStream("disconnect", chunks::add));
+            assertTrue(chunks.isEmpty());
+            assertTrue(chat.history().isEmpty());
+            assertEquals(1, requests.size());
+            assertEquals("reply", chat.chat("新问题"));
+            assertEquals(2, requests.size());
+            assertFalse(requests.getLast().has("history"));
+        }
+    }
+
+    @Test
+    void incompleteStreamKeepsPriorHistoryAndAllowsOneExplicitRetry() throws Exception {
+        try (var chat = client.newConversation()) {
+            chat.chat("2人同行");
+            var prior = chat.history();
+            var chunks = new ArrayList<String>();
+            var failure =
+                    assertThrows(
+                            AiAssistantClient.ApiException.class,
+                            () -> chat.chatStream("核对金额", chunks::add));
+            assertEquals("STREAM_INCOMPLETE", failure.errorCode());
+            assertEquals(List.of("金额为"), chunks);
+            assertEquals(prior, chat.history());
+            assertEquals(2, requests.size());
+
+            var retry = new ArrayList<String>();
+            chat.chatStream("核对金额", retry::add);
+            assertEquals(3, requests.size());
+            assertEquals(2, requests.get(1).path("history").size());
+            assertEquals(requests.get(1), requests.get(2));
+            assertEquals(List.of("503.01 元"), retry);
+            assertEquals(2, chat.history().size());
+            assertEquals(
+                    new ChatConversation.Exchange("核对金额", "503.01 元"), chat.history().getLast());
+        }
     }
 
     @Test

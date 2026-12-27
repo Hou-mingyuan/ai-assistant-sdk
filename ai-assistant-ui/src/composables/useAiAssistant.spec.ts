@@ -84,6 +84,78 @@ describe('useAiAssistant in a host app', () => {
       expect(sdk.result.value).toBe('');
     },
   );
+  it('keeps hidden stream fields out of the displayed reply and the following request', async () => {
+    const { sdk, requests } = host(true, true);
+    const first = sdk.stream('合计多少');
+    requests[0].reply(
+      new Response(
+        'data: <thi\n\ndata: nk>内部内容</think>合计 42\n\ndata: 9 人<tool_result>内部字段</tool_result>\n\n',
+      ),
+    );
+    await first;
+    expect(sdk.result.value).toBe('合计 429 人');
+    expect(sdk.history.value).toEqual([{ question: '合计多少', answer: '合计 429 人' }]);
+    const second = sdk.chat('人均呢');
+    expect(JSON.parse(String(requests[1].init.body)).history[1].content).toBe('合计 429 人');
+    requests[1].reply(ok('<think>内部内容</think>503.01 元'));
+    await second;
+    expect(sdk.result.value).toBe('503.01 元');
+    expect(sdk.history.value.at(-1)?.answer).toBe('503.01 元');
+  });
+  it.each([
+    'data: 503.0',
+    'data: [DATABASE_PERMISSION_ERROR] Denied\n\n',
+    'data: <tool_result>secret\n\n',
+  ])('drops partial display and history on interrupted answer %s', async (tail) => {
+    const { sdk, requests } = host(true, true);
+    const task = sdk.stream('报销多少');
+    requests[0].reply(new Response('data: 金额\n\n' + tail));
+    await task;
+    expect(sdk.error.value).not.toBe('');
+    expect(sdk.result.value).toBe('');
+    expect(sdk.history.value).toEqual([]);
+    const again = sdk.stream('重问');
+    expect(JSON.parse(String(requests[1].init.body))).not.toHaveProperty('history');
+    requests[1].reply(chunks('429 人'));
+    await again;
+    expect(sdk.result.value).toBe('429 人');
+    expect(sdk.error.value).toBe('');
+  });
+  it.each([
+    '',
+    '  ',
+    '<think>hidden</think>',
+    '<tool_result>42</tool_result>',
+    '> 🔧 **cap_get** {}',
+  ])(
+    'requires a visible answer before completing chat or stream, then accepts a retry: %s',
+    async (body) => {
+      const { sdk, requests } = host(true, true);
+      for (const method of ['chat', 'stream'] as const) {
+        const task = sdk[method]('人数呢？');
+        requests.at(-1)!.reply(method === 'chat' ? ok(body) : chunks(body));
+        await task;
+        expect(sdk.error.value).toBeTruthy();
+        expect(sdk.result.value).toBe('');
+        expect(sdk.history.value).toEqual([]);
+      }
+      const retry = sdk.stream('再查一次');
+      expect(JSON.parse(String(requests[2].init.body))).not.toHaveProperty('history');
+      requests[2].reply(chunks('429 人'));
+      await retry;
+      expect(sdk.error.value).toBe('');
+      expect(sdk.result.value).toBe('429 人');
+      expect(sdk.history.value).toEqual([{ question: '再查一次', answer: '429 人' }]);
+    },
+  );
+  it('does not drop valid answer examples or preserve internal call traces in a host chat', async () => {
+    const { sdk, requests } = host(true, true);
+    const task = sdk.chat('处理结果');
+    requests[0].reply(ok('> 🔧 **cap_get** {}\n> ✅ 已核对 429 人'));
+    await task;
+    expect(sdk.result.value).toBe('> ✅ 已核对 429 人');
+    expect(sdk.history.value[0]?.answer).toBe(sdk.result.value);
+  });
   it('keeps ordinary history across a failed call, stop and separate question but not a new identity', async () => {
     const { sdk, requests, options } = host(true, true);
     let task = sdk.chat('A');

@@ -21,6 +21,14 @@ describe('escapeHtmlLite', () => {
 });
 
 describe('useBubbleRenderer.renderBubble', () => {
+  it('skips assistant-only trace removal for user text but still renders safe markdown', () => {
+    const renderContent = vi.fn(() => '<p>safe</p>');
+    const { renderBubble } = makeRenderer({ renderContent, sanitizeAssistantContent: () => '' });
+    const text = 'cap_demo() 429 人 <input>';
+    expect(renderBubble(text, 2, false, 'user')).toBe('<p>safe</p>');
+    expect(renderContent).toHaveBeenCalledWith(text, 'Copy', false);
+  });
+
   it('uses escaped <pre class="ai-stream-plain"> fast path for long active streams', () => {
     const renderContent = vi.fn();
     const { renderBubble } = makeRenderer({ renderContent });

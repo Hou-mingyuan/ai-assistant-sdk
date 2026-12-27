@@ -30,7 +30,11 @@ function frame(content: string) {
   return content.split('\n').map((line) => 'data: ' + line).join('\n') + '\n\n'
 }
 
-async function open(page: Page, reply: (text: string) => string) {
+async function open(
+  page: Page,
+  reply: (text: string) => string,
+  { persistHistory = false }: { persistHistory?: boolean } = {},
+) {
   const requests: Array<Record<string, unknown>> = []
   await page.route('**/ai-assistant/models*', (route) =>
     route.fulfill({ json: { success: true, models: ['demo-local'], defaultModel: 'demo-local' } }),
@@ -44,7 +48,7 @@ async function open(page: Page, reply: (text: string) => string) {
       body: reply(payload.text),
     })
   })
-  await page.goto('/')
+  await page.goto(persistHistory ? '/?persist-history' : '/')
   await page.locator('.ai-fab').press('Enter')
   const input = page.locator('.ai-footer-textarea')
   await expect(input).toBeVisible()
@@ -135,14 +139,20 @@ for (const width of [360, 1280]) {
       await expect(grid.locator('tbody tr')).toHaveCount(5)
       await expect(card.getByRole('button', { name: 'Previous page' })).toBeDisabled()
       expect(requests).toHaveLength(1)
+      const stored = await page.evaluate(() => JSON.stringify(window.localStorage))
+      for (const value of [original, 'Cedar', '429.00', '503.01']) expect(stored).not.toContain(value)
     })
 
     test('revises only on confirmation without replacing the draft, prior result or public history', async ({ page }) => {
-      const { input, requests } = await open(page, (text) => {
-        if (text === firstQuestion) return frame(result)
-        if (text === secondQuestion) return frame(corrected)
-        return frame(publicAnswer)
-      })
+      const { input, requests } = await open(
+        page,
+        (text) => {
+          if (text === firstQuestion) return frame(result)
+          if (text === secondQuestion) return frame(corrected)
+          return frame(publicAnswer)
+        },
+        { persistHistory: true },
+      )
       await send(input, publicQuestion)
       await expect(page.locator('.ai-msg.assistant').last()).toContainText(publicAnswer)
       await input.fill(firstQuestion)
@@ -190,12 +200,27 @@ for (const width of [360, 1280]) {
         { role: 'user', content: publicQuestion },
         { role: 'assistant', content: publicAnswer },
       ])
+      // The prompt can be saved before the final reply. Wait for the whole public transcript.
+      await expect.poll(() => page.evaluate(() => {
+        const sessions = JSON.parse(window.localStorage.getItem('ai-assistant-sessions') ?? '[]')
+        return sessions.flatMap((session: { messages: { content: string }[] }) =>
+          session.messages.map((message) => message.content),
+        )
+      })).toEqual([publicQuestion, publicAnswer, publicDraft, publicAnswer])
       const stored = await page.evaluate(() => JSON.stringify(window.localStorage))
       expect(stored).toContain(publicDraft)
       for (const value of [original, revised, 'Cedar', '429.00', '503.01', 'Pine', '74.03']) {
         expect(JSON.stringify(requests[3])).not.toContain(value)
         expect(stored).not.toContain(value)
       }
+      await page.reload()
+      await expect(input).toBeVisible()
+      await expect(page.locator('.ai-msg.user')).toHaveCount(2)
+      await expect(page.locator('.ai-msg.user').first()).toContainText(publicQuestion)
+      await expect(page.locator('.ai-msg.user').last()).toContainText(publicDraft)
+      await expect(page.locator('.ai-msg.assistant')).toHaveCount(2)
+      await expect(results).toHaveCount(0)
+      expect(requests).toHaveLength(4)
     })
   })
 }
@@ -204,13 +229,14 @@ test('a late permission failure discards all rows and retry preserves subsequent
   let denied = true
   const { input, requests } = await open(page, (text) => {
     if (text !== firstQuestion) return frame(publicAnswer)
-    if (denied) return frame(result) + frame('[DATABASE_PERMISSION_ERROR] Access revoked')
+    if (denied) return frame(result) + frame('[DATABASE_PERMISSION_ERROR] Access revoked internal-detail')
     return frame(result)
   })
   await send(input, firstQuestion)
   const retry = page.getByRole('button', { name: 'Retry', exact: true })
   await expect(retry).toBeVisible()
-  await expect(page.locator('.ai-msg.assistant')).toContainText('Access revoked')
+  await expect(page.locator('.ai-msg.assistant')).toContainText('sign-in or permissions have changed')
+  await expect(page.locator('.ai-panel')).not.toContainText('internal-detail')
   await expect(page.locator('.ai-db-result')).toHaveCount(0)
   await expect(page.locator('.ai-panel')).not.toContainText('Cedar')
   await send(input, publicQuestion)

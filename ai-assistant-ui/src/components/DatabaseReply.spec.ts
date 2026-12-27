@@ -331,6 +331,7 @@ describe('explicit private database replies', () => {
     'drops a late stream for %s after identity changes',
     async (text) => {
       const { input, wrapper, options } = await open();
+      const cancel = vi.fn();
       let controller!: ReadableStreamDefaultController<Uint8Array>;
       stream = () =>
         new Response(
@@ -338,6 +339,7 @@ describe('explicit private database replies', () => {
             start(c) {
               controller = c;
             },
+            cancel,
           }),
           { headers: { 'content-type': 'text/event-stream' } },
         );
@@ -347,11 +349,11 @@ describe('explicit private database replies', () => {
       const signal = vi
         .mocked(fetch)
         .mock.calls.findLast(([url]) => String(url).endsWith('/stream'))?.[1]?.signal;
+      // Queue a read, then change identity before the reader can publish it.
+      controller.enqueue(new TextEncoder().encode(event('旧身份的迟到结果')));
       options.tenantId = 'other';
       await flushPromises();
-      controller.enqueue(new TextEncoder().encode(event('旧身份的迟到结果')));
-      controller.close();
-      await flushPromises();
+      expect(cancel).toHaveBeenCalledTimes(1);
       expect(signal?.aborted).toBe(true);
       expect(JSON.stringify(wrapper.emitted('response'))).not.toContain('旧身份的迟到结果');
       expect(
@@ -399,22 +401,22 @@ describe('explicit private database replies', () => {
     expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes('/file/'))).toBe(false);
   });
   it('can cancel, edit and requery without losing an inventory verb or exposing partial rows', async () => {
-    let controller!: ReadableStreamDefaultController<Uint8Array>;
+    const cancel = vi.fn();
     stream = () =>
       new Response(
         new ReadableStream<Uint8Array>({
           start(c) {
-            controller = c;
             c.enqueue(new TextEncoder().encode(event(table)));
           },
+          cancel,
         }),
         { headers: { 'content-type': 'text/event-stream' } },
       );
     const { wrapper } = await open('查库：查库存低于 20 件的商品');
     expect(wrapper.text()).not.toContain('清和书社');
     await wrapper.get('.ai-msg-stop').trigger('click');
-    controller.close();
     await flushPromises();
+    expect(cancel).toHaveBeenCalledTimes(1);
     expect(wrapper.text()).toContain('查询已停止');
     expect(wrapper.emitted('response')).toBeUndefined();
     await wrapper.get('.ai-db-revise').trigger('click');
@@ -571,13 +573,14 @@ describe('explicit private database replies', () => {
   });
   it('never converts an interrupted table into a completed answer', async () => {
     stream = () =>
-      new Response(event(table) + event('[DATABASE_PERMISSION_ERROR] 已撤权'), {
+      new Response(event(table) + event('[DATABASE_PERMISSION_ERROR] 已撤权 internal-detail'), {
         headers: { 'Content-Type': 'text/event-stream' },
       });
     const { wrapper } = await open();
     expect(wrapper.find('.ai-db-result').exists()).toBe(false);
     expect(wrapper.text()).not.toContain('清和书社');
-    expect(wrapper.get('.ai-msg.assistant').text()).toContain('已撤权');
+    expect(wrapper.get('.ai-msg.assistant').text()).toContain('登录或权限已变化');
+    expect(wrapper.text()).not.toContain('internal-detail');
     expect(wrapper.emitted('response')).toBeUndefined();
   });
   it.each(['accessToken', 'tenantId', 'baseUrl'] as const)(

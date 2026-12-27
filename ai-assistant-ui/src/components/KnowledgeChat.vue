@@ -636,6 +636,11 @@ function failed(error: unknown) {
       retry.value = true;
       return;
     }
+    if (error.status === 502 && error.errorCode === 'KNOWLEDGE_CITATION_MISMATCH') {
+      notice.value = copy.citationMismatch;
+      retry.value = true;
+      return;
+    }
 
     if (error.errorCode === 'INVALID_KNOWLEDGE_RESPONSE') {
       notice.value = copy.unsafe;

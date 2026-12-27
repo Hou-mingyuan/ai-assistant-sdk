@@ -7,10 +7,13 @@ import com.aiassistant.model.ChatRequest;
 import com.aiassistant.security.DefaultSsrfPolicy;
 import com.aiassistant.security.SsrfPolicy;
 import com.aiassistant.service.LlmRequestBuilder;
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.ObjectReader;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.io.IOException;
 import java.net.InetAddress;
 import java.net.URI;
 import java.net.URLEncoder;
@@ -63,6 +66,7 @@ public class DirectUpstreamRelayClient {
     private final SsrfPolicy ssrfPolicy;
     private final DnsResolver dnsResolver;
     private final ObjectMapper objectMapper;
+    private final ObjectReader responseReader;
     private final LlmRequestBuilder requestBuilder;
     private final boolean useLegacyCompleteObservation =
             inheritedObservationMustUseLegacy("complete", "completeObserved");
@@ -89,6 +93,12 @@ public class DirectUpstreamRelayClient {
         this.ssrfPolicy = ssrfPolicy != null ? ssrfPolicy : DefaultSsrfPolicy.INSTANCE;
         this.dnsResolver = dnsResolver != null ? dnsResolver : InetAddress::getAllByName;
         this.objectMapper = objectMapper != null ? objectMapper : new ObjectMapper();
+        this.responseReader =
+                this.objectMapper
+                        .reader()
+                        .withFeatures(
+                                DeserializationFeature.FAIL_ON_TRAILING_TOKENS,
+                                DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY);
         this.requestBuilder =
                 requestBuilder != null
                         ? requestBuilder
@@ -319,7 +329,7 @@ public class DirectUpstreamRelayClient {
                                 Duration timeout =
                                         Duration.ofSeconds(
                                                 Math.max(1, properties.getTimeoutSeconds()));
-                                AtomicBoolean inThinking = new AtomicBoolean(false);
+                                var result = new RelayText();
                                 var observed =
                                         observer == null
                                                 ? null
@@ -379,23 +389,10 @@ public class DirectUpstreamRelayClient {
                                 return events.concatMap(
                                                 sse ->
                                                         parseStreamEvent(
-                                                                target.protocol(),
-                                                                sse.data(),
-                                                                inThinking))
-                                        .switchIfEmpty(
-                                                Flux.error(
-                                                        new IllegalStateException(
-                                                                "Upstream returned no assistant"
-                                                                        + " text")))
+                                                                target.protocol(), sse, result))
                                         .concatWith(
                                                 Flux.defer(
-                                                        () -> {
-                                                            if (inThinking.compareAndSet(
-                                                                    true, false)) {
-                                                                return Flux.just("\n</think>\n");
-                                                            }
-                                                            return Flux.empty();
-                                                        }))
+                                                        () -> Flux.fromIterable(result.finish())))
                                         .onErrorMap(
                                                 WebClientResponseException.class,
                                                 e ->
@@ -986,234 +983,231 @@ public class DirectUpstreamRelayClient {
         return body;
     }
 
+    private JsonNode readAnswer(String data) {
+        if (data == null || data.isBlank()) throw invalidAnswer();
+        JsonNode root;
+        try {
+            root = responseReader.readTree(data);
+        } catch (IOException invalid) {
+            // Jackson diagnostics can contain private prompts, answers and credentials.
+            throw invalidAnswer();
+        }
+        if (!root.isObject()
+                || root.hasNonNull("error")
+                || "error".equals(root.path("type").asText())) {
+            throw invalidAnswer();
+        }
+        return root;
+    }
+
+    private static IllegalStateException invalidAnswer() {
+        return new IllegalStateException("Invalid or incomplete upstream response");
+    }
+
+    private static String requireText(JsonNode node) {
+        if (!node.isTextual()) throw invalidAnswer();
+        return node.textValue();
+    }
+
+    // Some compatible providers omit completion fields. Only validate the selected answer,
+    // and allow null stop markers on intermediate deltas.
+    private static void checkStop(
+            JsonNode owner, String field, String expected, boolean streaming) {
+        JsonNode reason = owner.path(field);
+        if (reason.isMissingNode() || (streaming && reason.isNull())) return;
+        if (!expected.equals(reason.textValue())) throw invalidAnswer();
+    }
+
+    private static void checkAnthropic(JsonNode owner, boolean streaming) {
+        if (!"stop_sequence".equals(owner.path("stop_reason").textValue())) {
+            checkStop(owner, "stop_reason", "end_turn", streaming);
+        }
+    }
+
+    private static void checkResponses(JsonNode response, boolean terminal) {
+        if (response.hasNonNull("error") || response.hasNonNull("incomplete_details"))
+            throw invalidAnswer();
+        JsonNode status = response.path("status");
+        if (!terminal
+                && ("in_progress".equals(status.textValue())
+                        || "queued".equals(status.textValue()))) return;
+        checkStop(response, "status", "completed", false);
+        for (JsonNode item : response.path("output")) {
+            checkStop(item, "status", "completed", false);
+        }
+    }
+
     private String extractBlockingResponse(String protocol, String raw, boolean knowledge) {
         if (knowledge) return KnowledgeModelResponse.answerText(protocol, raw);
-        if (raw == null || raw.isBlank()) {
-            return "";
-        }
-        try {
-            JsonNode root = objectMapper.readTree(raw);
-            return switch (protocol) {
-                case "openai-responses" -> {
-                    if (root.hasNonNull("error"))
-                        throw new IllegalStateException(
-                                "Upstream Responses error: "
-                                        + root.path("error")
-                                                .path("message")
-                                                .asText("Request failed"));
-                    StringBuilder text = new StringBuilder();
-                    for (JsonNode item : root.path("output")) {
-                        for (JsonNode part : item.path("content")) {
-                            if ("output_text".equals(part.path("type").asText()))
-                                text.append(part.path("text").asText(""));
-                            if ("refusal".equals(part.path("type").asText()))
-                                text.append(part.path("refusal").asText(""));
+        JsonNode root = readAnswer(raw);
+        RelayText result = new RelayText();
+        switch (protocol) {
+            case "openai-responses" -> {
+                checkResponses(root, true);
+                for (JsonNode item : root.path("output")) {
+                    if (!"message".equals(item.path("type").asText("message"))) continue;
+                    for (JsonNode part : item.path("content")) {
+                        switch (part.path("type").asText()) {
+                            case "output_text" -> result.answer(requireText(part.path("text")));
+                            case "refusal" -> result.answer(requireText(part.path("refusal")));
+                            default -> throw invalidAnswer();
                         }
                     }
-                    if (text.isEmpty())
-                        throw new IllegalStateException("Upstream returned no assistant text");
-                    yield text.toString();
-                }
-                case "anthropic" -> extractAnthropicBlocking(root);
-                case "gemini" ->
-                        extractGeminiParts(
-                                root.path("candidates").path(0).path("content").path("parts"));
-                default -> extractOpenAiBlocking(root);
-            };
-        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
-            throw new IllegalStateException("Failed to parse upstream response JSON", e);
-        }
-    }
-
-    private static String extractOpenAiBlocking(JsonNode root) {
-        JsonNode message = root.path("choices").path(0).path("message");
-        StringBuilder out = new StringBuilder();
-        String reasoning = textOrNull(message.get("reasoning_content"));
-        if (reasoning == null) {
-            reasoning = textOrNull(message.get("reasoning"));
-        }
-        if (reasoning != null && !reasoning.isEmpty()) {
-            out.append("<think>\n").append(reasoning).append("\n</think>\n");
-        }
-        JsonNode content = message.get("content");
-        if (content != null && content.isTextual()) {
-            out.append(content.asText(""));
-        } else if (content != null && content.isArray()) {
-            for (JsonNode part : content) {
-                String text = textOrNull(part.get("text"));
-                if (text != null) {
-                    out.append(text);
                 }
             }
-        }
-        return out.toString();
-    }
-
-    private static String extractAnthropicBlocking(JsonNode root) {
-        JsonNode blocks = root.path("content");
-        if (!blocks.isArray()) {
-            return "";
-        }
-        StringBuilder thinking = new StringBuilder();
-        StringBuilder text = new StringBuilder();
-        for (JsonNode block : blocks) {
-            String type = block.path("type").asText("");
-            if ("thinking".equals(type)) {
-                thinking.append(block.path("thinking").asText(""));
-            } else if ("text".equals(type)) {
-                text.append(block.path("text").asText(""));
-            }
-        }
-        if (!thinking.isEmpty()) {
-            return "<think>\n" + thinking + "\n</think>\n" + text;
-        }
-        return text.toString();
-    }
-
-    private static String extractGeminiParts(JsonNode parts) {
-        if (!parts.isArray()) {
-            return "";
-        }
-        StringBuilder thinking = new StringBuilder();
-        StringBuilder answer = new StringBuilder();
-        for (JsonNode part : parts) {
-            String txt = part.path("text").asText("");
-            if (txt.isEmpty()) {
-                continue;
-            }
-            if (part.path("thought").asBoolean(false)) {
-                thinking.append(txt);
-            } else {
-                answer.append(txt);
-            }
-        }
-        if (!thinking.isEmpty()) {
-            return "<think>\n" + thinking + "\n</think>\n" + answer;
-        }
-        return answer.toString();
-    }
-
-    private Flux<String> parseStreamEvent(String protocol, String data, AtomicBoolean inThinking) {
-        if (data == null || data.isBlank()) {
-            return Flux.empty();
-        }
-        String trimmed = data.trim();
-        if ("[DONE]".equals(trimmed)) {
-            if (inThinking.compareAndSet(true, false)) {
-                return Flux.just("\n</think>\n");
-            }
-            return Flux.empty();
-        }
-        try {
-            JsonNode root = objectMapper.readTree(trimmed);
-            List<String> out = new ArrayList<>();
-            if ("openai-responses".equals(protocol)) {
-                String type = root.path("type").asText("");
-                if (root.hasNonNull("error")
-                        || "response.failed".equals(type)
-                        || "response.incomplete".equals(type)
-                        || "error".equals(type)) {
-                    String message = root.path("error").path("message").asText("");
-                    if (message.isEmpty())
-                        message = root.path("response").path("error").path("message").asText("");
-                    if (message.isEmpty())
-                        message =
-                                root.path("response")
-                                        .path("incomplete_details")
-                                        .path("reason")
-                                        .asText("");
-                    if (message.isEmpty()) message = root.path("message").asText(type);
-                    return Flux.error(
-                            new IllegalStateException("Upstream Responses error: " + message));
+            case "anthropic" -> {
+                checkAnthropic(root, false);
+                for (JsonNode block : root.path("content")) {
+                    switch (block.path("type").asText()) {
+                        case "thinking" -> result.think(requireText(block.path("thinking")));
+                        case "text" -> result.answer(requireText(block.path("text")));
+                    }
                 }
-                if ("response.output_text.delta".equals(type)
-                        || "response.refusal.delta".equals(type)) {
-                    emitAnswer(root.path("delta").asText(""), inThinking, out::add);
-                }
-                return Flux.fromIterable(out);
             }
-            switch (protocol) {
-                case "anthropic" -> collectAnthropicStreamChunks(root, inThinking, out::add);
-                case "gemini" -> collectGeminiStreamChunks(root, inThinking, out::add);
-                default -> collectOpenAiStreamChunks(root, inThinking, out::add);
+            case "gemini" -> result.gemini(root, false);
+            default -> {
+                OpenAiCompatibleChatClient.validateStreamFrame(root);
+                JsonNode choice = root.path("choices").path(0);
+                checkStop(choice, "finish_reason", "stop", false);
+                result.openAi(choice.path("message"));
             }
-            return out.isEmpty() ? Flux.empty() : Flux.fromIterable(out);
-        } catch (Exception e) {
-            log.debug("Ignoring non-JSON upstream SSE frame: {}", e.getMessage());
-            return Flux.empty();
         }
+        return String.join("", result.finish());
     }
 
-    private static void collectOpenAiStreamChunks(
-            JsonNode root, AtomicBoolean inThinking, Consumer<String> sink) {
-        JsonNode delta = root.path("choices").path(0).path("delta");
-        String reasoning = textOrNull(delta.get("reasoning_content"));
-        if (reasoning == null) {
-            reasoning = textOrNull(delta.get("reasoning"));
+    private Flux<String> parseStreamEvent(
+            String protocol, ServerSentEvent<String> event, RelayText result) {
+        String type = event.event();
+        if ("error".equalsIgnoreCase(type)
+                || "response.failed".equals(type)
+                || "response.incomplete".equals(type)
+                || "response.cancelled".equals(type)) {
+            throw invalidAnswer();
         }
-        if (reasoning != null && !reasoning.isEmpty()) {
-            emitThinking(reasoning, inThinking, sink);
+        String data = event.data();
+        if (data == null || data.isBlank() || "[DONE]".equals(data.strip())) return Flux.empty();
+        JsonNode root = readAnswer(data);
+        switch (protocol) {
+            case "openai-responses" -> result.responses(root);
+            case "anthropic" -> result.anthropic(root);
+            case "gemini" -> result.gemini(root, true);
+            default -> {
+                OpenAiCompatibleChatClient.validateStreamFrame(root);
+                JsonNode choice = root.path("choices").path(0);
+                checkStop(choice, "finish_reason", "stop", true);
+                result.openAi(choice.path("delta"));
+            }
         }
-        String content = textOrNull(delta.get("content"));
-        if (content != null && !content.isEmpty()) {
-            emitAnswer(content, inThinking, sink);
-        }
+        return Flux.fromIterable(result.drain());
     }
 
-    private static void collectAnthropicStreamChunks(
-            JsonNode root, AtomicBoolean inThinking, Consumer<String> sink) {
-        String eventType = root.path("type").asText("");
-        if ("content_block_delta".equals(eventType)) {
+    // Per response / subscription. Stage only the current frame so a malformed part cannot
+    // publish a valid-looking prefix. Thinking tokens never satisfy the answer requirement.
+    private static final class RelayText {
+        private List<String> chunks = new ArrayList<>();
+        private boolean thinking;
+        private boolean answered;
+
+        void openAi(JsonNode message) {
+            if (message.hasNonNull("error")) throw invalidAnswer();
+            String reasoning = textOrNull(message.get("reasoning_content"));
+            think(reasoning == null ? textOrNull(message.get("reasoning")) : reasoning);
+            JsonNode content = message.path("content");
+            if (content.isArray()) {
+                for (JsonNode part : content) answer(requireText(part.path("text")));
+            } else if (message.hasNonNull("content")) answer(requireText(content));
+            else if (message.hasNonNull("refusal")) answer(requireText(message.path("refusal")));
+        }
+
+        void responses(JsonNode root) {
+            String type = requireText(root.path("type"));
+            if (type.isBlank()) throw invalidAnswer();
+            JsonNode response = root.path("response");
+            // Preserve the legacy access-denial hint without exposing arbitrary provider messages.
+            if ("response.failed".equals(type)
+                    && "client_not_allowed".equals(response.at("/error/message").textValue())) {
+                throw new IllegalStateException("Upstream Responses error: client_not_allowed");
+            }
+            if ("response.failed".equals(type)
+                    || "response.incomplete".equals(type)
+                    || "response.cancelled".equals(type)) throw invalidAnswer();
+            checkResponses(root, "response.completed".equals(type));
+            checkResponses(response, "response.completed".equals(type));
+            if ("response.output_item.done".equals(type)) checkResponses(root.path("item"), true);
+            if ("response.output_text.delta".equals(type)
+                    || "response.refusal.delta".equals(type)) {
+                answer(requireText(root.path("delta")));
+            }
+        }
+
+        void anthropic(JsonNode root) {
+            String type = requireText(root.path("type"));
+            if (type.isBlank()) throw invalidAnswer();
+            checkAnthropic(root, true);
+            checkAnthropic(root.path("message"), true);
             JsonNode delta = root.path("delta");
-            String deltaType = delta.path("type").asText("");
-            if ("thinking_delta".equals(deltaType)) {
-                String thinking = delta.path("thinking").asText("");
-                if (!thinking.isEmpty()) {
-                    emitThinking(thinking, inThinking, sink);
-                }
-            } else if ("text_delta".equals(deltaType)) {
-                String text = delta.path("text").asText("");
-                if (!text.isEmpty()) {
-                    emitAnswer(text, inThinking, sink);
+            if (delta.hasNonNull("error") || ("message_delta".equals(type) && !delta.isObject()))
+                throw invalidAnswer();
+            checkAnthropic(delta, true);
+            if ("content_block_delta".equals(type)) {
+                switch (requireText(delta.path("type"))) {
+                    case "thinking_delta" -> think(requireText(delta.path("thinking")));
+                    case "text_delta" -> answer(requireText(delta.path("text")));
                 }
             }
-        } else if ("message_stop".equals(eventType) && inThinking.compareAndSet(true, false)) {
-            sink.accept("\n</think>\n");
         }
-    }
 
-    private static void collectGeminiStreamChunks(
-            JsonNode root, AtomicBoolean inThinking, Consumer<String> sink) {
-        JsonNode parts = root.path("candidates").path(0).path("content").path("parts");
-        if (!parts.isArray()) {
-            return;
-        }
-        for (JsonNode part : parts) {
-            String txt = part.path("text").asText("");
-            if (txt.isEmpty()) {
-                continue;
+        void gemini(JsonNode root, boolean streaming) {
+            if (root.path("promptFeedback").hasNonNull("blockReason")) throw invalidAnswer();
+            if (streaming && !root.has("candidates") && root.path("usageMetadata").isObject())
+                return;
+            if (!root.path("candidates").isArray()) throw invalidAnswer();
+            if (streaming && root.path("candidates").isEmpty()) return;
+            JsonNode candidate = root.path("candidates").path(0);
+            if (!candidate.isObject() || candidate.hasNonNull("error")) throw invalidAnswer();
+            checkStop(candidate, "finishReason", "STOP", streaming);
+            JsonNode parts = candidate.path("content").path("parts");
+            if (candidate.has("content") && !parts.isArray()) throw invalidAnswer();
+            for (JsonNode part : parts) {
+                if (!part.isObject()) throw invalidAnswer();
+                if (!part.has("text")) continue;
+                String text = requireText(part.path("text"));
+                if (part.has("thought") && !part.path("thought").isBoolean()) throw invalidAnswer();
+                if (part.path("thought").asBoolean()) think(text);
+                else answer(text);
             }
-            if (part.path("thought").asBoolean(false)) {
-                emitThinking(txt, inThinking, sink);
-            } else {
-                emitAnswer(txt, inThinking, sink);
-            }
         }
-    }
 
-    private static void emitThinking(
-            String chunk, AtomicBoolean inThinking, Consumer<String> sink) {
-        if (inThinking.compareAndSet(false, true)) {
-            sink.accept("<think>\n");
+        void think(String chunk) {
+            if (chunk == null || chunk.isEmpty()) return;
+            if (!thinking) chunks.add("<think>\n");
+            thinking = true;
+            chunks.add(chunk);
         }
-        sink.accept(chunk);
-    }
 
-    private static void emitAnswer(String chunk, AtomicBoolean inThinking, Consumer<String> sink) {
-        if (inThinking.compareAndSet(true, false)) {
-            sink.accept("\n</think>\n");
+        void answer(String chunk) {
+            if (chunk.isEmpty()) return;
+            closeThinking();
+            if (!chunk.isBlank()) answered = true;
+            chunks.add(chunk);
         }
-        sink.accept(chunk);
+
+        private void closeThinking() {
+            if (thinking) chunks.add("\n</think>\n");
+            thinking = false;
+        }
+
+        List<String> drain() {
+            List<String> result = chunks;
+            chunks = new ArrayList<>();
+            return result;
+        }
+
+        List<String> finish() {
+            if (!answered) throw invalidAnswer();
+            closeThinking();
+            return chunks;
+        }
     }
 
     private List<String> parseModelList(String protocol, String raw) {

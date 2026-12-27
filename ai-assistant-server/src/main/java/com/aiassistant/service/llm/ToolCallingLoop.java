@@ -87,7 +87,9 @@ public final class ToolCallingLoop {
         var task = TaskDeadlineScope.capture();
         task.check();
         var context = task.controlled() ? StreamRequestContext.capture() : null;
+        boolean nativeChat = OpenAiCompatibleChatClient.usesNativeChat(chatClient);
         if (toolRegistry == null || task.callback(toolRegistry::isEmpty)) {
+            if (nativeChat) return finalAnswer(rawResponse);
             return parseContent(task, rawResponse);
         }
         String modelId = body.path("model").asText("");
@@ -95,9 +97,13 @@ public final class ToolCallingLoop {
             task.check();
             JsonNode root;
             try {
-                root = objectMapper.readTree(rawResponse);
+                root =
+                        nativeChat
+                                ? OpenAiCompatibleChatClient.readChatResponse(rawResponse, true)
+                                : objectMapper.readTree(rawResponse);
             } catch (Exception e) {
                 task.checkFailure(e);
+                if (nativeChat && e instanceof IllegalStateException failure) throw failure;
                 log.warn("Failed to parse LLM response in tool loop (round {})", round);
                 return "AI service returned an unparseable response.";
             }
@@ -161,7 +167,16 @@ public final class ToolCallingLoop {
             String completedResponse = rawResponse;
             task.callback(() -> responsePostProcessor.extractAndRecord(completedResponse, modelId));
         }
-        return parseContent(task, rawResponse);
+        return nativeChat ? finalAnswer(rawResponse) : parseContent(task, rawResponse);
+    }
+
+    private static String finalAnswer(String raw) {
+        return OpenAiCompatibleChatClient.readChatResponse(raw, false)
+                .path("choices")
+                .path(0)
+                .path("message")
+                .path("content")
+                .textValue();
     }
 
     private String completeRaw(

@@ -488,11 +488,14 @@ export async function* streamChat(
     let errorMsg = `HTTP ${res.status}: ${res.statusText}`;
     let errorCode: string | undefined;
     const contentType = res.headers?.get?.('Content-Type') || '';
-    if (contentType.includes('text/event-stream') && typeof res.text === 'function') {
-      const rawText = (await res.text()).replace(/^data:\s*/gm, '').trim();
-      if (rawText) {
-        errorMsg = rawText;
-      }
+    if (contentType.toLowerCase().includes('text/event-stream') && typeof res.text === 'function') {
+      // The HTTP failure is known. A broken error body must not turn it into
+      // a connection failure and cause the request to be sent again.
+      const body = await res.text().catch(() => '');
+      const detail = body.replace(/^data:[ \t]?/gm, '').trim();
+      const frame = detail.match(/^\[([A-Z_]+)]\s*(.*)$/s);
+      errorCode = frame?.[1];
+      errorMsg = frame ? frame[2] || frame[1] : detail || errorMsg;
     } else {
       const body = await readJsonError(res);
       if (typeof body?.error === 'string' && body.error) {
@@ -502,6 +505,7 @@ export async function* streamChat(
         errorCode = body.errorCode;
       }
     }
+    signal?.throwIfAborted();
     throw new AiAssistantApiError(
       errorMsg,
       res.status,

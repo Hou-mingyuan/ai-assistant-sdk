@@ -1,4 +1,5 @@
 import type { Ref } from 'vue';
+import type { Message } from '../types/message';
 
 export interface MessageMemoryCapOptions {
   maxMessagesInMemory?: number;
@@ -7,6 +8,8 @@ export interface MessageMemoryCapOptions {
 
 /** 与 AiAssistant Message 兼容的最小形状 */
 export interface MemoryCapMessage {
+  role?: Message['role'];
+  meta?: Message['meta'];
   content?: string;
   contentArchive?: string;
 }
@@ -18,6 +21,7 @@ export function useMessageMemoryCap(
   messages: Ref<MemoryCapMessage[]>,
   options: MessageMemoryCapOptions,
   clearRenderCache: () => void,
+  onTrim?: () => void,
 ) {
   function messageCharFootprint(m: MemoryCapMessage): number {
     const c = m.content?.length ?? 0;
@@ -35,13 +39,13 @@ export function useMessageMemoryCap(
 
   function trimMessagesForMemoryCap() {
     let changed = false;
-    const msgCap = options.maxMessagesInMemory;
-    if (msgCap !== undefined && msgCap > 0 && messages.value.length > msgCap) {
+    const msgCap = options.maxMessagesInMemory ?? 200;
+    if (msgCap > 0 && messages.value.length > msgCap) {
       messages.value = messages.value.slice(-msgCap);
       changed = true;
     }
-    const charCap = options.maxTotalCharsInMemory;
-    if (charCap !== undefined && charCap > 0 && messages.value.length > 0) {
+    const charCap = options.maxTotalCharsInMemory ?? 4_000_000;
+    if (charCap > 0 && messages.value.length > 0) {
       let acc = countMessagesChars(messages.value);
       if (acc > charCap) {
         let drop = 0;
@@ -56,15 +60,30 @@ export function useMessageMemoryCap(
       }
       if (messages.value.length === 1 && countMessagesChars(messages.value) > charCap) {
         const only = messages.value[0]!;
-        const full = only.contentArchive ?? only.content ?? '';
-        if (full.length > charCap) {
+        // Keep the stream slot intact until its outcome is known. The final
+        // trim runs on success, failure and user cancellation, including files.
+        if (only.meta?.replyStatus !== 'streaming') {
+          const full =
+            typeof only.contentArchive === 'string' ? only.contentArchive : (only.content ?? '');
           only.contentArchive = undefined;
-          only.content = full.slice(0, charCap) + '…';
+          only.content = full;
+          if (full.length > charCap) {
+            const end = Math.max(0, Math.floor(charCap) - 1);
+            const last = full.charCodeAt(end - 1);
+            only.content = full.slice(0, last >= 0xd800 && last <= 0xdbff ? end - 1 : end) + '…';
+            if (only.role === 'assistant') {
+              only.meta = { ...only.meta, replyStatus: 'truncated' };
+              delete only.meta.answerChars;
+            }
+          }
           changed = true;
         }
       }
     }
-    if (changed) clearRenderCache();
+    if (changed) {
+      clearRenderCache();
+      onTrim?.();
+    }
   }
 
   return { trimMessagesForMemoryCap };

@@ -9,6 +9,8 @@ export interface AiAssistantOptions {
   /** 默认侧边隐藏样式（用户可在面板设置内切换）。 */
   edgeDockStyle?: EdgeDockStyle;
   theme?: 'light' | 'dark' | 'auto';
+  /** Opt in to browser storage of sessions and recalled prompts. Defaults to
+   * memory only. Account-bound widgets never use shared browser history. */
   persistHistory?: boolean;
   /** 是否持久化悬浮球位置与贴边状态（localStorage），默认 true */
   persistFabPosition?: boolean;
@@ -53,7 +55,8 @@ export interface AiAssistantOptions {
    */
   maxMessagesInMemory?: number;
   /**
-   * 所有消息 content 累计字符上限（仅从头部丢弃整句），与条数上限同时生效。
+   * 已保留消息的 content 与 contentArchive 合计上限（UTF-16 单元）。先移除最早的消息，
+   * 最后一条仍超限时截短。截短的回答不能填表或用于追问。流式接收期间可暂时超限。
    * 默认 4_000_000；0 表示不限制。
    */
   maxTotalCharsInMemory?: number;

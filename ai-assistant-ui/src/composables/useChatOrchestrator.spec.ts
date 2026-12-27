@@ -75,6 +75,31 @@ describe('useChatOrchestrator', () => {
   });
 
   describe('isErrorMessage', () => {
+    it('prefers the actual completion state over words appearing in an answer', () => {
+      const { orchestrator } = setup();
+      expect(
+        orchestrator.isErrorMessage({
+          role: 'assistant',
+          content: 'Error: 429 is an example',
+          meta: { replyStatus: 'complete' },
+        }),
+      ).toBe(false);
+      expect(
+        orchestrator.isErrorMessage({
+          role: 'assistant',
+          content: '上半段',
+          meta: { replyStatus: 'interrupted' },
+        }),
+      ).toBe(true);
+      expect(
+        orchestrator.isErrorMessage({
+          role: 'user',
+          content: '503',
+          meta: { replyStatus: 'failed' },
+        }),
+      ).toBe(false);
+    });
+
     it('matches default English / Chinese / Japanese / Korean prefixes', () => {
       const { orchestrator } = setup();
       expect(orchestrator.isErrorMessage({ role: 'assistant', content: 'Error: timeout' })).toBe(
@@ -193,6 +218,27 @@ describe('useChatOrchestrator', () => {
       expect(harness.state.editingText.value).toBe('keep typing here');
     });
 
+    it('keeps the editor on the same message when earlier rows are removed', () => {
+      const { orchestrator, state, spies } = setup({
+        messages: [
+          { role: 'user', content: 'older' },
+          { role: 'assistant', content: 'reply' },
+          { role: 'user', content: 'newer' },
+        ],
+      });
+      orchestrator.startEdit(2);
+      state.editingText.value = 'pending';
+      state.messages.value.splice(0, 2);
+      expect(state.editingMsgIdx.value).toBe(0);
+      orchestrator.confirmEditAndResend(2);
+      expect(state.editingText.value).toBe('pending');
+      state.messages.value[0] = { role: 'user', content: 'newer' };
+      orchestrator.confirmEditAndResend(0);
+      expect(state.editingMsgIdx.value).toBeNull();
+      expect(state.editingText.value).toBe('');
+      expect(spies.clearRenderCache).not.toHaveBeenCalled();
+    });
+
     it('cancelEdit clears editing state', () => {
       const harness = setup();
       harness.state.editingMsgIdx.value = 5;
@@ -209,7 +255,7 @@ describe('useChatOrchestrator', () => {
           { role: 'assistant', content: 'old reply' },
         ],
       });
-      harness.state.editingMsgIdx.value = 0;
+      harness.orchestrator.startEdit(0);
       harness.state.editingText.value = '  new edited text  ';
 
       harness.orchestrator.confirmEditAndResend(0);

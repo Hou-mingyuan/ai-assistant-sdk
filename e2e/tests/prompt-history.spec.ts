@@ -4,7 +4,7 @@
  * `useSendStream`'s unit-level spec; this round exercises the full
  * key-handler chain in the real browser, including:
  *
- *  - localStorage persistence under the K36 storage key
+ *  - localStorage persistence under the K36 storage key only when the host opts in
  *  - ArrowUp from an empty textarea recalls the most recent prompt,
  *    then walks further back on additional ArrowUp presses
  *  - ArrowDown walks forward; final ArrowDown exits recall and clears
@@ -33,16 +33,8 @@ async function stubStream(page: Page, body = 'data: ok\n\ndata: [DONE]\n\n') {
   });
 }
 
-async function openPanel(page: Page, { clearHistory = true }: { clearHistory?: boolean } = {}) {
-  await page.goto('/');
-  if (clearHistory) {
-    /* Wipe the prompt-history LS bucket *after* the first navigation but
-     * *before* opening the panel. We can't put this in `addInitScript`:
-     * that script runs on every fresh document - including `page.reload()`
-     * - which would defeat the persistence test that intentionally
-     * reloads to confirm LS-backed recall survives a page refresh. */
-    await page.evaluate((key) => window.localStorage.removeItem(key), HISTORY_STORAGE_KEY);
-  }
+async function openPanel(page: Page, persist = false) {
+  await page.goto(persist ? '/?persist-history' : '/');
   await page.waitForSelector('.ai-fab');
   await page.click('.ai-fab');
 }
@@ -60,9 +52,7 @@ async function sendPrompt(page: Page, text: string) {
 
 test.describe('K36 prompt-history recall', () => {
   test.beforeEach(async ({ page }) => {
-    /* Each test starts with an empty history bucket. The LS wipe happens
-     * inside `openPanel()` *after* navigation - see the comment there for
-     * why we can't use `addInitScript` (the persistence test reloads). */
+    // Each test starts with a fresh Playwright browser context.
     await stubStream(page);
   });
 
@@ -86,6 +76,14 @@ test.describe('K36 prompt-history recall', () => {
 
     await textarea.press('ArrowUp');
     await expect(textarea).toHaveValue('first prompt');
+    expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain('first prompt');
+    await textarea.press('Escape');
+    await expect(textarea).toHaveValue('');
+    await page.reload();
+    await expect(textarea).toBeVisible();
+    await textarea.press('ArrowUp');
+    await expect(textarea).toHaveValue('');
+    await expect(page.locator('.ai-msg.user')).toHaveCount(0);
   });
 
   test('ArrowDown walks forward and exits recall at the bottom', async ({ page }) => {
@@ -119,7 +117,7 @@ test.describe('K36 prompt-history recall', () => {
   });
 
   test('history persists across reload via localStorage', async ({ page }) => {
-    await openPanel(page);
+    await openPanel(page, true);
     await sendPrompt(page, 'persisted prompt one');
     await sendPrompt(page, 'persisted prompt two');
 
@@ -132,6 +130,8 @@ test.describe('K36 prompt-history recall', () => {
     await page.reload();
     const textarea = page.locator('.ai-footer-textarea');
     await expect(textarea).toBeVisible();
+    await expect(page.locator('.ai-msg.user')).toHaveCount(2);
+    await expect(page.locator('.ai-msg.assistant')).toHaveCount(2);
     await textarea.focus();
     await textarea.press('ArrowUp');
     await expect(textarea).toHaveValue('persisted prompt two');

@@ -2337,7 +2337,7 @@
             }
           },
           "502": {
-            "description": "Model failure, empty, oversized or incomplete answer. KNOWLEDGE_OUTPUT_LIMIT indicates an explicit model length stop during generation or review. No partial answer or evidence is returned. The user may refine the question or retry.",
+            "description": "Model failure or an empty, oversized, incomplete or unverifiable answer. KNOWLEDGE_OUTPUT_LIMIT indicates an explicit model length stop during generation or review. With grounding enabled, KNOWLEDGE_CITATION_MISMATCH indicates that a generated citation names a source outside the current evidence or its quote does not match a contiguous passage in that source exactly. No partial answer or evidence is returned. The user may refine the question or retry.",
             "headers": {
               "X-Request-Id": {
                 "description": "Request id when supplied by the host request-id filter.",
@@ -2577,7 +2577,7 @@
             }
           },
           "502": {
-            "description": "Model failure, empty, oversized or incomplete answer. KNOWLEDGE_OUTPUT_LIMIT indicates an explicit model length stop during generation or review. No partial answer or evidence is returned. The user may refine the question or retry.",
+            "description": "Model failure or an empty, oversized, incomplete or unverifiable answer. KNOWLEDGE_OUTPUT_LIMIT indicates an explicit model length stop during generation or review. With grounding enabled, KNOWLEDGE_CITATION_MISMATCH indicates that a generated citation names a source outside the current evidence or its quote does not match a contiguous passage in that source exactly. No partial answer or evidence is returned. The user may refine the question or retry.",
             "headers": {
               "X-Request-Id": {
                 "description": "Request id when supplied by the host request-id filter.",

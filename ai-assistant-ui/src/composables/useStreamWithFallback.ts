@@ -5,8 +5,9 @@ import {
   type ChatRuntimeMeta,
   type UpstreamRequestConfig,
 } from '../utils/api';
-import { API_REDIRECT_BLOCKED, AiAssistantApiError } from '../utils/apiErrors';
+import { AiAssistantApiError } from '../utils/apiErrors';
 import { wsStreamChat } from '../utils/wsChat';
+import { isDatabaseQuestion } from './privateDatabaseHistory';
 
 type Protocol = 'sse' | 'ws';
 
@@ -43,15 +44,15 @@ export function useStreamWithFallback(explicitWsUrlOrOpts?: string | StreamWithF
   function isConnectionError(e: unknown): boolean {
     if (!(e instanceof Error)) return false;
     if (e.name === 'AbortError') return false;
-    if (e instanceof AiAssistantApiError && e.errorCode === API_REDIRECT_BLOCKED) return false;
+    // A server response is terminal, even if its detail mentions a network problem.
+    if (e instanceof AiAssistantApiError) return false;
     const msg = e.message.toLowerCase();
     if (msg.includes('abort')) return false;
     return (
       msg.includes('failed to fetch') ||
       msg.includes('network') ||
       e instanceof TypeError ||
-      msg.includes('connection') ||
-      /^http\s+5\d\d/.test(msg)
+      msg.includes('connection')
     );
   }
 
@@ -64,7 +65,14 @@ export function useStreamWithFallback(explicitWsUrlOrOpts?: string | StreamWithF
     tenantId?: string,
     upstream?: UpstreamRequestConfig,
   ): AsyncGenerator<string> {
-    if (!wsFallbackEnabled || upstream) {
+    // Page consent covers one send. Database results require the complete SSE
+    // permission check before any rows can be exposed, even if WS was preferred.
+    if (
+      !wsFallbackEnabled ||
+      upstream ||
+      payload.pageContext != null ||
+      ((payload.action ?? 'chat') === 'chat' && isDatabaseQuestion(payload.text))
+    ) {
       const stream =
         tenantId || upstream
           ? streamChat(baseUrl, payload, token, signal, onMeta, tenantId, upstream)
@@ -89,8 +97,9 @@ export function useStreamWithFallback(explicitWsUrlOrOpts?: string | StreamWithF
       }
     }
 
+    // Never splice another answer onto a partial result or replay that request.
+    let gotChunk = false;
     try {
-      let gotChunk = false;
       const stream = tenantId
         ? streamChat(baseUrl, payload, token, signal, onMeta, tenantId)
         : streamChat(baseUrl, payload, token, signal, onMeta);
@@ -103,7 +112,7 @@ export function useStreamWithFallback(explicitWsUrlOrOpts?: string | StreamWithF
         return;
       }
     } catch (e) {
-      if (signal?.aborted) throw e;
+      if (gotChunk || signal?.aborted) throw e;
       if (!isConnectionError(e)) throw e;
     }
 
@@ -118,13 +127,16 @@ export function useStreamWithFallback(explicitWsUrlOrOpts?: string | StreamWithF
       preferredProtocol.value = 'ws';
     }
     try {
-      yield* wsStreamChat(deriveWsUrl(baseUrl), payload, token, signal);
+      for await (const chunk of wsStreamChat(deriveWsUrl(baseUrl), payload, token, signal)) {
+        gotChunk = true;
+        yield chunk;
+      }
     } catch (wsError) {
       // Design v2 hardening: the WS endpoint can be absent (e.g. hosts that
       // never enabled websocket) or blocked by proxies. Falling back to a
       // fresh SSE attempt avoids a dead end where both transports fail and
       // the user only sees a raw protocol error.
-      if (signal?.aborted) throw wsError;
+      if (gotChunk || signal?.aborted) throw wsError;
       if (!isConnectionError(wsError)) throw wsError;
       preferredProtocol.value = 'sse';
       sseFailCount = 0;

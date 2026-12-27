@@ -424,6 +424,79 @@ class KnowledgeAnswerHttpIntegrationTest {
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"来源2", "来源1"})
+    void generatedCitationMismatchFailsBothRoutesBeforeReviewOrRetry(String source)
+            throws Exception {
+        String proposal =
+                """
+                {"status":"answered","claims":[{"text":"private-draft","citations":[
+                  {"source":"%s","quote":"%s"}]}]}
+                """
+                        .formatted(source, source.equals("来源2") ? "上限600元" : "住宿上限600元");
+        var expected =
+                mapper.readTree(
+                        """
+                        {"status":502,"errorCode":"KNOWLEDGE_CITATION_MISMATCH",
+                         "message":"The citations could not be verified. Try asking about one item at a time."}
+                        """);
+        try (var upstream = new MockWebServer()) {
+            upstream.start();
+            var assistant = new AiAssistantProperties();
+            assistant.setProvider("openai");
+            assistant.setApiKey("simulator-only");
+            assistant.setBaseUrl(upstream.url("/v1").toString());
+            var client = new OpenAiCompatibleChatClient(assistant);
+            try {
+                var llm =
+                        LlmService.builder()
+                                .properties(assistant)
+                                .chatCompletionClient(client)
+                                .build();
+                var settings = knowledgeProperties();
+                settings.getGrounding().setEnabled(true);
+                var store = knowledge(settings);
+                var doc =
+                        store.ingest(
+                                new KnowledgeModels.Scope("default", "alice"),
+                                null,
+                                "private-policy.txt",
+                                "住宿报销上限600元。",
+                                null);
+                var api = mvc(store, llm, assistant, settings);
+                for (String path :
+                        List.of(
+                                "/answer",
+                                "/documents/"
+                                        + doc.id()
+                                        + "/versions/"
+                                        + doc.version()
+                                        + "/answer")) {
+                    var request =
+                            post("/ai-assistant/knowledge" + path)
+                                    .principal(() -> "alice")
+                                    .contentType("application/json")
+                                    .content("{\"question\":\"住宿报销上限\"}");
+                    int count = upstream.getRequestCount();
+                    upstream.enqueue(jsonReply("openai", proposal));
+                    upstream.enqueue(jsonReply("openai", "private-malformed"));
+                    var result =
+                            api.perform(request).andExpect(status().isBadGateway()).andReturn();
+                    assertEquals(count + 1, upstream.getRequestCount());
+                    assertEquals(
+                            expected,
+                            mapper.readTree(result.getResponse().getContentAsByteArray()));
+                    api.perform(request)
+                            .andExpect(status().isBadGateway())
+                            .andExpect(jsonPath("$.errorCode").doesNotExist());
+                    assertEquals(count + 2, upstream.getRequestCount());
+                }
+            } finally {
+                client.destroy();
+            }
+        }
+    }
+
     private MockResponse jsonReply(String protocol, String text) throws Exception {
         ObjectNode body = mapper.createObjectNode();
         switch (protocol) {

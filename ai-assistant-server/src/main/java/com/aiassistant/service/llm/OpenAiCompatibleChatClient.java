@@ -3,8 +3,10 @@ package com.aiassistant.service.llm;
 import com.aiassistant.audit.AttemptReceipt;
 import com.aiassistant.audit.ProviderAttemptObservation;
 import com.aiassistant.config.AiAssistantProperties;
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.ObjectReader;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.netty.channel.ChannelOption;
 import java.io.IOException;
@@ -46,6 +48,11 @@ public class OpenAiCompatibleChatClient
 
     private final AiAssistantProperties properties;
     private final ObjectMapper mapper = new ObjectMapper();
+    private static final ObjectReader RESPONSE_READER =
+            new ObjectMapper()
+                    .reader()
+                    .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+                    .with(DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY);
     private final Duration timeout;
     private final int maxRetries;
     private final ConnectionProvider connectionProvider;
@@ -664,7 +671,7 @@ public class OpenAiCompatibleChatClient
                                                     attemptNumber)
                                             .doOnNext(
                                                     s -> {
-                                                        if (s != null && !s.isBlank()) {
+                                                        if (!s.isEmpty()) {
                                                             emittedChunk.set(true);
                                                         }
                                                     });
@@ -703,15 +710,7 @@ public class OpenAiCompatibleChatClient
                 .bodyValue(requestBody)
                 .retrieve()
                 .bodyToFlux(new ParameterizedTypeReference<ServerSentEvent<String>>() {})
-                .flatMapSequential(
-                        evt -> {
-                            String data = evt.data();
-                            if (data == null || data.isBlank() || "[DONE]".equals(data.strip())) {
-                                return Flux.empty();
-                            }
-                            List<String> deltas = parseStreamDeltas(data);
-                            return Flux.fromIterable(deltas);
-                        });
+                .concatMapIterable(event -> parseStreamDeltas(event, null, null));
     }
 
     private Flux<String> streamEventLines(
@@ -769,18 +768,8 @@ public class OpenAiCompatibleChatClient
                                             })
                                     .doOnSubscribe(ignored -> requestStarted.set(true));
                     Flux<String> chunks =
-                            events.flatMapSequential(
-                                    event -> {
-                                        String data = event.data();
-                                        if (data == null
-                                                || data.isBlank()
-                                                || "[DONE]".equals(data.strip())) {
-                                            return Flux.empty();
-                                        }
-                                        return Flux.fromIterable(
-                                                parseStreamDeltas(
-                                                        data, providerUsage::set, tracker));
-                                    });
+                            events.concatMapIterable(
+                                    event -> parseStreamDeltas(event, providerUsage::set, tracker));
                     // Keep local idle timeouts inside the observed attempt: a timeout fails the
                     // exchange, whereas downstream cancellation uses doOnCancel below.
                     return chunks.timeout(task.remaining(timeout))
@@ -870,23 +859,76 @@ public class OpenAiCompatibleChatClient
         return isRetriableNetwork(e);
     }
 
-    private String parseNonStreamContent(String json) throws Exception {
-        if (json == null || json.isBlank()) {
-            return "";
+    // completeRaw is a transport SPI shared with knowledge endpoints (which own their own
+    // finish-reason policy) and custom providers. Apply the chat policy only at consumption.
+    static boolean usesNativeChat(ChatCompletionClient client) {
+        return client instanceof ProviderAwareChatCompletionClient
+                || (client instanceof OpenAiCompatibleChatClient
+                        && ClassUtils.getUserClass(client) == OpenAiCompatibleChatClient.class);
+    }
+
+    static JsonNode readChatResponse(String raw, boolean allowTools) {
+        if (raw == null || raw.isBlank()) throw invalidResponse();
+        JsonNode root = readJson(raw);
+        validateChatResponse(root, allowTools);
+        return root;
+    }
+
+    private static JsonNode readJson(String raw) {
+        try {
+            return RESPONSE_READER.readTree(raw);
+        } catch (IOException ignored) {
+            // A parser exception can echo private input and is classified as retryable I/O.
+            throw invalidResponse();
         }
-        JsonNode root = mapper.readTree(json);
-        JsonNode choices = root.path("choices");
-        if (choices.isArray() && choices.size() > 0) {
-            JsonNode msg = choices.get(0).path("message");
-            if (msg.hasNonNull("content")) {
-                return msg.get("content").asText("");
+    }
+
+    private static void validateChatResponse(JsonNode root, boolean allowTools) {
+        validateStreamFrame(root);
+        JsonNode choice = root.path("choices").path(0);
+        JsonNode message = choice.path("message");
+        JsonNode calls = message.path("tool_calls");
+        String finish = choice.path("finish_reason").asText("stop");
+        if (message.hasNonNull("error")) throw invalidResponse();
+        if (allowTools && "tool_calls".equals(finish)) {
+            if (!calls.isArray()
+                    || calls.isEmpty()
+                    || (message.hasNonNull("content") && !message.path("content").isTextual())) {
+                throw invalidResponse();
             }
+            // Validate the entire batch before dispatching its first tool.
+            var ids = new java.util.HashSet<String>();
+            for (JsonNode call : calls) {
+                JsonNode function = call.path("function");
+                String id = call.path("id").textValue();
+                String name = function.path("name").textValue();
+                String args = function.path("arguments").textValue();
+                if (id == null
+                        || id.isBlank()
+                        || !ids.add(id)
+                        || name == null
+                        || name.isBlank()
+                        || (call.has("type") && !"function".equals(call.path("type").textValue()))
+                        || args == null
+                        || !readJson(args).isObject()) throw invalidResponse();
+            }
+            return;
         }
+        if (!"stop".equals(finish)
+                || (message.hasNonNull("tool_calls") && (!calls.isArray() || !calls.isEmpty()))
+                || !message.path("content").isTextual()
+                || message.path("content").textValue().isBlank()) throw invalidResponse();
+    }
+
+    private String parseNonStreamContent(String json) {
+        if (json == null || json.isBlank()) return "";
+        JsonNode root = readJson(json);
         JsonNode err = root.path("error");
         if (err.isObject() && err.has("message")) {
             throw new IllegalStateException(err.get("message").asText("LLM error"));
         }
-        throw new IllegalStateException("Unexpected LLM response shape");
+        validateChatResponse(root, false);
+        return root.path("choices").path(0).path("message").path("content").textValue();
     }
 
     private boolean shouldUseMinimaxVision(ObjectNode requestBody) {
@@ -1049,43 +1091,67 @@ public class OpenAiCompatibleChatClient
         return List.copyOf(urls);
     }
 
-    private List<String> parseStreamDeltas(String dataLine) {
-        return parseStreamDeltas(dataLine, null);
-    }
-
     private List<String> parseStreamDeltas(
-            String dataLine, Consumer<AttemptReceipt.Usage> usageObserver) {
-        return parseStreamDeltas(dataLine, usageObserver, null);
-    }
-
-    private List<String> parseStreamDeltas(
-            String dataLine,
+            ServerSentEvent<String> event,
             Consumer<AttemptReceipt.Usage> usageObserver,
             ProviderAttemptTracker tracker) {
-        List<String> out = new ArrayList<>();
-        try {
-            JsonNode root = mapper.readTree(dataLine);
-            if (tracker != null) tracker.response(root);
-            if (usageObserver != null) {
-                AttemptReceipt.Usage usage = parseProviderUsage(root);
-                // Usage frames are cumulative snapshots, including duplicates; never add them.
-                if (usage != null) usageObserver.accept(usage);
-            }
-            JsonNode choices = root.path("choices");
-            if (choices.isArray() && choices.size() > 0) {
-                JsonNode delta = choices.get(0).path("delta");
-                String reasoning = firstText(delta, "reasoning_content", "reasoningContent");
-                if (!reasoning.isEmpty()) {
-                    out.add("<think>" + reasoning + "</think>");
-                }
-                if (delta.hasNonNull("content")) {
-                    out.add(delta.get("content").asText(""));
-                }
-            }
-        } catch (Exception e) {
-            log.trace("skip sse line: {}", e.toString());
+        if ("error".equalsIgnoreCase(event.event())) throw invalidResponse();
+        String data = event.data();
+        if (data == null || data.isBlank() || "[DONE]".equals(data.strip())) return List.of();
+        JsonNode root = readJson(data);
+        if (tracker != null) tracker.response(root);
+        if (usageObserver != null) {
+            AttemptReceipt.Usage usage = parseProviderUsage(root);
+            // Usage frames are cumulative snapshots, including duplicates; never add them.
+            if (usage != null) usageObserver.accept(usage);
         }
+        validateStreamFrame(root);
+        JsonNode choice = root.path("choices").path(0);
+        if (choice.hasNonNull("finish_reason")
+                && !"stop".equals(choice.path("finish_reason").textValue())) {
+            throw invalidResponse();
+        }
+        JsonNode delta = choice.path("delta");
+        if (delta.hasNonNull("error")
+                || delta.hasNonNull("tool_calls")
+                || delta.hasNonNull("function_call")) {
+            // Tool calls are handled by the non-streaming probe, never by the text stream.
+            throw invalidResponse();
+        }
+        List<String> out = new ArrayList<>(2);
+        String reasoning = firstText(delta, "reasoning_content", "reasoningContent");
+        if (!reasoning.isEmpty()) out.add("<think>" + reasoning + "</think>");
+        if (delta.hasNonNull("content")) out.add(delta.get("content").asText(""));
         return out;
+    }
+
+    /** Accept metadata and usage frames, but never turn explicit truncation into completion. */
+    static void validateStreamFrame(JsonNode root) {
+        if (!root.isObject()
+                || root.hasNonNull("error")
+                || "error".equals(root.path("type").asText())) {
+            throw invalidResponse();
+        }
+        JsonNode choices = root.path("choices");
+        if (choices.isMissingNode() && root.path("usage").isObject()) return;
+        if (!choices.isArray()) throw invalidResponse();
+        if (choices.isEmpty()) return;
+        JsonNode choice = choices.get(0);
+        if (!choice.isObject()
+                || choice.hasNonNull("error")
+                || (choice.hasNonNull("delta") && !choice.get("delta").isObject())) {
+            throw invalidResponse();
+        }
+        JsonNode delta = choice.path("delta");
+        if (delta.hasNonNull("content") && !delta.get("content").isTextual())
+            throw invalidResponse();
+        switch (choice.path("finish_reason").asText("")) {
+            case "length", "content_filter", "error" -> throw invalidResponse();
+        }
+    }
+
+    private static IllegalStateException invalidResponse() {
+        return new IllegalStateException("Invalid or incomplete upstream response");
     }
 
     private String firstText(JsonNode node, String... fields) {

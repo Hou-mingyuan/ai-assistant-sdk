@@ -11,6 +11,7 @@ function makeStore(over: Record<string, unknown> = {}) {
     switchSession: vi.fn(),
     getActiveSession: vi.fn(() => ({ messages: [] as Message[], title: '' })),
     deleteSession: vi.fn(),
+    clearActiveSession: vi.fn(),
     forkFromMessage: vi.fn(() => ({
       messages: [{ role: 'user', content: 'f' }] as Message[],
       title: 'forked',
@@ -29,7 +30,6 @@ function setup(store = makeStore()) {
   const panelRef = ref<HTMLElement | undefined>(undefined);
   const resetSearch = vi.fn();
   const clearRenderCache = vi.fn();
-  const clearStoredHistory = vi.fn();
   const scrollToBottom = vi.fn();
   const resetReplyAnnouncement = vi.fn();
   const actions = useSessionActions({
@@ -42,7 +42,6 @@ function setup(store = makeStore()) {
     maxRenderedMessages: 60,
     resetSearch,
     clearRenderCache,
-    clearStoredHistory,
     scrollToBottom,
     resetReplyAnnouncement,
   });
@@ -54,7 +53,6 @@ function setup(store = makeStore()) {
     isOpen,
     resetSearch,
     clearRenderCache,
-    clearStoredHistory,
     scrollToBottom,
     resetReplyAnnouncement,
     actions,
@@ -159,12 +157,12 @@ describe('useSessionActions', () => {
   });
 
   it('clearMessages empties the log, clears stored history and active messages', () => {
-    const { actions, store, messages, clearStoredHistory, resetReplyAnnouncement } = setup();
+    const { actions, store, messages, sessionTitle, resetReplyAnnouncement } = setup();
     actions.clearMessages();
     expect(messages.value).toEqual([]);
-    expect(clearStoredHistory).toHaveBeenCalled();
+    expect(sessionTitle.value).toBe('');
     expect(resetReplyAnnouncement).toHaveBeenCalled();
-    expect(store.updateActiveMessages).toHaveBeenCalledWith([]);
+    expect(store.clearActiveSession).toHaveBeenCalledOnce();
   });
 
   it('showAllOlderMessages forces full render and scrolls to bottom on next tick', async () => {
