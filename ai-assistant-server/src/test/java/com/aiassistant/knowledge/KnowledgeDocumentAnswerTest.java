@@ -145,6 +145,37 @@ class KnowledgeDocumentAnswerTest {
     }
 
     @Test
+    void selectedTableChecksEachDateAndKeepsEvidenceForAManualRetry() throws Exception {
+        String table = "单位：万元\n项目 | 2025年4月30日 | 调整额 | 2025年8月31日\n应收款 | 50 | 12 | 62";
+        var report = service.ingest(OWNER, "reports", "应收款.txt", table, null);
+        doReturn("2025年8月31日为12万元，2025年4月30日为50万元。[来源1]", "2025年4月30日为50万元，2025年8月31日为62万元。[来源1]")
+                .when(model)
+                .answerKnowledge(anyString(), anyString(), any(), any());
+        var query =
+                post(PATH, report.id(), report.version())
+                        .principal(() -> "reader")
+                        .contentType("application/json")
+                        .content(ASK.replace("本期营业收入", "表中2025年8月31日列和4月30日列的应收款分别是多少？"));
+        http.perform(query)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.groundingStatus").value("insufficient_support"))
+                .andExpect(jsonPath("$.claims").isEmpty())
+                .andExpect(jsonPath("$.evidence[0].text").value(table))
+                .andExpect(
+                        jsonPath("$.answer")
+                                .value(
+                                        org.hamcrest.Matchers.not(
+                                                org.hamcrest.Matchers.containsString("12万元"))));
+        verify(model).answerKnowledge(anyString(), contains("otherDate"), any(), any());
+        http.perform(query)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.groundingStatus").value("evidence_provided_unverified"))
+                .andExpect(
+                        jsonPath("$.answer").value(org.hamcrest.Matchers.containsString("62万元")));
+        verify(model, times(2)).answerKnowledge(anyString(), contains("otherDate"), any(), any());
+    }
+
+    @Test
     void doesNotPublishAnAmountWithoutTheSelectedTablesScale() throws Exception {
         String table = "单位：万元\n项目 | 本期 | 上期\n营业收入 | 356 | 210";
         var report = service.ingest(OWNER, "reports", "本期.txt", table, null);

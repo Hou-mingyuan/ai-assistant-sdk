@@ -371,7 +371,9 @@ public final class KnowledgeAnswerService {
         boolean conflict = wrongUnit || wrongCell;
         validate.run();
         String message =
-                wrongCell ? KnowledgeTableChecks.POSITION_MESSAGE : KnowledgeTableChecks.MESSAGE;
+                wrongCell
+                        ? KnowledgeTableChecks.positionMessage(context)
+                        : KnowledgeTableChecks.MESSAGE;
         String withSources =
                 (conflict ? message : answer.strip())
                         + dateSummary(resolution)

@@ -444,6 +444,37 @@ class KnowledgeDateAnswerAcceptanceTest {
     }
 
     @Test
+    void reviewedDatePairStillNeedsTheTableHeaderAndBothSignedAmounts() {
+        var f = fixture(false, true, "Asia/Hong_Kong");
+        String header =
+                "Item | Estimated at April 30, 2025 | Adjustments | Final as of August 31, 2025";
+        String row = "Deferred tax adjustment to price | (47) | 16 | (31)";
+        String table = header + "\n" + row;
+        f.ingest("valuation.txt", table, null);
+        String question =
+                "What are the respective deferred tax adjustment at April 30 and August 31, 2025?";
+        f.quotation = table;
+        f.claim = "April 30, 2025: (31). August 31, 2025: (47).";
+        var reversed = f.answers.answer(OWNER, null, question, 1, null, null);
+        assertEquals("insufficient_support", reversed.groundingStatus());
+        assertTrue(reversed.claims().isEmpty());
+        assertFalse(reversed.answer().contains("(31)"));
+        assertEquals(table, reversed.evidence().getFirst().text());
+        f.claim = "April 30, 2025: (47). August 31, 2025: (31).";
+        f.quotation = row;
+        var partial = f.answers.answer(OWNER, null, question, 1, null, null);
+        assertEquals("insufficient_support", partial.groundingStatus());
+        f.quotation = table;
+        var corrected = f.answers.answer(OWNER, null, question, 1, null, null);
+        assertEquals("claims_model_checked", corrected.groundingStatus());
+        var citation = corrected.claims().getFirst().citations().getFirst();
+        assertEquals(table, table.substring(citation.quoteCharStart(), citation.quoteCharEnd()));
+        assertEquals(6, f.contexts.size());
+        assertTrue(f.contexts.getFirst().path("tableFocus").has("otherDate"));
+        assertFalse(f.contexts.getLast().has("tableFocus"));
+    }
+
+    @Test
     void groupedHeaderGuidanceIsOnlyForGenerationAndDoesNotAlterExactQuotes() {
         var f = fixture(false, true, "Asia/Hong_Kong");
         String row = "Bonds | $122 | $130 | $101 | $104";
