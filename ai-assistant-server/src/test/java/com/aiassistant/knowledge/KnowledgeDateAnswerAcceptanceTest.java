@@ -443,6 +443,28 @@ class KnowledgeDateAnswerAcceptanceTest {
         assertEquals(quote, source.substring(citation.quoteCharStart(), citation.quoteCharEnd()));
     }
 
+    @Test
+    void exactDigitsAndAPositiveReviewCannotOverrideTheTablesUnit() {
+        var f = fixture(false, true, "Asia/Hong_Kong");
+        String table = "(Dollars in thousands) | 2024 | 2023\nRevenue | $1,540 | $920";
+        f.ingest("report.txt", table, null);
+        f.quotation = "Revenue | $1,540 | $920";
+        f.claim = "Revenue was $1,540.";
+        var answer = f.answers.answer(OWNER, null, "What was the revenue in 2024?", 1, null, null);
+        assertEquals("insufficient_support", answer.groundingStatus());
+        assertTrue(answer.claims().isEmpty());
+        assertFalse(answer.answer().contains("$1,540"));
+        assertEquals(table, answer.evidence().getFirst().text());
+        assertEquals(2, f.contexts.size());
+
+        f.claim = "Revenue was $1,540 thousand.";
+        var supported =
+                f.answers.answer(OWNER, null, "What was the revenue in 2024?", 1, null, null);
+        assertEquals("claims_model_checked", supported.groundingStatus());
+        var quote = supported.claims().getFirst().citations().getFirst();
+        assertEquals(f.quotation, table.substring(quote.quoteCharStart(), quote.quoteCharEnd()));
+    }
+
     private Fixture fixture(boolean hybrid, boolean grounded, String zone) {
         return new Fixture(hybrid, grounded, zone);
     }

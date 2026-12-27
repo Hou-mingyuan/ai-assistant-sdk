@@ -70,6 +70,61 @@ for (const [width, height] of [
   )
 }
 for (const width of [320, 1280]) {
+  test('inspect the table unit and edit a withheld answer at ' + width, async ({ page }) => {
+    const { prompt, scope, results, remote } = await start(page, width, width === 320 ? 640 : 820)
+    const date = page.locator('.ai-kb-footer input[type=date]')
+    await date.fill('2026-07-01')
+    const sent: string[] = []
+    await page.exposeFunction('recordTableQuery', (body: string) => sent.push(body))
+    await page.evaluate(() => {
+      const fetchDemo = window.fetch
+      let pending = true
+      window.fetch = async (input, init) => {
+        const response = await fetchDemo(input, init)
+        if (init?.method !== 'POST') return response
+        const body = JSON.parse(String(init.body))
+        const record = (window as Window & {
+          recordTableQuery: (body: string) => Promise<number>
+        }).recordTableQuery
+        await record(JSON.stringify([String(input), body]))
+        if (!pending) return response
+        pending = false
+        const value = await response.json()
+        const table = '单位：万元\n项目 | 本月\n净收入 | 226.20'
+        const answer = '回答中的金额单位与表格不一致，已隐藏本次回答。请展开原文核对表头和单位，或指定要查的行和年份。'
+        return Response.json({
+          ...value,
+          answer,
+          claims: [],
+          evidence: [{ ...value.evidence[0], text: table, charEnd: table.length }],
+          groundingStatus: 'insufficient_support',
+          refinement: { query: body.question, basis: 'EXPLICIT', asOf: body.asOf },
+        })
+      }
+    })
+    await prompt.press('Enter')
+    await expect(results).toContainText('请展开原文')
+    await expect(results).not.toContainText('226.20')
+    await expect(page.locator('.ai-kb-state')).toContainText('证据不足')
+    await expect(page.locator('.ai-kb-cite')).toHaveCount(0)
+    await page.locator('.ai-kb-source summary').click()
+    await expect(page.locator('.ai-kb-source[open] .ai-kb-excerpt')).toContainText('单位：万元')
+    await page.locator('.ai-kb-actions button').first().click()
+    await expect(prompt).toHaveValue(question)
+    await expect(date).toHaveValue('2026-07-01')
+    await expect(scope).toContainText('v3')
+    expect(sent).toHaveLength(1)
+    await prompt.fill('按原表单位回答，本月净收入是多少？')
+    await prompt.press('Enter')
+    await expect(results.last()).toContainText('226.20 万元')
+    expect(sent).toHaveLength(2)
+    const [url, body] = JSON.parse(sent[1])
+    expect(url).toBe(JSON.parse(sent[0])[0])
+    expect(url).toContain('/versions/3/answer')
+    expect(body.asOf).toBe('2026-07-01')
+    expect(remote).toEqual([])
+  })
+
   test('retry only on request after a truncated document answer at ' + width, async ({ page }) => {
     const { prompt, scope, results, remote } = await start(page, width, width === 320 ? 640 : 820)
     const date = page.locator('.ai-kb-footer input[type=date]')
