@@ -252,8 +252,20 @@
                 min-height: 47px;
                 padding-inline: 21px;
             }
-            .workspace .ask:hover {
+            .workspace .ask:hover:enabled {
                 background: var(--hover);
+            }
+            .workspace .ask:disabled {
+                opacity: 0.8;
+                cursor: progress;
+            }
+            .workspace #cancel-open {
+                color: var(--accent);
+                background: var(--tint);
+                font-weight: 620;
+            }
+            .workspace #cancel-open:hover {
+                box-shadow: inset 0 0 0 1px currentColor;
             }
             .workspace .revise {
                 border: 1px solid var(--line);
@@ -271,6 +283,14 @@
                 color: var(--sub);
                 overflow-wrap: anywhere;
                 min-height: 24px;
+            }
+            .workspace .status[data-state='opening'] {
+                color: var(--accent);
+            }
+            .workspace .status[data-state='unavailable'] {
+                padding-left: 10px;
+                border-left: 3px solid #d48b32;
+                color: var(--text);
             }
             .workspace .shelf {
                 padding: 24px 25px 25px;
@@ -425,6 +445,7 @@
                     padding-inline: 6px;
                     min-height: 45px;
                     font-size: 13px;
+                    white-space: nowrap;
                 }
                 .workspace .shelf {
                     padding: 17px;
@@ -560,16 +581,17 @@
                         <div class="row"><span>退款金额</span><b id="refund"></b></div>
                         <div class="row total"><span>扣除退款后</span><b id="total"></b></div>
                         <div class="actions">
-                            <button id="ask" class="ask">
+                            <button id="ask" class="ask" type="button" aria-describedby="status">
                                 <svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true">
                                     <path
                                         d="M21 11a9 9 0 0 1-12 8.5l-6 1.6 1.7-5.5A9 9 0 1 1 21 11Z"
                                         stroke="currentColor"
                                         fill="none"
                                         stroke-width="2"
-                                    /></svg
-                                >问这份月报
+                                    /></svg>
+                                <span data-ask-label>问这份月报</span>
                             </button>
+                            <button id="cancel-open" type="button" hidden>取消打开</button>
                             <button id="revise" class="revise">模拟报表更新</button>
                         </div>
                         <p class="status" id="status" role="status">

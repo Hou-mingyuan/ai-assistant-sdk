@@ -3,11 +3,14 @@ import type { AiAssistantOptions } from '../types/options';
 import { createAssistantLauncher, type AssistantLauncher } from './launcher';
 
 const mounted = vi.hoisted(() => vi.fn());
+const loadKnowledgeChat = vi.hoisted(() => vi.fn());
+vi.mock('../components/loadKnowledgeChat', () => ({ loadKnowledgeChat }));
 vi.mock('./launcherView', () => ({ mountLauncher: mounted }));
 
 function newView() {
   return {
     open: vi.fn().mockResolvedValue(undefined),
+    isOpen: vi.fn().mockReturnValue(true),
     prepareDraft: vi.fn().mockReturnValue(true),
     prepareKnowledgeDraft: vi.fn().mockResolvedValue(true),
     close: vi.fn(),
@@ -21,6 +24,7 @@ describe('on-demand assistant', () => {
   beforeEach(() => {
     view = newView();
     mounted.mockReset().mockReturnValue(view);
+    loadKnowledgeChat.mockReset().mockResolvedValue({});
     launched = createAssistantLauncher({ locale: 'zh' });
   });
   afterEach(() => {
@@ -82,6 +86,7 @@ describe('on-demand assistant', () => {
       topic,
       { ...source, version: 3 },
       expect.any(Function),
+      expect.any(Object),
     );
     expect(view.prepareDraft).not.toHaveBeenCalled();
     const active = view.prepareKnowledgeDraft.mock.calls[0]![2] as () => boolean;
@@ -92,6 +97,168 @@ describe('on-demand assistant', () => {
     launched.close();
     expect(await stale).toBe(false);
     expect(view.prepareKnowledgeDraft).toHaveBeenCalledTimes(1);
+  });
+
+  it('distinguishes a busy editor, rejected input and a safe, retryable launch failure', async () => {
+    const onAssistantError = vi.fn();
+    const api = createAssistantLauncher({ onAssistantError, maxUserMessageChars: 6 });
+    try {
+      expect(await api.openDraftWithStatus('  ')).toBe('invalid');
+      expect(await api.openDraftWithStatus('1234567')).toBe('invalid');
+      expect(mounted).not.toHaveBeenCalled();
+      view.open.mockRejectedValueOnce(new Error('private-host-url'));
+      expect(await api.openDraftWithStatus('试一下')).toBe('unavailable');
+      expect(JSON.stringify(onAssistantError.mock.calls)).not.toContain('private-host-url');
+      view.prepareDraft.mockReturnValueOnce(false);
+      expect(await api.openDraftWithStatus('保留旧稿')).toBe('busy');
+      expect(await api.openDraftWithStatus('请核对')).toBe('ready');
+      expect(onAssistantError).toHaveBeenCalledTimes(1);
+    } finally {
+      api.destroy();
+    }
+  });
+
+  it('does not open chat for a missing, malformed or mismatched selected file', async () => {
+    const api = createAssistantLauncher({ knowledge: { collection: 'sales' } });
+    try {
+      const file = { id: 'report', version: 3, sourceName: 'June', collection: 'sales' };
+      for (const change of [
+        { id: '' },
+        { version: 0 },
+        { version: 3.5 },
+        { sourceName: ' ' },
+        { collection: 'default' },
+      ]) {
+        expect(await api.openKnowledgeDraftWithStatus('核对金额', { ...file, ...change })).toBe(
+          'invalid',
+        );
+      }
+      expect(await api.openKnowledgeDraftWithStatus('x'.repeat(513), file)).toBe('invalid');
+      expect(await api.openKnowledgeDraft('金额', { ...file, version: -1 })).toBe(false);
+      expect(mounted).not.toHaveBeenCalled();
+    } finally {
+      api.destroy();
+    }
+  });
+
+  it('rejects invalid collection names even if both sides use the same name', async () => {
+    for (const collection of ['a/b', 'x'.repeat(65)]) {
+      const api = createAssistantLauncher({ knowledge: { collection } });
+      const file = { id: 'report', version: 1, sourceName: 'June', collection };
+      try {
+        expect(await api.openKnowledgeDraftWithStatus('收入', file)).toBe('invalid');
+        expect(loadKnowledgeChat).not.toHaveBeenCalled();
+        expect(mounted).not.toHaveBeenCalled();
+      } finally {
+        api.destroy();
+      }
+    }
+  });
+
+  it('cancels pending work on a cached page and ignores a late import error', async () => {
+    const onAssistantError = vi.fn();
+    const api = createAssistantLauncher({ knowledge: {}, onAssistantError });
+    const file = { id: 'report', version: 1, sourceName: 'June', collection: 'default' };
+    let fail!: (error: Error) => void;
+    loadKnowledgeChat.mockReturnValueOnce(
+      new Promise((_, reject) => {
+        fail = reject;
+      }),
+    );
+    try {
+      const result = api.openKnowledgeDraftWithStatus('收入', file);
+      window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
+      expect(await result).toBe('cancelled');
+      expect(mounted).not.toHaveBeenCalled();
+      expect(await api.openDraftWithStatus('页面已恢复')).toBe('ready');
+      fail(new Error('stale import'));
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(view.destroy).not.toHaveBeenCalled();
+      expect(onAssistantError).not.toHaveBeenCalled();
+      expect(view.prepareKnowledgeDraft).not.toHaveBeenCalled();
+    } finally {
+      api.destroy();
+    }
+  });
+
+  it('changing collections cancels stale knowledge without deleting an existing chat', async () => {
+    const options = { scopeKey: 'a', knowledge: { collection: 'east' } };
+    const api = createAssistantLauncher(options);
+    const file = { id: 'report', version: 1, sourceName: 'June', collection: 'east' };
+    try {
+      expect(await api.openDraft('已编辑内容')).toBe(true);
+      const pending = api.openKnowledgeDraftWithStatus('金额', file);
+      options.knowledge.collection = 'west';
+      expect(await pending).toBe('cancelled');
+      view.prepareDraft.mockReturnValueOnce(false);
+      expect(await api.openDraftWithStatus('新草稿')).toBe('busy');
+      expect(view.prepareKnowledgeDraft).not.toHaveBeenCalled();
+      expect(view.destroy).not.toHaveBeenCalled();
+      expect(mounted).toHaveBeenCalledOnce();
+    } finally {
+      api.destroy();
+    }
+  });
+
+  it('cancels a single offer without closing or clearing an existing editor', async () => {
+    const api = createAssistantLauncher();
+    try {
+      expect(await api.open()).toBe(true);
+      const stop = new AbortController();
+      const first = api.openDraftWithStatus('取消这条', stop.signal);
+      stop.abort();
+      expect(await first).toBe('cancelled');
+      expect(await api.openDraftWithStatus('不要显示', stop.signal)).toBe('cancelled');
+      expect(view.close).not.toHaveBeenCalled();
+      expect(view.prepareDraft).not.toHaveBeenCalled();
+      expect(await api.openDraftWithStatus('新草稿')).toBe('ready');
+      expect(view.prepareDraft).toHaveBeenCalledExactlyOnceWith('新草稿');
+    } finally {
+      api.destroy();
+    }
+  });
+
+  it('settles on cancel before a delayed mount completes and ignores its late failure', async () => {
+    let fail!: (e: Error) => void;
+    const stalled = new Promise<void>((_, reject) => {
+      fail = reject;
+    });
+    const onAssistantError = vi.fn();
+    const api = createAssistantLauncher({ onAssistantError });
+    const stop = new AbortController();
+    view.open.mockReturnValueOnce(stalled);
+    try {
+      const first = api.openDraftWithStatus('旧请求', stop.signal);
+      await vi.waitFor(() => expect(view.open).toHaveBeenCalledOnce());
+      expect(await api.openDraftWithStatus('重复请求')).toBe('busy');
+      stop.abort();
+      expect(await first).toBe('cancelled');
+      expect(await api.openDraftWithStatus('新请求')).toBe('ready');
+      fail(new Error('late private context'));
+      await Promise.resolve();
+      expect(onAssistantError).not.toHaveBeenCalled();
+      expect(view.prepareDraft).toHaveBeenCalledExactlyOnceWith('新请求');
+    } finally {
+      api.destroy();
+    }
+  });
+
+  it('never reports success to a changed login after an asynchronous draft handoff', async () => {
+    const options = { tenantId: 'east', knowledge: { collection: 'monthly' } };
+    const api = createAssistantLauncher(options);
+    const file = { id: 'm', sourceName: 'June', version: 3, collection: 'monthly' };
+    view.prepareKnowledgeDraft.mockImplementationOnce(async () => {
+      options.tenantId = 'west';
+      return true;
+    });
+    try {
+      expect(await api.openKnowledgeDraftWithStatus('收入', file)).toBe('cancelled');
+      expect(view.destroy).toHaveBeenCalledOnce();
+      expect(view.prepareDraft).not.toHaveBeenCalled();
+    } finally {
+      api.destroy();
+    }
   });
 
   it('destroy is final even if code is still loading', async () => {

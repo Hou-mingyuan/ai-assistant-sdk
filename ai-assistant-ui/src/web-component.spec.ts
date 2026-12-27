@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { watch } from 'vue';
 import type { AiAssistantOptions } from './index';
 import './web-component';
 
@@ -72,6 +73,48 @@ describe('AiAssistant Web Component attributes', () => {
     expect(nextMount).not.toBe(currentMount);
     expect(element.querySelectorAll('.ai-fab')).toHaveLength(1);
     expect(ready).toHaveBeenCalledTimes(2);
+  });
+
+  it('restores typed defaults and leaves drafts intact when a shadowed alias changes', async () => {
+    const element = await mountElement({
+      'access-token': 'current',
+      'persist-history': 'true',
+      'persist-panel-state': '0',
+      'show-model-picker': 'false',
+      'form-auto-fill': '',
+      'max-messages': '12',
+    });
+    expect(element._options).toMatchObject({
+      persistHistory: true,
+      persistPanelState: false,
+      showModelPicker: false,
+      formAutoFill: true,
+      maxMessagesInMemory: 12,
+    });
+    const changes = vi.fn();
+    const stop = watch(() => element._options?.accessToken, changes, { flush: 'sync' });
+    try {
+      element.setAttribute('token', 'previous');
+      for (const name of [
+        'persist-history',
+        'persist-panel-state',
+        'show-model-picker',
+        'form-auto-fill',
+      ]) {
+        element.removeAttribute(name);
+      }
+      element.setAttribute('max-messages', 'invalid');
+      expect(changes).not.toHaveBeenCalled();
+      expect(element._options).toMatchObject({
+        persistHistory: false,
+        persistPanelState: true,
+        showModelPicker: true,
+        formAutoFill: false,
+        maxMessagesInMemory: 200,
+      });
+    } finally {
+      stop();
+    }
   });
 
   it('keeps legacy endpoint and token aliases when canonical aliases are absent', async () => {

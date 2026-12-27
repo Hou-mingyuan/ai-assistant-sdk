@@ -1,5 +1,6 @@
 import { createAssistantLauncher } from '@ai-assistant/vue/launcher'
 import type { KnowledgeDocument, KnowledgeAnswerResult } from '@ai-assistant/vue/core'
+import { bindDraftEntry } from './draft-entry'
 
 type Region = 'east' | 'south'
 type Row = {
@@ -81,7 +82,7 @@ for (const key of ['east', 'south'] as const) {
   btn(key).addEventListener('click', () => {
     region = key
     paint()
-    text('status', '已切换左侧报表。助手里的草稿和选择仍然保留。')
+    entry.interrupt('已切换报表。助手里的草稿和选择仍然保留。', '已切换报表，已取消打开。请重新提问。')
   })
 }
 btn('revise').addEventListener('click', () => {
@@ -91,7 +92,8 @@ btn('revise').addEventListener('click', () => {
   r.updated = true
   r.refund += 600
   paint()
-  text('status', r.label + '已更新到 v' + r.version + '。旧版问题不会自动改用新版。')
+  const updated = r.label + '已更新到 v' + r.version + '。'
+  entry.interrupt(updated + '旧版问题不会自动改用新版。', updated + '已取消打开，请核对新版后再提问。')
 })
 
 // A self-contained offline fixture. Never forward a question, token or document to a real host.
@@ -173,21 +175,14 @@ const launcher = createAssistantLauncher({
   persistPanelState: false,
   persistFabPosition: false,
   persistHistory: false,
-  onAssistantError: () => text('status', '打开失败，请稍后重试。'),
 })
-btn('ask').addEventListener('click', async () => {
-  const file = summary(examples[region])
-  btn('ask').disabled = true
-  try {
-    const ready = await launcher.openKnowledgeDraft(question, file)
-    text(
-      'status',
-      ready
-        ? '已选 ' + file.sourceName + ' · v' + file.version + '，请检查后再发送。'
-        : '请先处理当前草稿，再选择报表。',
-    )
-  } finally {
-    btn('ask').disabled = false
-  }
+const entry = bindDraftEntry({
+  open: (signal) => launcher.openKnowledgeDraftWithStatus(question, summary(examples[region]), signal),
+  ready: () => {
+    const file = summary(examples[region])
+    return '已选 ' + file.sourceName + ' · v' + file.version + '，请检查后再发送。'
+  },
+  busy: '请先处理当前草稿，再选择报表。',
+  invalid: '请重新选择报表，核对文件和版本后再提问。',
 })
 paint()

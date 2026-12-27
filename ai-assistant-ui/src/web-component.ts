@@ -30,15 +30,6 @@ const ATTR_MAP: Record<string, keyof AiAssistantOptions> = {
   'form-auto-fill': 'formAutoFill',
 };
 
-const BOOLEAN_ATTRS = new Set([
-  'persist-history',
-  'persist-panel-state',
-  'show-model-picker',
-  'form-auto-fill',
-]);
-
-const INT_ATTRS = new Set(['max-messages']);
-
 const DEFAULT_OPTIONS: AiAssistantOptions = {
   baseUrl: '/ai-assistant',
   primaryColor: '#181818',
@@ -129,38 +120,24 @@ class AiAssistantElement extends HTMLElement {
 
   private _syncOptions() {
     if (!this._options) return;
-    const target = this._options as Record<string, unknown>;
-    const defaults = DEFAULT_OPTIONS as Record<string, unknown>;
-    const entries = Object.entries(ATTR_MAP) as Array<[string, keyof AiAssistantOptions]>;
-    const syncedProps = new Set<keyof AiAssistantOptions>();
-
-    for (const [, prop] of entries) {
-      if (syncedProps.has(prop)) continue;
-      syncedProps.add(prop);
-
-      // Later aliases are canonical (`base-url` over `endpoint`, `access-token` over `token`).
-      // An absent alias must not erase a value supplied through its sibling alias.
-      const sourceAttr = entries
-        .filter(([, candidateProp]) => candidateProp === prop)
-        .map(([attr]) => attr)
-        .reverse()
-        .find((attr) => this.hasAttribute(attr));
-      if (!sourceAttr) {
-        target[prop] = defaults[prop];
-        continue;
-      }
-
-      const val = this.getAttribute(sourceAttr) ?? '';
-
-      if (BOOLEAN_ATTRS.has(sourceAttr)) {
-        target[prop] = val !== 'false' && val !== '0';
-      } else if (INT_ATTRS.has(sourceAttr)) {
+    // Read aliases in declaration order. Apply only the final value to Vue so a
+    // hidden legacy token never causes a transient account reset.
+    const next: Record<string, unknown> = {};
+    for (const [attr, prop] of Object.entries(ATTR_MAP)) {
+      const val = this.getAttribute(attr);
+      const fallback = DEFAULT_OPTIONS[prop];
+      if (val === null) {
+        next[prop] ??= fallback;
+      } else if (typeof fallback === 'boolean') {
+        next[prop] = val !== 'false' && val !== '0';
+      } else if (typeof fallback === 'number') {
         const num = parseInt(val, 10);
-        target[prop] = Number.isNaN(num) ? defaults[prop] : num;
+        next[prop] = Number.isNaN(num) ? fallback : num;
       } else {
-        target[prop] = val;
+        next[prop] = val;
       }
     }
+    Object.assign(this._options, next);
   }
 }
 
