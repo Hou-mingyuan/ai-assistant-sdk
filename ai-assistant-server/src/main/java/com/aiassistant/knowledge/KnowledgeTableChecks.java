@@ -1,5 +1,6 @@
 package com.aiassistant.knowledge;
 
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.EnumSet;
@@ -91,13 +92,13 @@ final class KnowledgeTableChecks {
     private final List<Table> tables = new ArrayList<>();
     private final Set<Scale> scales = EnumSet.noneOf(Scale.class);
     private final Set<Integer> yearSources = new HashSet<>();
-    private final int sourceCount;
+    private final List<KnowledgeModels.Evidence> evidence;
     private boolean pairedPercent;
     private boolean chineseUnit;
 
     KnowledgeTableChecks(List<KnowledgeModels.Evidence> evidence) {
-        sourceCount = evidence.size();
-        for (int i = 0; i < sourceCount; i++) {
+        this.evidence = List.copyOf(evidence);
+        for (int i = 0; i < evidence.size(); i++) {
             KnowledgeService.checkContextCancellation();
             String raw = evidence.get(i).text();
             if (raw.indexOf('|') < 0
@@ -168,9 +169,10 @@ final class KnowledgeTableChecks {
 
     // Only fixed instructions, enums and the server-assigned ordinal enter the system message.
     String guidance(String question) {
-        if (yearSources.isEmpty() && !pairedPercent && tables.isEmpty()) {
-            return "";
-        }
+        return guidance(question, null, 0);
+    }
+
+    String guidance(String question, ObjectNode context, int budget) {
         String query = KnowledgeService.canonical(question);
         if (!yearSources.isEmpty()
                 && TABLE_QUESTION.matcher(query).find()
@@ -183,7 +185,19 @@ final class KnowledgeTableChecks {
         if (pairedPercent && RATE_QUESTION.matcher(query).find()) {
             return "原文有 respectively 或“分别”时，先按原句顺序将每个数值与对应年份配成一对。即使提问顺序不同，也要保持每一对的对应关系。";
         }
-        if (tables.isEmpty() || SPECIAL_ROW.matcher(query).find()) {
+        if (SPECIAL_ROW.matcher(query).find()) {
+            return "";
+        }
+        String structure = KnowledgeTableLayout.guidance(query, evidence, context, budget);
+        String scale = scaleGuidance(query);
+        if (structure.isEmpty()) {
+            return scale;
+        }
+        return scale.isEmpty() ? structure : structure + " " + scale;
+    }
+
+    private String scaleGuidance(String query) {
+        if (tables.isEmpty()) {
             return "";
         }
         if (SHARE_COUNT.matcher(query).find() && !SHARE_PRICE.matcher(query).find()) {
@@ -211,6 +225,93 @@ final class KnowledgeTableChecks {
                 + "” immediately after EACH number, even with a currency symbol. Keep the digits unchanged. Cite both value and unit if separate.";
     }
 
+    static final String POSITION_MESSAGE =
+            "回答中的数值或引用与表格位置未能对上，已隐藏本次回答。请展开原表核对行名、日期列和单位。问余额时请注明期初、期末或本期净变动。";
+    static final String POSITION_LIMITATION =
+            "The selected table value or its source references could not be confirmed. No generated claims were published.";
+
+    static boolean mismatchedCell(ObjectNode context, String answer) {
+        var focus = context.get("tableFocus");
+        if (focus == null) {
+            return false;
+        }
+        String text = KnowledgeService.canonical(answer);
+        var refs = REFERENCE.matcher(text);
+        Set<String> sources = new HashSet<>();
+        while (refs.find()) {
+            sources.add("[来源" + refs.group(1) + "]");
+        }
+        return !sources.contains(focus.path("rowSource").asText())
+                || !sources.contains(focus.path("headerSource").asText())
+                || !includesValue(refs.replaceAll(" "), focus.path("value").asText(), false);
+    }
+
+    static boolean mismatchedCell(ObjectNode context, List<KnowledgeModels.Claim> claims) {
+        var focus = context.get("tableFocus");
+        if (focus == null) {
+            return false;
+        }
+        String expected = focus.path("value").asText();
+        for (var claim : claims) {
+            KnowledgeService.checkContextCancellation();
+            if (!includesValue(KnowledgeService.canonical(claim.text()), expected, false)) {
+                return true;
+            }
+            boolean header = false;
+            boolean row = false;
+            for (var citation : claim.citations()) {
+                String label = "[" + citation.source() + "]";
+                String quote = KnowledgeService.canonical(citation.quote());
+                header |=
+                        label.equals(focus.path("headerSource").asText())
+                                && (label.equals(focus.path("rowSource").asText())
+                                        || quote.contains(focus.path("date").asText()));
+                row |=
+                        label.equals(focus.path("rowSource").asText())
+                                && includesValue(quote, expected, true);
+            }
+            if (!header || !row) {
+                return true;
+            }
+        }
+        return claims.isEmpty();
+    }
+
+    private static boolean includesValue(String text, String expected, boolean quotedRow) {
+        var cell = MONEY.matcher(expected);
+        if (!cell.matches()) {
+            return false;
+        }
+        BigDecimal amount = value(cell.group(2));
+        String prefix = expected.substring(0, cell.start(2));
+        boolean negative = negative(prefix);
+        boolean found = false;
+        var amounts = MONEY.matcher(text);
+        while (amounts.find()) {
+            boolean priced =
+                    amounts.group(1) != null
+                            || amounts.group(3) != null
+                            || amounts.group(4) != null;
+            if (!quotedRow && !priced && cell.group(1) != null) {
+                continue;
+            }
+            String before = text.substring(Math.max(0, amounts.start() - 1), amounts.start(2));
+            boolean matches =
+                    negative(before) == negative && amount.equals(value(amounts.group(2)));
+            // Quoted rows may include the values under the other dates.
+            if (matches) {
+                found = true;
+            } else if (priced && !quotedRow) {
+                return false;
+            }
+        }
+        return found;
+    }
+
+    private static boolean negative(String prefix) {
+        return prefix.indexOf('-') >= 0 || prefix.indexOf('−') >= 0 || prefix.indexOf('(') >= 0;
+    }
+
     boolean conflicts(String answer) {
         if (tables.isEmpty()) {
             return false;
@@ -219,7 +320,7 @@ final class KnowledgeTableChecks {
         var refs = REFERENCE.matcher(text);
         Set<String> labels = new HashSet<>();
         while (refs.find()) {
-            if (Integer.parseInt(refs.group(1)) <= sourceCount) {
+            if (Integer.parseInt(refs.group(1)) <= evidence.size()) {
                 labels.add("来源" + refs.group(1));
             }
         }

@@ -180,7 +180,9 @@ public final class KnowledgeAnswerService {
                     "Client-selected upstreams are disabled for private knowledge");
         }
         var taskControl = com.aiassistant.execution.TaskExecutionControl.current();
-        if (taskControl != null) taskControl.check();
+        if (taskControl != null) {
+            taskControl.check();
+        }
         if (Thread.currentThread().isInterrupted()) {
             throw new java.util.concurrent.CancellationException("Knowledge answer cancelled");
         }
@@ -265,9 +267,10 @@ public final class KnowledgeAnswerService {
                         sourceLimit,
                         properties.getAnswerMaxContextChars());
         List<KnowledgeModels.Evidence> selected = selection.evidence();
-        if (document != null && selected.stream().anyMatch(e -> !document.matches(e)))
+        if (document != null && selected.stream().anyMatch(e -> !document.matches(e))) {
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT, "Knowledge document selection changed");
+        }
         if (selected.isEmpty()) {
             throw new ResponseStatusException(
                     HttpStatus.PAYLOAD_TOO_LARGE,
@@ -326,7 +329,9 @@ public final class KnowledgeAnswerService {
                     generated.claims());
         }
         var tables = new KnowledgeTableChecks(selected);
-        String instruction = SYSTEM_PROMPT + tables.guidance(question);
+        String instruction =
+                SYSTEM_PROMPT
+                        + tables.guidance(question, context, properties.getAnswerMaxContextChars());
         String answer;
         try {
             validate.run();
@@ -361,15 +366,22 @@ public final class KnowledgeAnswerService {
                     HttpStatus.BAD_GATEWAY,
                     "Knowledge model returned an empty or oversized answer");
         }
-        boolean conflict = tables.conflicts(answer);
+        boolean wrongUnit = tables.conflicts(answer);
+        boolean wrongCell = !wrongUnit && KnowledgeTableChecks.mismatchedCell(context, answer);
+        boolean conflict = wrongUnit || wrongCell;
         validate.run();
+        String message =
+                wrongCell ? KnowledgeTableChecks.POSITION_MESSAGE : KnowledgeTableChecks.MESSAGE;
         String withSources =
-                (conflict ? KnowledgeTableChecks.MESSAGE : answer.strip())
+                (conflict ? message : answer.strip())
                         + dateSummary(resolution)
                         + audience.qualification(selected)
                         + KnowledgeSourceFormatter.sourceList(selected);
         List<String> limitations = new ArrayList<>(selection.limitations());
-        limitations.add(conflict ? KnowledgeTableChecks.LIMITATION : GROUNDING_LIMITATION);
+        limitations.add(
+                wrongCell
+                        ? KnowledgeTableChecks.POSITION_LIMITATION
+                        : wrongUnit ? KnowledgeTableChecks.LIMITATION : GROUNDING_LIMITATION);
         return new KnowledgeModels.AnswerResult(
                 withSources,
                 selected,

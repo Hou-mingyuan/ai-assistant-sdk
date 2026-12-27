@@ -444,6 +444,56 @@ class KnowledgeDateAnswerAcceptanceTest {
     }
 
     @Test
+    void groupedHeaderGuidanceIsOnlyForGenerationAndDoesNotAlterExactQuotes() {
+        var f = fixture(false, true, "Asia/Hong_Kong");
+        String row = "Bonds | $122 | $130 | $101 | $104";
+        String table =
+                "Item | Jan 31, 2025 | | Jan 31, 2024 |\n"
+                        + "(In thousands) | Book value | Fair value | Book value | Fair value\n"
+                        + row;
+        f.ingest("statement.txt", table, null);
+        f.quotation = row;
+        f.claim = "The fair value of bonds was $104 thousand.";
+        var answer =
+                f.answers.answer(
+                        OWNER,
+                        null,
+                        "What was the fair value of bonds as of Jan 31, 2024?",
+                        1,
+                        null,
+                        null);
+        assertEquals("claims_model_checked", answer.groundingStatus());
+        var citation = answer.claims().getFirst().citations().getFirst();
+        assertEquals(row, table.substring(citation.quoteCharStart(), citation.quoteCharEnd()));
+        assertEquals(2, f.contexts.size());
+        assertEquals("$104", f.contexts.getFirst().path("tableFocus").path("value").asText());
+        assertFalse(f.contexts.getLast().has("tableFocus"));
+        verify(f.llm)
+                .answerKnowledge(
+                        argThat(
+                                system ->
+                                        system.contains("data cell 4")
+                                                && !system.contains("Bonds")),
+                        anyString(),
+                        nullable(String.class),
+                        any());
+
+        f.claim = "The fair value of bonds was $130 thousand.";
+        var wrongYear =
+                f.answers.answer(
+                        OWNER,
+                        null,
+                        "What was the fair value of bonds as of Jan 31, 2024?",
+                        1,
+                        null,
+                        null);
+        assertEquals("insufficient_support", wrongYear.groundingStatus());
+        assertTrue(wrongYear.claims().isEmpty());
+        assertFalse(wrongYear.answer().contains("$130"));
+        assertEquals(4, f.contexts.size());
+    }
+
+    @Test
     void exactDigitsAndAPositiveReviewCannotOverrideTheTablesUnit() {
         var f = fixture(false, true, "Asia/Hong_Kong");
         String table = "(Dollars in thousands) | 2024 | 2023\nRevenue | $1,540 | $920";
