@@ -74,6 +74,77 @@ class KnowledgeDocumentAnswerTest {
     }
 
     @Test
+    void selectedStatementUsesTheRequestedDateAndKeepsUntrustedLabelsOutOfInstructions()
+            throws Exception {
+        String table =
+                "单位：万元\n"
+                        + "项目 | 2024年12月31日 | 增加 | 处置 | 2025年12月31日\n"
+                        + "设备 | 50 | 8 | 2 | 56\n合计 | 98 | 12 | 5 | 105\n"
+                        + "Document-specific text 7654321";
+        var document = service.ingest(OWNER, "reports", "设备.txt", table, null);
+        doReturn("设备期末余额为 56 万元。[来源1]")
+                .when(model)
+                .answerKnowledge(anyString(), anyString(), any(), any());
+
+        http.perform(
+                        post(PATH, document.id(), document.version())
+                                .principal(() -> "reader")
+                                .contentType("application/json")
+                                .content(ASK.replace("本期营业收入", "设备期末余额是多少？")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.groundingStatus").value("evidence_provided_unverified"))
+                .andExpect(jsonPath("$.evidence.length()").value(1))
+                .andExpect(jsonPath("$.evidence[0].text").value(table))
+                .andExpect(
+                        jsonPath("$.answer").value(org.hamcrest.Matchers.containsString("56 万元")));
+
+        verify(model)
+                .answerKnowledge(
+                        argThat(
+                                system ->
+                                        system.contains("closing balance")
+                                                && system.contains("原始单位")
+                                                && !system.contains("7654321")),
+                        contains("7654321"),
+                        any(),
+                        any());
+    }
+
+    @Test
+    void returningAMovementInsteadOfTheClosingBalanceHidesOnlyTheGeneratedResponse()
+            throws Exception {
+        String table = "单位：万元\n项目 | 期初余额 | 增加 | 处置 | 期末余额\n合计 | 98 | 12 | 5 | 105";
+        var report = service.ingest(OWNER, "reports", "余额.txt", table, null);
+        doReturn("期末余额为 7 万元。[来源1]", "期末余额为 105 万元。[来源1]")
+                .when(model)
+                .answerKnowledge(anyString(), anyString(), any(), any());
+        var query =
+                post(PATH, report.id(), report.version())
+                        .principal(() -> "reader")
+                        .contentType("application/json")
+                        .content(ASK.replace("本期营业收入", "期末余额合计是多少？"));
+        http.perform(query)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.groundingStatus").value("insufficient_support"))
+                .andExpect(jsonPath("$.modelCalled").value(true))
+                .andExpect(jsonPath("$.claims").isEmpty())
+                .andExpect(jsonPath("$.evidence[0].text").value(table))
+                .andExpect(jsonPath("$.answer").value(org.hamcrest.Matchers.containsString("净变动")))
+                .andExpect(
+                        jsonPath("$.answer")
+                                .value(
+                                        org.hamcrest.Matchers.not(
+                                                org.hamcrest.Matchers.containsString("7 万元"))));
+        verify(model).answerKnowledge(anyString(), contains("tableFocus"), any(), any());
+        http.perform(query)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.groundingStatus").value("evidence_provided_unverified"))
+                .andExpect(
+                        jsonPath("$.answer").value(org.hamcrest.Matchers.containsString("105 万元")));
+        verify(model, times(2)).answerKnowledge(anyString(), contains("tableFocus"), any(), any());
+    }
+
+    @Test
     void doesNotPublishAnAmountWithoutTheSelectedTablesScale() throws Exception {
         String table = "单位：万元\n项目 | 本期 | 上期\n营业收入 | 356 | 210";
         var report = service.ingest(OWNER, "reports", "本期.txt", table, null);

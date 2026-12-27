@@ -103,7 +103,13 @@ public final class KnowledgeGrounding {
         var tables = new KnowledgeTableChecks(evidence);
         String system =
                 GENERATION
-                        + (databaseResult == null ? tables.guidance(question) : "")
+                        + (databaseResult == null
+                                ? tables.guidance(
+                                        question, context, properties.getAnswerMaxContextChars())
+                                : "")
+                        + (databaseResult == null && context.has("tableFocus")
+                                ? "tableFocus 只用来定位原文，仍须返回约定的 JSON，来源编号仅放在 citations 中。请用一条主张引用金额行和日期表头。"
+                                : "")
                         + (databaseResult == null ? "" : MIXED_RULE)
                         + (originalTask == null ? "" : MIXED_TASK_RULE)
                         + "本次限制：最多"
@@ -187,6 +193,14 @@ public final class KnowledgeGrounding {
                     "insufficient_support",
                     List.of(),
                     List.of(KnowledgeTableChecks.LIMITATION, CHECKED_LIMITATION));
+        }
+        if (databaseResult == null
+                && KnowledgeTableChecks.mismatchedCell(context, proposal.claims())) {
+            return new Generation(
+                    KnowledgeTableChecks.POSITION_MESSAGE,
+                    "insufficient_support",
+                    List.of(),
+                    List.of(KnowledgeTableChecks.POSITION_LIMITATION, CHECKED_LIMITATION));
         }
         String rendered = task.callback(() -> KnowledgeGroundingContract.render(proposal));
         if (rendered.isBlank() || rendered.length() > maxAnswerChars) {
@@ -279,7 +293,9 @@ public final class KnowledgeGrounding {
                 throw new ResponseStatusException(
                         HttpStatus.TOO_MANY_REQUESTS, "Knowledge grounding model quota exceeded");
             }
-            if (failure instanceof KnowledgeOutputLimitException limit) throw limit;
+            if (failure instanceof KnowledgeOutputLimitException limit) {
+                throw limit;
+            }
             if (failure instanceof ResponseStatusException status) {
                 throw new ResponseStatusException(
                         status.getStatusCode(), "Knowledge grounding model request failed");
