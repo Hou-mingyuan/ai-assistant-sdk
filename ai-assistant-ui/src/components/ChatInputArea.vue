@@ -9,7 +9,7 @@
       <button
         type="button"
         class="ai-pending-file-remove"
-        aria-label="移除文件"
+        :aria-label="t.removeFile || t.removeImage"
         @click="$emit('clearPendingFile')"
       >
         &times;
@@ -130,6 +130,7 @@
           <input
             ref="fileInputRef"
             type="file"
+            multiple
             :accept="attachmentAcceptTypes"
             :disabled="loading"
             style="display: none"
@@ -196,6 +197,20 @@
         />
         <span class="ai-send-control">
           <button
+            v-if="loading"
+            class="ai-send"
+            type="button"
+            :style="{ backgroundColor: color }"
+            :title="t.stopGenerate"
+            :aria-label="t.stopGenerate"
+            @click="$emit('stop-generate')"
+          >
+            <svg class="ai-send-icon" width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+              <rect x="2.5" y="2.5" width="9" height="9" rx="2" fill="currentColor" />
+            </svg>
+          </button>
+          <button
+            v-else
             class="ai-send"
             type="button"
             :style="{ backgroundColor: color }"
@@ -275,6 +290,7 @@ const emit = defineEmits<{
   'update:reasoningEffort': [value: EffortChoice];
   'update:selectedModel': [value: string];
   send: [];
+  'stop-generate': [];
   clearPendingFile: [];
   clearPendingImage: [];
   removePendingImage: [index: number];
@@ -383,11 +399,18 @@ function focusInput() {
 
 function onFileChange(e: Event) {
   const target = e.target as HTMLInputElement;
-  const file = target.files?.[0];
+  const files = Array.from(target.files ?? []);
   target.value = '';
-  if (!file || props.loading) return;
-  if (file.type.startsWith('image/')) emit('chatImage', file);
-  else emit('fileSelect', file);
+  if (!files.length || props.loading) return;
+  let pickedDoc = false;
+  for (const file of files) {
+    if (file.type.startsWith('image/')) {
+      emit('chatImage', file);
+    } else if (!pickedDoc) {
+      pickedDoc = true;
+      emit('fileSelect', file);
+    }
+  }
 }
 
 function onTextareaPaste(event: ClipboardEvent) {

@@ -18,6 +18,7 @@
           aria-modal="true"
           :aria-labelledby="titleId"
           @keydown.tab="trapTab"
+          @keydown.esc="onDrawerEsc"
           @click.stop
         >
           <div class="ai-personalize-head">
@@ -79,7 +80,11 @@
                   @click="onPick(s.id)"
                 >
                   <span class="ai-sessions-drawer-item-title">
-                    <span v-if="s.pinned" class="ai-sessions-drawer-item-pin" aria-label="pinned">
+                    <span
+                      v-if="s.pinned"
+                      class="ai-sessions-drawer-item-pin"
+                      :aria-label="t.sessionsDrawerPinned || 'Pinned'"
+                    >
                       <AssistantIcon name="star" :size="12" />
                     </span>
                     {{ s.title || t.newSession || 'New chat' }}
@@ -258,6 +263,15 @@ function cancelRename(event: KeyboardEvent) {
   editingTitle.value = '';
   renameButton?.focus({ preventScroll: true });
   renameButton = null;
+}
+
+function onDrawerEsc(event: KeyboardEvent) {
+  if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || editingId.value) {
+    return;
+  }
+  event.preventDefault();
+  event.stopPropagation();
+  emit('close');
 }
 
 // Moving a row between groups or removing its editor can detach the focused control.

@@ -39,7 +39,7 @@ const props = withDefaults(defineProps<Props>(), {
   presets: () => [
     { id: 'graphite', label: 'Obsidian', from: '#050505', via: '#171717', to: '#2b2b2b' },
     { id: 'sky', label: 'Cobalt', from: '#163b8c', via: '#2457d6', to: '#5b8def' },
-    { id: 'plum', label: 'Pulse', from: '#075985', via: '#0891b2', to: '#22d3ee' },
+    { id: 'plum', label: 'Pulse', from: '#581c87', via: '#7e22ce', to: '#c084fc' },
     { id: 'forest', label: 'Circuit', from: '#065f46', via: '#0f766e', to: '#2dd4bf' },
     { id: 'sunset', label: 'Ember', from: '#9a3412', via: '#c2410c', to: '#f97316' },
   ],
@@ -64,11 +64,9 @@ defineExpose({ themes });
   border-radius: 999px;
 }
 
-@media (prefers-color-scheme: dark) {
-  .ai-theme-switcher {
-    border-color: rgba(255, 255, 255, 0.12);
-    background: rgba(23, 23, 23, 0.82);
-  }
+:global(.ai-dark .ai-theme-switcher) {
+  border-color: rgba(255, 255, 255, 0.12);
+  background: rgba(23, 23, 23, 0.82);
 }
 
 .ai-theme-swatch {
@@ -131,10 +129,12 @@ defineExpose({ themes });
   opacity: 1;
 }
 
-@media (prefers-color-scheme: dark) {
-  .ai-theme-swatch-label {
-    color: #a3a3a3;
-  }
+:global(.ai-dark .ai-theme-swatch.active) {
+  box-shadow: 0 0 0 2px var(--theme-to);
+}
+
+:global(.ai-dark .ai-theme-swatch-label) {
+  color: #a3a3a3;
 }
 
 @media (prefers-reduced-motion: reduce) {

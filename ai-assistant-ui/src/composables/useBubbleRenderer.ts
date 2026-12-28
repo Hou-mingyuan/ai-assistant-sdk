@@ -18,6 +18,7 @@ export interface UseBubbleRendererOptions {
   searchCaseSensitive?: Ref<boolean>;
   searchWholeWord?: Ref<boolean>;
   searchRegex?: Ref<boolean>;
+  streamPlainThreshold?: number;
 }
 
 export function useBubbleRenderer(deps: UseBubbleRendererOptions) {
@@ -30,6 +31,7 @@ export function useBubbleRenderer(deps: UseBubbleRendererOptions) {
     searchCaseSensitive,
     searchWholeWord,
     searchRegex,
+    streamPlainThreshold = 200,
   } = deps;
 
   function renderBubble(
@@ -40,7 +42,7 @@ export function useBubbleRenderer(deps: UseBubbleRendererOptions) {
   ): string {
     const sanitized = role === 'user' ? content : sanitizeAssistantContent(content);
     let html: string;
-    if (isStreamingLast && sanitized.length > 200) {
+    if (isStreamingLast && sanitized.length > streamPlainThreshold) {
       html =
         '<pre class="ai-stream-plain" style="white-space:pre-wrap;font-family:inherit;margin:0">' +
         escapeHtmlLite(sanitized) +

@@ -318,6 +318,21 @@
   scrollbar-width: none;
   overscroll-behavior-x: contain;
 }
+.ai-fluid .ai-prompts.is-fade-right {
+  mask-image: linear-gradient(to right, black calc(100% - 22px), transparent);
+}
+.ai-fluid .ai-prompts.is-fade-left {
+  mask-image: linear-gradient(to right, transparent, black 22px);
+}
+.ai-fluid .ai-prompts.is-fade-left.is-fade-right {
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    black 22px,
+    black calc(100% - 22px),
+    transparent
+  );
+}
 .ai-fluid .ai-prompts-waiting {
   height: 46px;
   box-sizing: border-box;

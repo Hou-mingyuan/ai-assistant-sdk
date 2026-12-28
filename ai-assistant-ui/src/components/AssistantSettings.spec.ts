@@ -28,14 +28,14 @@ describe('AssistantSettings more actions', () => {
     try {
       expect(wrapper.find('.ai-appearance-section').exists()).toBe(true);
       expect(wrapper.find('.ai-conn-section').exists()).toBe(false);
-      expect(wrapper.findAll('.ai-settings-tab')).toHaveLength(1);
+      expect(wrapper.findAll('.ai-settings-tab')).toHaveLength(2);
       await wrapper.find('.ai-settings-more').trigger('click');
       expect(wrapper.find('[data-assistant-icon="maximize-2"]').exists()).toBe(false);
       await wrapper.find('.ai-settings-model-config').trigger('click');
       expect(wrapper.find('[role="menu"]').exists()).toBe(false);
       expect(wrapper.find('.ai-conn-section').exists()).toBe(true);
       expect(wrapper.find('.ai-settings-title').text()).toBe('模型配置');
-      await wrapper.find('.ai-settings-tab').trigger('click');
+      await wrapper.findAll('.ai-settings-tab')[0]!.trigger('click');
       expect(wrapper.find('.ai-appearance-section').exists()).toBe(true);
     } finally {
       wrapper.unmount();

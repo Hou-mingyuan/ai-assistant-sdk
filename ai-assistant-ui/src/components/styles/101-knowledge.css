@@ -115,6 +115,13 @@
 .ai-fluid .ai-kb-state time {
   margin-left: auto;
 }
+.ai-fluid .ai-kb-window-note {
+  margin: 12px 0 4px;
+  text-align: center;
+  color: var(--dock-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
 .ai-fluid .ai-kb-pending span {
   width: 9px;
   height: 9px;

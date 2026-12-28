@@ -74,24 +74,43 @@
                 :key="i"
                 scope="col"
                 :class="{ 'ai-db-digits': numeric[i] }"
+                :aria-sort="
+                  sortCol === i
+                    ? sortDir === 'asc'
+                      ? 'ascending'
+                      : 'descending'
+                    : 'none'
+                "
               >
-                {{ column }}
+                <button
+                  type="button"
+                  class="ai-db-sort-btn"
+                  @click="toggleSort(i)"
+                >
+                  <span>{{ column }}</span>
+                  <span
+                    class="ai-db-sort-arrow"
+                    :class="{ 'is-active': sortCol === i }"
+                    aria-hidden="true"
+                    >{{ sortCol === i ? (sortDir === 'asc' ? '↑' : '↓') : '↕' }}</span
+                  >
+                </button>
               </th>
             </tr>
           </thead>
           <tbody>
             <tr
-              v-for="(row, r) in pageRows"
-              :key="r"
-              :class="{ 'ai-db-current': visited && position === pageStart + r }"
+              v-for="item in sortedPageRows"
+              :key="item.origIdx"
+              :class="{ 'ai-db-current': visited && position === item.origIdx }"
             >
-              <td v-for="(value, i) in row" :key="i" :class="{ 'ai-db-digits': numeric[i] }">
+              <td v-for="(value, i) in item.row" :key="i" :class="{ 'ai-db-digits': numeric[i] }">
                 <button
                   v-if="i === 0"
                   type="button"
                   class="ai-db-drill"
-                  :aria-label="copy.details + ' · ' + (pageStart + r + 1) + ' · ' + value"
-                  @click="inspect(pageStart + r)"
+                  :aria-label="copy.details + ' · ' + (item.origIdx + 1) + ' · ' + value"
+                  @click="inspect(item.origIdx)"
                 >
                   <span>{{ value }}</span>
                   <AssistantIcon name="chevron-right" :size="13" />
@@ -148,6 +167,8 @@ const query = ref('');
 const position = ref(0);
 const width = ref(440);
 const selectedView = ref<boolean>();
+const sortCol = ref<number | null>(null);
+const sortDir = ref<'asc' | 'desc' | null>(null);
 const pageSize = 5;
 const table = computed(() => parseDatabaseTable(props.content));
 const plain = computed(() => props.content.replace(/^(`{3,})text\n([\s\S]*?)\n\1$/, '$2'));
@@ -169,6 +190,39 @@ const filtered = computed(() => {
 });
 const pageStart = computed(() => Math.floor(position.value / pageSize) * pageSize);
 const pageRows = computed(() => filtered.value.slice(pageStart.value, pageStart.value + pageSize));
+const sortedPageRows = computed(() => {
+  const items = pageRows.value.map((row, idx) => ({ row, origIdx: pageStart.value + idx }));
+  const col = sortCol.value;
+  const dir = sortDir.value;
+  if (col == null || !dir) return items;
+  const isNum = !!numeric.value[col];
+  const factor = dir === 'asc' ? 1 : -1;
+  return items.slice().sort((a, b) => {
+    const va = a.row[col] ?? '';
+    const vb = b.row[col] ?? '';
+    if (va === vb) return a.origIdx - b.origIdx;
+    if (va === '—') return 1;
+    if (vb === '—') return -1;
+    if (isNum) {
+      const na = Number(va.replace(/,/g, ''));
+      const nb = Number(vb.replace(/,/g, ''));
+      if (Number.isFinite(na) && Number.isFinite(nb)) return (na - nb) * factor;
+    }
+    return va.localeCompare(vb, undefined, { numeric: true }) * factor;
+  });
+});
+
+function toggleSort(col: number) {
+  if (sortCol.value !== col) {
+    sortCol.value = col;
+    sortDir.value = 'asc';
+  } else if (sortDir.value === 'asc') {
+    sortDir.value = 'desc';
+  } else {
+    sortCol.value = null;
+    sortDir.value = null;
+  }
+}
 const atStart = computed(() => (detail.value ? position.value : pageStart.value) === 0);
 const atEnd = computed(
   () => filtered.value.length <= (detail.value ? position.value + 1 : pageStart.value + pageSize),
@@ -242,6 +296,8 @@ watch(
     visited.value = false;
     position.value = 0;
     selectedView.value = undefined;
+    sortCol.value = null;
+    sortDir.value = null;
   },
   { flush: 'sync' },
 );

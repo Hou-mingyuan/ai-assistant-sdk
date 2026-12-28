@@ -226,7 +226,7 @@
 
         <Transition name="ai-fade">
           <ScrollToBottomButton
-            v-if="!knowledgeOpen && showScrollToBottomBtn && !loading"
+            v-if="!knowledgeOpen && showScrollToBottomBtn"
             :label="t.scrollToBottom"
             @click="scrollToBottomClick"
           />
@@ -270,6 +270,7 @@
           :slash-commands="slashCmd.filteredCommands.value"
           :slash-selected-index="slashCmd.selectedIndex.value"
           @send="send"
+          @stop-generate="stopGenerate"
           @clear-pending-file="pendingFile = null"
           @clear-pending-image="clearPendingImage"
           @remove-pending-image="removePendingImage"
@@ -1439,6 +1440,7 @@ const { renderBubble, isTransientAbortAssistantMessage } = useBubbleRenderer({
   t,
   sanitizeAssistantContent,
   renderContent,
+  streamPlainThreshold: 4000,
 });
 const { handleBodyClick } = useCodeBlockActions({
   messages,

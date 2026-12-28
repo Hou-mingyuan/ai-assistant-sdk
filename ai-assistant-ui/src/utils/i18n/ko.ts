@@ -73,6 +73,7 @@ export const ko: I18nMessages = {
   replying: '어시스턴트가 응답 중…',
   showEarlierTemplate: '{n}개의 이전 메시지 숨김 — 탭하여 모두 표시',
   closePanel: '닫기',
+  cancel: '취소',
   expandPanel: '전체화면',
   connectionLostError:
     '연결이 끊겼습니다. 네트워크를 확인한 후 아래 "다시 시도"를 누르거나 설정에서 서비스 URL을 확인하세요.',
@@ -179,6 +180,7 @@ export const ko: I18nMessages = {
   searchNext: '다음 일치',
   pendingImage: '대기 중인 이미지',
   removeImage: '이미지 제거',
+  removeFile: '파일 제거',
   editImage: '이미지 편집',
   annotateImage: '이미지 주석',
   annotationRect: '사각형',
@@ -454,5 +456,7 @@ export const ko: I18nMessages = {
   webSearchOn: '「웹 검색」 ON: 답변 전에 웹을 먼저 확인합니다',
   webSearchOff: '「웹 검색」 켜기: 답변 전 웹 참조 (기본 꺼짐)',
   assistantSettingsTitle: '어시스턴트 설정',
+  appearanceSettingsTab: '외관 및 숨김',
+  modelSettingsTab: '모델 설정',
   edgeDockSettingsTitle: '사이드 숨김 스타일 설정',
 };

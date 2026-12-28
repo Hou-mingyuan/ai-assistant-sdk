@@ -178,6 +178,25 @@
   color: var(--dock-muted);
   background: var(--dock-base);
 }
+.ai-fluid.ai-assistant-wrapper .ai-panel .ai-db-result .ai-db-sort-btn {
+  padding: 0;
+  min-height: 0;
+  gap: 3px;
+  font: inherit;
+  color: inherit;
+  border-radius: 4px;
+}
+.ai-fluid .ai-db-grid th.ai-db-digits .ai-db-sort-btn {
+  margin-inline-start: auto;
+}
+.ai-fluid .ai-db-sort-arrow {
+  font-size: 10px;
+  opacity: 0.4;
+}
+.ai-fluid .ai-db-sort-arrow.is-active {
+  opacity: 1;
+  color: var(--dock-accent);
+}
 .ai-fluid .ai-db-grid :is(th, td):first-child {
   position: sticky;
   inset-inline-start: 0;

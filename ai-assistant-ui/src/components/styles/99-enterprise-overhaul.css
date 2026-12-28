@@ -2877,6 +2877,11 @@
   color: #e3e6f1;
 }
 
+.ai-personalize-overlay.ai-sessions-drawer-overlay.ai-dark .ai-sessions-drawer-count {
+  background: rgba(255, 255, 255, 0.12);
+  color: #e3e6f1;
+}
+
 .ai-personalize-overlay.ai-sessions-drawer-overlay.ai-dark .ai-sessions-drawer-input,
 .ai-personalize-overlay.ai-sessions-drawer-overlay.ai-dark .ai-sessions-drawer-item {
   background: rgba(255, 255, 255, 0.045) !important;

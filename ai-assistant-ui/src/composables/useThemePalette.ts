@@ -29,11 +29,11 @@ const THEME_PRESETS: Record<
     darkMark: '#5eead4',
   },
   plum: {
-    from: '#075985',
-    via: '#0891b2',
-    to: '#22d3ee',
-    mark: '#0891b2',
-    darkMark: '#67e8f9',
+    from: '#581c87',
+    via: '#7e22ce',
+    to: '#c084fc',
+    mark: '#7e22ce',
+    darkMark: '#d8b4fe',
   },
   graphite: {
     from: '#050505',

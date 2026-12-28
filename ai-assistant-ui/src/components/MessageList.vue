@@ -38,7 +38,7 @@
           ></textarea>
           <div class="ai-edit-actions">
             <button type="button" class="ai-edit-cancel" @click="emit('cancel-edit')">
-              {{ t.closePanel }}
+              {{ t.cancel || t.closePanel }}
             </button>
             <button
               type="button"
@@ -127,7 +127,7 @@
               renderBubble(
                 msg.content,
                 displayOffset + renderedStart + idx,
-                loading && idx === messages.length - 1,
+                loading && renderedStart + idx === messages.length - 1,
               )
             "
           ></div>
@@ -146,7 +146,7 @@
               v-else-if="streamStartedAt != null && streamingNowMs > 0"
               class="ai-stream-progress"
               role="status"
-              aria-live="polite"
+              aria-live="off"
             >
               <span class="ai-stream-progress-dot" aria-hidden="true"></span>
               {{ msg.content.length }} {{ t.streamProgressChars || 'chars' }} ·

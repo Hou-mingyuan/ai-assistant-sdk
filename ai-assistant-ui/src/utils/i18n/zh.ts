@@ -75,6 +75,7 @@ export const zh: I18nMessages = {
   justNow: '刚刚',
   showEarlierTemplate: '已折叠更早的 {n} 条消息，点击查看全部',
   closePanel: '关闭',
+  cancel: '取消',
   expandPanel: '全屏',
   shrinkPanel: '退出全屏',
   resizePanel: '拖动右下角调整大小',
@@ -176,6 +177,7 @@ export const zh: I18nMessages = {
   searchNext: '下一个匹配',
   pendingImage: '待发送图片',
   removeImage: '移除图片',
+  removeFile: '移除文件',
   editImage: '编辑图片',
   annotateImage: '标注图片',
   annotationRect: '矩形',
@@ -448,5 +450,7 @@ export const zh: I18nMessages = {
   webSearchOn: '已开启「联网搜索」：回答前会先查实时网页',
   webSearchOff: '开启「联网搜索」：让助手查实时网页（默认关闭）',
   assistantSettingsTitle: '小助手设置',
+  appearanceSettingsTab: '外观与隐藏',
+  modelSettingsTab: '模型配置',
   edgeDockSettingsTitle: '悬浮球侧边隐藏样式',
 };

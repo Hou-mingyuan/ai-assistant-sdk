@@ -80,6 +80,7 @@ export const en: I18nMessages = {
   justNow: 'just now',
   showEarlierTemplate: '{n} older messages hidden — tap to show all',
   closePanel: 'Close',
+  cancel: 'Cancel',
   expandPanel: 'Fullscreen',
   shrinkPanel: 'Exit fullscreen',
   resizePanel: 'Drag to resize',
@@ -184,6 +185,7 @@ export const en: I18nMessages = {
   searchNext: 'Next match',
   pendingImage: 'Pending image',
   removeImage: 'Remove image',
+  removeFile: 'Remove file',
   editImage: 'Edit image',
   annotateImage: 'Annotate image',
   annotationRect: 'Rectangle',
@@ -460,5 +462,7 @@ export const en: I18nMessages = {
   webSearchOn: 'Web search is ON — assistant will look things up first',
   webSearchOff: 'Turn on Web search — let the assistant look things up (off by default)',
   assistantSettingsTitle: 'Settings',
+  appearanceSettingsTab: 'Appearance',
+  modelSettingsTab: 'Models',
   edgeDockSettingsTitle: 'Edge-Dock Orb Style',
 };
