@@ -158,7 +158,7 @@ describe('AiAssistant streamlined widget', () => {
     await flushPromises();
 
     const tabs = wrapper.findAll('.ai-settings-tab');
-    expect(tabs).toHaveLength(1);
+    expect(tabs).toHaveLength(2);
     await tabs[0].trigger('click');
     await flushPromises();
 
@@ -332,7 +332,7 @@ describe('AiAssistant streamlined widget', () => {
       await wrapper.find('.ai-header-settings').trigger('click');
       await flushPromises();
 
-      expect(wrapper.findAll('.ai-settings-tab')).toHaveLength(1);
+      expect(wrapper.findAll('.ai-settings-tab')).toHaveLength(2);
       await wrapper.find('.ai-settings-more').trigger('click');
       await wrapper.find('.ai-settings-model-config').trigger('click');
       expect(wrapper.findAll('.ai-conn-mode-btn')).toHaveLength(0);
@@ -594,7 +594,7 @@ describe('AiAssistant streamlined widget', () => {
       await flushPromises();
 
       const tabs = wrapper.findAll('.ai-settings-tab');
-      expect(tabs).toHaveLength(1);
+      expect(tabs).toHaveLength(2);
       expect(tabs[0].text()).toBe('外观与隐藏');
       await tabs[0].trigger('click');
       await flushPromises();

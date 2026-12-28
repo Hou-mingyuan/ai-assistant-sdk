@@ -73,6 +73,7 @@ export const ja: I18nMessages = {
   replying: 'アシスタントが返信中…',
   showEarlierTemplate: '{n}件の古いメッセージを非表示 — タップで全表示',
   closePanel: '閉じる',
+  cancel: 'キャンセル',
   expandPanel: '全画面',
   connectionLostError:
     '接続が切断されました。ネットワークを確認して下の「再試行」をタップするか、設定でサービスURLを確認してください。',
@@ -179,6 +180,9 @@ export const ja: I18nMessages = {
   searchNext: '次の一致',
   pendingImage: '送信待ち画像',
   removeImage: '画像を削除',
+  removeFile: 'ファイルを削除',
+  attachmentConflict: '文書を1件、または画像を1枚以上選択してください。',
+  fileAttached: '{name} を添付しました。質問を入力するか、そのまま送信すると要約できます。',
   editImage: '画像を編集',
   annotateImage: '画像に注釈',
   annotationRect: '矩形',
@@ -455,5 +459,7 @@ export const ja: I18nMessages = {
   webSearchOn: '「ウェブ検索」ON：回答前にネットを参照します',
   webSearchOff: '「ウェブ検索」をONにする：回答前にネット参照（既定はOFF）',
   assistantSettingsTitle: 'アシスタント設定',
+  appearanceSettingsTab: '外観と収納',
+  modelSettingsTab: 'モデル設定',
   edgeDockSettingsTitle: 'サイド収納スタイル設定',
 };

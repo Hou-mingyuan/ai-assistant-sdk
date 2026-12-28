@@ -3,15 +3,19 @@
     <div
       v-if="open"
       class="ai-cmd-palette-backdrop"
+      :class="{ 'ai-dark': isDark }"
       role="dialog"
       aria-modal="true"
       :aria-label="props.title"
       @click.self="close"
-      @keydown.esc="close"
+      @keydown.esc.stop.prevent="close"
+      @keydown.tab="trapTab"
       @keydown.ctrl.k.stop.prevent="close"
       @keydown.meta.k.stop.prevent="close"
     >
       <div
+        ref="dialog"
+        tabindex="-1"
         class="ai-cmd-palette"
         @keydown.down.prevent="moveDown"
         @keydown.up.prevent="moveUp"
@@ -71,17 +75,20 @@
 <script setup lang="ts">
 import { ref, computed, watch, nextTick } from 'vue';
 import AssistantIcon from './AssistantIcon.vue';
+import { useDialogFocus } from '../composables/useDialogFocus';
 import type { CommandItem } from '../types/command-palette';
 
 interface Props {
   open: boolean;
   commands: CommandItem[];
+  isDark?: boolean;
   title?: string;
   placeholder?: string;
   emptyText?: string;
 }
 
 const props = withDefaults(defineProps<Props>(), {
+  isDark: false,
   title: '命令面板 / Command Palette',
   placeholder: '搜索命令...',
   emptyText: '没有匹配的命令',
@@ -93,7 +100,8 @@ const emit = defineEmits<{
 
 const query = ref('');
 const activeIndex = ref(0);
-const searchInput = ref<HTMLInputElement | null>(null);
+const searchInput = ref<HTMLInputElement | undefined>(undefined);
+const { dialog, trapTab } = useDialogFocus(searchInput);
 
 const filteredCommands = computed(() => {
   const q = query.value.trim().toLowerCase();
@@ -202,11 +210,9 @@ async function run(cmd: CommandItem) {
     sans-serif;
 }
 
-@media (prefers-color-scheme: dark) {
-  .ai-cmd-palette {
-    background: #0f172a;
-    color: #e2e8f0;
-  }
+.ai-cmd-palette-backdrop.ai-dark .ai-cmd-palette {
+  background: #0f172a;
+  color: #e2e8f0;
 }
 
 @keyframes ai-cmd-pop-in {
@@ -228,10 +234,8 @@ async function run(cmd: CommandItem) {
   border-bottom: 1px solid #e2e8f0;
 }
 
-@media (prefers-color-scheme: dark) {
-  .ai-cmd-palette-search {
-    border-bottom-color: #1e293b;
-  }
+.ai-cmd-palette-backdrop.ai-dark .ai-cmd-palette-search {
+  border-bottom-color: #1e293b;
 }
 
 .ai-cmd-palette-icon {
@@ -261,13 +265,11 @@ async function run(cmd: CommandItem) {
   font-weight: 500;
 }
 
-@media (prefers-color-scheme: dark) {
-  .ai-cmd-palette-kbd,
-  .ai-cmd-palette-item-kbd {
-    background: #1e293b;
-    border-color: #334155;
-    color: #94a3b8;
-  }
+.ai-cmd-palette-backdrop.ai-dark .ai-cmd-palette-kbd,
+.ai-cmd-palette-backdrop.ai-dark .ai-cmd-palette-item-kbd {
+  background: #1e293b;
+  border-color: #334155;
+  color: #94a3b8;
 }
 
 .ai-cmd-palette-list {
@@ -295,11 +297,9 @@ async function run(cmd: CommandItem) {
   color: #171717;
 }
 
-@media (prefers-color-scheme: dark) {
-  .ai-cmd-palette-item.active {
-    background: rgba(255, 255, 255, 0.12);
-    color: #fafafa;
-  }
+.ai-cmd-palette-backdrop.ai-dark .ai-cmd-palette-item.active {
+  background: rgba(255, 255, 255, 0.12);
+  color: #fafafa;
 }
 
 .ai-cmd-palette-item-icon {
@@ -343,10 +343,8 @@ async function run(cmd: CommandItem) {
   color: #94a3b8;
 }
 
-@media (prefers-color-scheme: dark) {
-  .ai-cmd-palette-foot {
-    border-top-color: #1e293b;
-  }
+.ai-cmd-palette-backdrop.ai-dark .ai-cmd-palette-foot {
+  border-top-color: #1e293b;
 }
 
 .ai-cmd-palette-foot kbd {
@@ -359,11 +357,9 @@ async function run(cmd: CommandItem) {
   margin-right: 4px;
 }
 
-@media (prefers-color-scheme: dark) {
-  .ai-cmd-palette-foot kbd {
-    background: #1e293b;
-    border-color: #334155;
-  }
+.ai-cmd-palette-backdrop.ai-dark .ai-cmd-palette-foot kbd {
+  background: #1e293b;
+  border-color: #334155;
 }
 
 @media (max-width: 820px) {

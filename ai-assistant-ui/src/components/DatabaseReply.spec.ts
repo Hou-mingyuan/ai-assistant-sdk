@@ -76,6 +76,57 @@ async function open(text = question, extra: Record<string, unknown> = {}, onSend
 }
 
 describe('explicit private database replies', () => {
+  it('sorts exact cents on this page and opens the selected record without changing headers', async () => {
+    const values = ['9007199254740992.02', '9007199254740992.01', '-0.01', '+000.00', '—', '-99'];
+    stream = () =>
+      sse([header, ...values.map((v, i) => '| 客户' + i + ' | ' + v + ' | 0 | 1 |')].join('\n'));
+    const { wrapper } = await open();
+    const card = wrapper.get('.ai-db-result');
+    await card.get('.ai-db-modes button:last-child').trigger('click');
+    const sort = card.get('th:nth-child(2) button');
+    const amounts = () => card.findAll('tbody td:nth-child(2)').map((cell) => cell.text());
+    await sort.trigger('click');
+    expect(amounts()).toEqual([
+      '-0.01',
+      '+000.00',
+      '9007199254740992.01',
+      '9007199254740992.02',
+      '—',
+    ]);
+    expect(sort.text()).toBe('订单金额');
+    expect(card.get('th:nth-child(2)').attributes('aria-sort')).toBe('ascending');
+    await sort.trigger('click');
+    expect(amounts()).toEqual([
+      '9007199254740992.02',
+      '9007199254740992.01',
+      '+000.00',
+      '-0.01',
+      '—',
+    ]);
+    expect(card.get('th:nth-child(2)').attributes('aria-sort')).toBe('descending');
+    await sort.trigger('click');
+    expect(amounts()).toEqual(values.slice(0, 5));
+    await sort.trigger('click');
+    await card.get('tbody tr:first-child .ai-db-drill').trigger('click');
+    expect(card.get('dd').text()).toBe('客户2');
+    expect(calls).toHaveLength(1);
+  });
+  it('preserves equal values and sorts signed decimals of different lengths', async () => {
+    const values = ['-0', '0.000', '-010.01', '-10.1', '+2.003'];
+    stream = () =>
+      sse([header, ...values.map((v, i) => '| 客户' + i + ' | ' + v + ' | 0 | 1 |')].join('\n'));
+    const { wrapper } = await open();
+    const card = wrapper.get('.ai-db-result');
+    await card.get('.ai-db-modes button:last-child').trigger('click');
+    await card.get('th:nth-child(2) button').trigger('click');
+    expect(card.findAll('tbody td:nth-child(2)').map((cell) => cell.text())).toEqual([
+      '-10.1',
+      '-010.01',
+      '-0',
+      '0.000',
+      '+2.003',
+    ]);
+  });
   it('keeps the full unsent draft instead of losing the last date and headcount', async () => {
     const { input, wrapper } = await open('', { maxUserMessageChars: 15 });
     const prompt = '上海出差的住宿标准，截至2025-07-01，2人同行';

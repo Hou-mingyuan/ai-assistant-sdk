@@ -71,6 +71,7 @@ export interface I18nMessages {
   /** 折叠早期消息：{n} 为数量 */
   showEarlierTemplate: string;
   closePanel: string;
+  cancel?: string;
   /** 标题栏：放大对话面板 */
   expandPanel: string;
   /** 标题栏：恢复默认面板尺寸 */
@@ -263,6 +264,9 @@ export interface I18nMessages {
   searchNext: string;
   pendingImage: string;
   removeImage: string;
+  removeFile?: string;
+  attachmentConflict?: string;
+  fileAttached?: string;
   editImage: string;
   annotateImage: string;
   annotationRect: string;
@@ -547,5 +551,7 @@ export interface I18nMessages {
   webSearchOff?: string;
   /** Streamlined orb edge-dock settings title. */
   assistantSettingsTitle?: string;
+  appearanceSettingsTab?: string;
+  modelSettingsTab?: string;
   edgeDockSettingsTitle?: string;
 }

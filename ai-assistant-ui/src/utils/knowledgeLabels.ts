@@ -71,6 +71,7 @@ const zh = {
   no_evidence: '没有找到依据',
   date_clarification: '需要确认日期',
   audience_clarification: '需要确认适用人群',
+  turnWindowHint: '当前保留最近 {n}/{max} 轮问答，继续提问会替换最早一轮。',
 };
 export type KnowledgeLabels = typeof zh;
 export const knowledgeLabels: Record<Locale, KnowledgeLabels> = {
@@ -148,6 +149,7 @@ export const knowledgeLabels: Record<Locale, KnowledgeLabels> = {
     no_evidence: 'No evidence found',
     date_clarification: 'Confirm a date',
     audience_clarification: 'Confirm who this applies to',
+    turnWindowHint: 'Keeping the latest {n}/{max} turns; new questions replace the oldest.',
   },
   ja: {
     title: 'ナレッジ',
@@ -223,6 +225,8 @@ export const knowledgeLabels: Record<Locale, KnowledgeLabels> = {
     no_evidence: '根拠なし',
     date_clarification: '日付を確認',
     audience_clarification: '対象を確認',
+    turnWindowHint:
+      '直近 {n}/{max} 件のやり取りを保持します。新しい質問で古いものから置き換わります。',
   },
   ko: {
     title: '지식 검색',
@@ -298,5 +302,6 @@ export const knowledgeLabels: Record<Locale, KnowledgeLabels> = {
     no_evidence: '근거 없음',
     date_clarification: '날짜 확인',
     audience_clarification: '적용 대상 확인',
+    turnWindowHint: '최근 {n}/{max}회 대화를 유지합니다. 새 질문은 가장 오래된 항목을 대체합니다.',
   },
 };

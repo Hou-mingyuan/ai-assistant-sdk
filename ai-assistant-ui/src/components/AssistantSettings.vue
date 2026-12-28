@@ -1,10 +1,14 @@
 <template>
   <div
+    ref="dialog"
     class="ai-settings-backdrop ai-dock-settings-backdrop"
     :class="{ 'ai-dark': isDark }"
     role="dialog"
-    aria-modal="false"
+    aria-modal="true"
+    tabindex="-1"
     :aria-label="headingText"
+    @keydown.tab="trapTab"
+    @keydown.esc="onSettingsEsc"
     @click.self="emit('close')"
   >
     <div class="ai-settings-sheet ai-dock-settings-sheet" @click.stop>
@@ -21,7 +25,16 @@
             :aria-pressed="activeTab === 'dock' ? 'true' : 'false'"
             @click="activeTab = 'dock'"
           >
-            {{ isZh ? '外观与隐藏' : 'Appearance' }}
+            {{ appearanceTabLabel }}
+          </button>
+          <button
+            type="button"
+            class="ai-settings-tab"
+            :class="{ active: activeTab === 'connection' }"
+            :aria-pressed="activeTab === 'connection' ? 'true' : 'false'"
+            @click="activeTab = 'connection'"
+          >
+            {{ modelTabLabel }}
           </button>
         </div>
         <div ref="moreMenuRef" class="ai-settings-more-wrap" @keydown.esc="dismissMoreMenu">
@@ -147,6 +160,7 @@ import AssistantIcon from './AssistantIcon.vue';
 import ColorThemeSwitcher from './ColorThemeSwitcher.vue';
 import DirectProviderPanel from './DirectProviderPanel.vue';
 import EdgeDockSettingsTab from './EdgeDockSettingsTab.vue';
+import { useDialogFocus } from '../composables/useDialogFocus';
 import type { EdgeDockStyle } from '../composables/useEdgeDockStyle';
 import type { ConnectionConfig } from '../composables/useConnectionConfig';
 import type { ThemePresetId } from '../composables/useThemePalette';
@@ -186,6 +200,13 @@ const activeTab = ref<'connection' | 'dock'>('dock');
 const moreOpen = ref(false);
 const moreMenuRef = ref<HTMLElement | null>(null);
 const moreButtonRef = ref<HTMLButtonElement | null>(null);
+const { dialog, trapTab } = useDialogFocus();
+const appearanceTabLabel = computed(
+  () => props.t.appearanceSettingsTab || (props.isZh ? '外观与隐藏' : 'Appearance'),
+);
+const modelTabLabel = computed(
+  () => props.t.modelSettingsTab || (props.isZh ? '模型配置' : 'Models'),
+);
 const moreActionsLabel = computed(() => (props.isZh ? '更多操作' : 'More actions'));
 const draft = reactive<ConnectionConfig>(cloneConfig(props.connectionConfig));
 const statusNotice = ref('');
@@ -225,6 +246,13 @@ function dismissMoreMenu(event: KeyboardEvent) {
   event.stopPropagation();
   event.preventDefault();
   closeMoreMenu();
+}
+
+function onSettingsEsc(event: KeyboardEvent) {
+  if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
+  event.preventDefault();
+  event.stopPropagation();
+  emit('close');
 }
 
 function closeMoreMenu() {

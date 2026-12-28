@@ -64,11 +64,9 @@ defineExpose({ themes });
   border-radius: 999px;
 }
 
-@media (prefers-color-scheme: dark) {
-  .ai-theme-switcher {
-    border-color: rgba(255, 255, 255, 0.12);
-    background: rgba(23, 23, 23, 0.82);
-  }
+:global(.ai-dark .ai-theme-switcher) {
+  border-color: rgba(255, 255, 255, 0.12);
+  background: rgba(23, 23, 23, 0.82);
 }
 
 .ai-theme-swatch {
@@ -131,10 +129,12 @@ defineExpose({ themes });
   opacity: 1;
 }
 
-@media (prefers-color-scheme: dark) {
-  .ai-theme-swatch-label {
-    color: #a3a3a3;
-  }
+:global(.ai-dark .ai-theme-swatch.active) {
+  box-shadow: 0 0 0 2px var(--theme-to);
+}
+
+:global(.ai-dark .ai-theme-swatch-label) {
+  color: #a3a3a3;
 }
 
 @media (prefers-reduced-motion: reduce) {
