@@ -58,99 +58,104 @@
       </div>
       <div
         v-else
-        ref="grid"
-        class="ai-db-grid"
-        role="region"
-        tabindex="0"
-        :aria-label="copy.table"
+        class="ai-db-grid-wrap"
         :class="{ 'ai-db-more-right': moreRight, 'ai-db-more-left': moreLeft }"
-        @scroll.passive="measureOverflow"
       >
-        <table :aria-label="copy.title">
-          <thead>
-            <tr>
-              <th
-                v-for="(column, i) in table.columns"
-                :key="i"
-                scope="col"
-                :class="{ 'ai-db-digits': numeric[i] }"
-                :aria-sort="
-                  sortCol === i ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'
-                "
-              >
-                <button type="button" class="ai-db-sort-btn" @click="toggleSort(i)">
-                  <span>{{ column }}</span>
-                  <span
-                    class="ai-db-sort-arrow"
-                    :class="{ 'is-active': sortCol === i }"
-                    aria-hidden="true"
-                  >
-                    <svg
-                      v-if="sortCol === i && sortDir === 'asc'"
-                      viewBox="0 0 16 16"
-                      width="11"
-                      height="11"
-                      fill="none"
-                      stroke="currentColor"
-                      stroke-width="1.8"
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                    >
-                      <path d="M8 12.5v-9M4.5 7 8 3.5 11.5 7" />
-                    </svg>
-                    <svg
-                      v-else-if="sortCol === i && sortDir === 'desc'"
-                      viewBox="0 0 16 16"
-                      width="11"
-                      height="11"
-                      fill="none"
-                      stroke="currentColor"
-                      stroke-width="1.8"
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                    >
-                      <path d="M8 3.5v9M4.5 9 8 12.5 11.5 9" />
-                    </svg>
-                    <svg
-                      v-else
-                      viewBox="0 0 16 16"
-                      width="11"
-                      height="11"
-                      fill="none"
-                      stroke="currentColor"
-                      stroke-width="1.6"
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                    >
-                      <path d="M5.5 6 8 3.5 10.5 6M5.5 10 8 12.5 10.5 10" />
-                    </svg>
-                  </span>
-                </button>
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr
-              v-for="item in sortedPageRows"
-              :key="item.origIdx"
-              :class="{ 'ai-db-current': visited && position === item.origIdx }"
-            >
-              <td v-for="(value, i) in item.row" :key="i" :class="{ 'ai-db-digits': numeric[i] }">
-                <button
-                  v-if="i === 0"
-                  type="button"
-                  class="ai-db-drill"
-                  :aria-label="copy.details + ' · ' + (item.origIdx + 1) + ' · ' + value"
-                  @click="inspect(item.origIdx)"
+        <div
+          ref="grid"
+          class="ai-db-grid"
+          role="region"
+          tabindex="0"
+          :aria-label="copy.table"
+          :class="{ 'ai-db-more-right': moreRight, 'ai-db-more-left': moreLeft }"
+          @scroll.passive="measureOverflow"
+        >
+          <table :aria-label="copy.title">
+            <thead>
+              <tr>
+                <th
+                  v-for="(column, i) in table.columns"
+                  :key="i"
+                  scope="col"
+                  :class="{ 'ai-db-digits': numeric[i] }"
+                  :aria-sort="
+                    sortCol === i ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'
+                  "
                 >
-                  <span>{{ value }}</span>
-                  <AssistantIcon name="chevron-right" :size="13" />
-                </button>
-                <template v-else>{{ value }}</template>
-              </td>
-            </tr>
-          </tbody>
-        </table>
+                  <button type="button" class="ai-db-sort-btn" @click="toggleSort(i)">
+                    <span>{{ column }}</span>
+                    <span
+                      class="ai-db-sort-arrow"
+                      :class="{ 'is-active': sortCol === i }"
+                      aria-hidden="true"
+                    >
+                      <svg
+                        v-if="sortCol === i && sortDir === 'asc'"
+                        viewBox="0 0 16 16"
+                        width="11"
+                        height="11"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="1.8"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      >
+                        <path d="M8 12.5v-9M4.5 7 8 3.5 11.5 7" />
+                      </svg>
+                      <svg
+                        v-else-if="sortCol === i && sortDir === 'desc'"
+                        viewBox="0 0 16 16"
+                        width="11"
+                        height="11"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="1.8"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      >
+                        <path d="M8 3.5v9M4.5 9 8 12.5 11.5 9" />
+                      </svg>
+                      <svg
+                        v-else
+                        viewBox="0 0 16 16"
+                        width="11"
+                        height="11"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="1.6"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      >
+                        <path d="M5.5 6 8 3.5 10.5 6M5.5 10 8 12.5 10.5 10" />
+                      </svg>
+                    </span>
+                  </button>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr
+                v-for="item in sortedPageRows"
+                :key="item.origIdx"
+                :class="{ 'ai-db-current': visited && position === item.origIdx }"
+              >
+                <td v-for="(value, i) in item.row" :key="i" :class="{ 'ai-db-digits': numeric[i] }">
+                  <button
+                    v-if="i === 0"
+                    type="button"
+                    class="ai-db-drill"
+                    :aria-label="copy.details + ' · ' + (item.origIdx + 1) + ' · ' + value"
+                    @click="inspect(item.origIdx)"
+                  >
+                    <span>{{ value }}</span>
+                    <AssistantIcon name="chevron-right" :size="13" />
+                  </button>
+                  <template v-else>{{ value }}</template>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
       </div>
       <div v-if="detail ? filtered.length > 1 : filtered.length > pageSize" class="ai-db-pages">
         <button

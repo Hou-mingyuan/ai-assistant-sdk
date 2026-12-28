@@ -177,6 +177,11 @@
         <span v-if="connectionModeLabel" class="ai-composer-mode-pill" :title="connectionModeLabel">
           {{ connectionModeLabel }}
         </span>
+        <span
+          v-if="connectionModeLabel && selectedModel"
+          class="ai-composer-divider"
+          aria-hidden="true"
+        />
         <ComposerModelPicker
           :uid="uid"
           :selected-model="selectedModel"

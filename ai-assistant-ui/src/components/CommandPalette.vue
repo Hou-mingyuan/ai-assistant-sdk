@@ -6,7 +6,7 @@
       :class="{ 'ai-dark': isDark }"
       role="dialog"
       aria-modal="true"
-      :aria-label="props.title"
+      :aria-label="effectiveTitle"
       @click.self="close"
       @keydown.esc.stop.prevent="close"
       @keydown.tab="trapTab"
@@ -28,12 +28,12 @@
             v-model="query"
             type="text"
             class="ai-cmd-palette-input"
-            :placeholder="props.placeholder"
+            :placeholder="effectivePlaceholder"
             spellcheck="false"
             autocomplete="off"
             @input="activeIndex = 0"
           />
-          <kbd class="ai-cmd-palette-kbd">ESC</kbd>
+          <kbd class="ai-cmd-palette-kbd">Esc</kbd>
         </div>
 
         <ul class="ai-cmd-palette-list" role="listbox">
@@ -58,14 +58,14 @@
             <kbd v-if="cmd.shortcut" class="ai-cmd-palette-item-kbd">{{ cmd.shortcut }}</kbd>
           </li>
           <li v-if="!filteredCommands.length" class="ai-cmd-palette-empty">
-            {{ props.emptyText }}
+            {{ effectiveEmptyText }}
           </li>
         </ul>
 
         <div class="ai-cmd-palette-foot">
-          <span><kbd>↑↓</kbd> 导航</span>
-          <span><kbd>Enter</kbd> 执行</span>
-          <span><kbd>ESC</kbd> 关闭</span>
+          <span class="ai-cmd-palette-hint"><kbd>↑↓</kbd> {{ paletteCopy.navigate }}</span>
+          <span class="ai-cmd-palette-hint"><kbd>Enter</kbd> {{ paletteCopy.select }}</span>
+          <span class="ai-cmd-palette-hint"><kbd>Esc</kbd> {{ paletteCopy.close }}</span>
         </div>
       </div>
     </div>
@@ -77,22 +77,84 @@ import { ref, computed, watch, nextTick } from 'vue';
 import AssistantIcon from './AssistantIcon.vue';
 import { useDialogFocus } from '../composables/useDialogFocus';
 import type { CommandItem } from '../types/command-palette';
+import type { Locale } from '../utils/i18n';
 
 interface Props {
   open: boolean;
   commands: CommandItem[];
   isDark?: boolean;
+  locale?: Locale;
   title?: string;
   placeholder?: string;
   emptyText?: string;
 }
 
+const PALETTE_COPY: Record<
+  Locale,
+  {
+    title: string;
+    placeholder: string;
+    emptyText: string;
+    navigate: string;
+    select: string;
+    close: string;
+  }
+> = {
+  zh: {
+    title: '命令面板 / Command Palette',
+    placeholder: '搜索命令...',
+    emptyText: '没有匹配的命令',
+    navigate: '导航',
+    select: '执行',
+    close: '关闭',
+  },
+  en: {
+    title: 'Command Palette',
+    placeholder: 'Search commands…',
+    emptyText: 'No matching commands',
+    navigate: 'Navigate',
+    select: 'Select',
+    close: 'Close',
+  },
+  ja: {
+    title: 'コマンドパレット',
+    placeholder: 'コマンドを検索…',
+    emptyText: '一致するコマンドがありません',
+    navigate: '移動',
+    select: '実行',
+    close: '閉じる',
+  },
+  ko: {
+    title: '명령 팔레트',
+    placeholder: '명령 검색…',
+    emptyText: '일치하는 명령이 없습니다',
+    navigate: '이동',
+    select: '실행',
+    close: '닫기',
+  },
+};
+
 const props = withDefaults(defineProps<Props>(), {
   isDark: false,
-  title: '命令面板 / Command Palette',
-  placeholder: '搜索命令...',
-  emptyText: '没有匹配的命令',
+  locale: undefined,
+  title: undefined,
+  placeholder: undefined,
+  emptyText: undefined,
 });
+
+const effectiveLocale = computed<Locale>(() => {
+  if (props.locale) return props.locale;
+  const sample = `${props.placeholder ?? ''} ${props.emptyText ?? ''}`;
+  if (/[\u3040-\u30ff]/.test(sample)) return 'ja';
+  if (/[\uac00-\ud7af]/.test(sample)) return 'ko';
+  if (sample.trim() && !/[\u4e00-\u9fff]/.test(sample)) return 'en';
+  return 'zh';
+});
+
+const paletteCopy = computed(() => PALETTE_COPY[effectiveLocale.value]);
+const effectiveTitle = computed(() => props.title ?? paletteCopy.value.title);
+const effectivePlaceholder = computed(() => props.placeholder ?? paletteCopy.value.placeholder);
+const effectiveEmptyText = computed(() => props.emptyText ?? paletteCopy.value.emptyText);
 
 const emit = defineEmits<{
   (e: 'update:open', value: boolean): void;
@@ -179,10 +241,12 @@ async function run(cmd: CommandItem) {
 
 .ai-cmd-palette {
   background: #ffffff;
-  border-radius: 12px;
+  color: #171717;
+  border: 1px solid #e5e5e5;
+  border-radius: 14px;
   box-shadow:
-    0 24px 64px -16px rgba(15, 23, 42, 0.36),
-    0 12px 32px rgba(15, 23, 42, 0.18),
+    0 24px 64px -16px rgba(15, 23, 42, 0.32),
+    0 12px 32px rgba(15, 23, 42, 0.14),
     0 1px 4px rgba(15, 23, 42, 0.08);
   width: min(580px, calc(100vw - 32px));
   max-height: calc(76vh);
@@ -200,8 +264,13 @@ async function run(cmd: CommandItem) {
 }
 
 .ai-cmd-palette-backdrop.ai-dark .ai-cmd-palette {
-  background: #0f172a;
-  color: #e2e8f0;
+  background: #171717;
+  color: #fafafa;
+  border-color: #2e2e2e;
+  box-shadow:
+    0 24px 64px -16px rgba(0, 0, 0, 0.65),
+    0 12px 32px rgba(0, 0, 0, 0.42),
+    0 1px 4px rgba(0, 0, 0, 0.32);
 }
 
 .ai-cmd-palette-search {
@@ -209,16 +278,20 @@ async function run(cmd: CommandItem) {
   align-items: center;
   gap: 10px;
   padding: 14px 16px;
-  border-bottom: 1px solid #e2e8f0;
+  border-bottom: 1px solid #e5e5e5;
 }
 
 .ai-cmd-palette-backdrop.ai-dark .ai-cmd-palette-search {
-  border-bottom-color: #1e293b;
+  border-bottom-color: #2e2e2e;
 }
 
 .ai-cmd-palette-icon {
   flex: 0 0 auto;
-  opacity: 0.7;
+  color: #525252;
+}
+
+.ai-cmd-palette-backdrop.ai-dark .ai-cmd-palette-icon {
+  color: #a3a3a3;
 }
 
 .ai-cmd-palette-input {
@@ -231,29 +304,40 @@ async function run(cmd: CommandItem) {
   letter-spacing: 0;
 }
 
+.ai-cmd-palette-input::placeholder {
+  color: #6b7280;
+  opacity: 1;
+}
+
+.ai-cmd-palette-backdrop.ai-dark .ai-cmd-palette-input::placeholder {
+  color: #a3a3a3;
+}
+
 .ai-cmd-palette-kbd,
 .ai-cmd-palette-item-kbd {
   padding: 2px 6px;
-  background: #f1f5f9;
-  border: 1px solid #e2e8f0;
-  border-radius: 4px;
+  background: #f5f5f5;
+  border: 1px solid #d4d4d4;
+  border-radius: 5px;
   font-size: 11px;
+  line-height: 1.3;
   font-family: ui-monospace, Menlo, Consolas, monospace;
-  color: #64748b;
+  font-variant-numeric: tabular-nums;
+  color: #404040;
   font-weight: 500;
 }
 
 .ai-cmd-palette-backdrop.ai-dark .ai-cmd-palette-kbd,
 .ai-cmd-palette-backdrop.ai-dark .ai-cmd-palette-item-kbd {
-  background: #1e293b;
-  border-color: #334155;
-  color: #94a3b8;
+  background: #262626;
+  border-color: #404040;
+  color: #d4d4d4;
 }
 
 .ai-cmd-palette-list {
   list-style: none;
   margin: 0;
-  padding: 4px;
+  padding: 6px;
   overflow-y: auto;
   flex: 1;
   scrollbar-width: thin;
@@ -267,16 +351,16 @@ async function run(cmd: CommandItem) {
   border-radius: 8px;
   cursor: pointer;
   font-size: 13.5px;
-  transition: background-color 100ms;
+  transition: background-color 100ms cubic-bezier(0.23, 1, 0.32, 1);
 }
 
 .ai-cmd-palette-item.active {
-  background: rgba(17, 17, 17, 0.1);
+  background: rgba(17, 17, 17, 0.07);
   color: #171717;
 }
 
 .ai-cmd-palette-backdrop.ai-dark .ai-cmd-palette-item.active {
-  background: rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.1);
   color: #fafafa;
 }
 
@@ -300,44 +384,74 @@ async function run(cmd: CommandItem) {
 
 .ai-cmd-palette-item-group {
   font-size: 11px;
-  color: #94a3b8;
+  color: #525252;
   text-transform: uppercase;
-  letter-spacing: 0.5px;
+  letter-spacing: 0.04em;
+}
+
+.ai-cmd-palette-backdrop.ai-dark .ai-cmd-palette-item-group {
+  color: #a3a3a3;
 }
 
 .ai-cmd-palette-empty {
   padding: 24px;
   text-align: center;
-  color: #94a3b8;
+  color: #525252;
   font-size: 13px;
+}
+
+.ai-cmd-palette-backdrop.ai-dark .ai-cmd-palette-empty {
+  color: #a3a3a3;
 }
 
 .ai-cmd-palette-foot {
   display: flex;
-  gap: 16px;
-  padding: 10px 16px;
-  border-top: 1px solid #e2e8f0;
-  font-size: 11px;
-  color: #94a3b8;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 14px;
+  padding: 9px 16px;
+  border-top: 1px solid #e5e5e5;
+  background: #fafafa;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: #525252;
 }
 
 .ai-cmd-palette-backdrop.ai-dark .ai-cmd-palette-foot {
-  border-top-color: #1e293b;
+  border-top-color: #2e2e2e;
+  background: #1c1c1c;
+  color: #a3a3a3;
+}
+
+.ai-cmd-palette-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
 }
 
 .ai-cmd-palette-foot kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
   padding: 1px 5px;
-  background: #f1f5f9;
-  border: 1px solid #e2e8f0;
-  border-radius: 3px;
+  background: #ffffff;
+  border: 1px solid #d4d4d4;
+  border-radius: 5px;
+  box-shadow: 0 1px 0 rgba(17, 17, 17, 0.05);
+  color: #404040;
   font-family: ui-monospace, Menlo, Consolas, monospace;
-  font-size: 10px;
-  margin-right: 4px;
+  font-variant-numeric: tabular-nums;
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 1.35;
 }
 
 .ai-cmd-palette-backdrop.ai-dark .ai-cmd-palette-foot kbd {
-  background: #1e293b;
-  border-color: #334155;
+  background: #262626;
+  border-color: #404040;
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.25);
+  color: #d4d4d4;
 }
 
 @media (prefers-reduced-motion: reduce) {

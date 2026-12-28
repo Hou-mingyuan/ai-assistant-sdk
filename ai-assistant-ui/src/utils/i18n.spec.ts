@@ -11,4 +11,11 @@ describe('assistant accessibility labels', () => {
       expect(label).not.toBe('↓');
     }
   });
+
+  it('provides localized streaming pill labels for scroll-to-bottom across locales', () => {
+    expect(getMessages('zh').scrollToBottomStreaming).toBe('正在生成');
+    expect(getMessages('en').scrollToBottomStreaming).toBe('Streaming');
+    expect(getMessages('ja').scrollToBottomStreaming).toBe('生成中');
+    expect(getMessages('ko').scrollToBottomStreaming).toBe('생성 중');
+  });
 });

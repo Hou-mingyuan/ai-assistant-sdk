@@ -176,6 +176,24 @@ describe('ChatInputArea', () => {
     wrapper.unmount();
   });
 
+  it('renders a hairline divider between mode pill and model picker only when both are visible', async () => {
+    const wrapper = mountInput({
+      showModelPicker: true,
+      connectionModeLabel: 'Direct',
+      selectedModel: 'gpt-4o-mini',
+    });
+    const divider = wrapper.find('.ai-composer-divider');
+    expect(divider.exists()).toBe(true);
+    expect(divider.attributes('aria-hidden')).toBe('true');
+
+    await wrapper.setProps({ connectionModeLabel: '' });
+    expect(wrapper.find('.ai-composer-divider').exists()).toBe(false);
+
+    await wrapper.setProps({ connectionModeLabel: 'Direct', selectedModel: '' });
+    expect(wrapper.find('.ai-composer-divider').exists()).toBe(false);
+    wrapper.unmount();
+  });
+
   it('switches the model from the composer menu', async () => {
     const wrapper = mountInput({
       showModelPicker: true,
