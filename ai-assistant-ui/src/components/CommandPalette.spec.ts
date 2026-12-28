@@ -84,4 +84,35 @@ describe('CommandPalette icons', () => {
     expect(wrapper.emitted('update:open')).toEqual([[false]]);
     wrapper.unmount();
   });
+
+  it.each([
+    ['zh', '导航', '执行', '关闭'],
+    ['en', 'Navigate', 'Select', 'Close'],
+    ['ja', '移動', '実行', '閉じる'],
+    ['ko', '이동', '실행', '닫기'],
+  ] as const)(
+    'renders localized keyboard navigation footer hints for %s',
+    (locale, nav, select, close) => {
+      const wrapper = mount(CommandPalette, {
+        props: {
+          open: true,
+          isDark: true,
+          locale,
+          commands: [],
+        },
+        attachTo: document.body,
+      });
+
+      const backdrop = document.body.querySelector('.ai-cmd-palette-backdrop');
+      const foot = document.body.querySelector('.ai-cmd-palette-foot');
+      expect(backdrop?.classList.contains('ai-dark')).toBe(true);
+      expect(foot).not.toBeNull();
+      const kbds = Array.from(foot!.querySelectorAll('kbd')).map((el) => el.textContent?.trim());
+      expect(kbds).toEqual(['↑↓', 'Enter', 'Esc']);
+      expect(foot!.textContent).toContain(nav);
+      expect(foot!.textContent).toContain(select);
+      expect(foot!.textContent).toContain(close);
+      wrapper.unmount();
+    },
+  );
 });

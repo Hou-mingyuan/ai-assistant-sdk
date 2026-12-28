@@ -228,6 +228,8 @@
           <ScrollToBottomButton
             v-if="!knowledgeOpen && showScrollToBottomBtn"
             :label="t.scrollToBottom"
+            :streaming="loading"
+            :streaming-label="t.scrollToBottomStreaming"
             @click="scrollToBottomClick"
           />
         </Transition>

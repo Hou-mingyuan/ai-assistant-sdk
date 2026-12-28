@@ -85,6 +85,7 @@ export const en: I18nMessages = {
   shrinkPanel: 'Exit fullscreen',
   resizePanel: 'Drag to resize',
   scrollToBottom: 'Scroll to bottom',
+  scrollToBottomStreaming: 'Streaming',
   urlPreviewImagesNote:
     'The images below were automatically extracted from the linked page for visual reference only; they are not ranked or verified by the model.',
   fabOpen: 'Open AI Assistant',

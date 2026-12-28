@@ -249,18 +249,13 @@
   border-radius: 20px !important;
   padding: 10px 10px 9px 12px !important;
   gap: 4px;
-  border: 1.5px solid var(--dock-line) !important;
+  border: 1px solid var(--dock-line) !important;
   background: var(--dock-paper) !important;
   box-shadow: 0 3px 9px #2835620a !important;
+  transition: border-color 150ms cubic-bezier(0.23, 1, 0.32, 1);
 }
 .ai-fluid.ai-assistant-wrapper .ai-panel .ai-footer .ai-footer-input-row:focus-within {
-  border-color: transparent !important;
-  background:
-    linear-gradient(var(--dock-paper), var(--dock-paper)) padding-box,
-    var(--dock-spectrum) border-box !important;
-  box-shadow:
-    -4px 2px 14px #648bf51a,
-    3px 1px 14px #f798a523 !important;
+  border-color: color-mix(in srgb, var(--dock-ink) 38%, var(--dock-line)) !important;
 }
 .ai-fluid.ai-assistant-wrapper .ai-panel .ai-footer .ai-footer-textarea {
   padding: 4px 5px !important;
@@ -455,12 +450,12 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .ai-fluid .ai-prompts .ai-suggestion {
+  .ai-fluid .ai-prompts .ai-suggestion,
+  .ai-fluid.ai-assistant-wrapper .ai-panel .ai-footer .ai-footer-input-row {
     transition: none;
   }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .ai-fluid.ai-assistant-wrapper .ai-panel .ai-footer .ai-footer-input-row:focus-within,
   .ai-fluid.ai-assistant-wrapper .ai-fab:not(.ai-fab-docked):hover {
     background-size:
       100% 100%,
