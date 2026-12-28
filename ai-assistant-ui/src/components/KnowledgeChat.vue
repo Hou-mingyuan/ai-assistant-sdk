@@ -80,11 +80,7 @@
         </div>
       </article>
       <p v-if="turns.length >= 6" class="ai-kb-window-note" role="status">
-        {{
-          copy.turnWindowHint
-            .replace('{n}', String(turns.length))
-            .replace('{max}', '8')
-        }}
+        {{ copy.turnWindowHint.replace('{n}', String(turns.length)).replace('{max}', '8') }}
       </p>
       <div v-if="pending" class="ai-kb-pending" role="status"><span></span>{{ copy.loading }}</div>
     </div>

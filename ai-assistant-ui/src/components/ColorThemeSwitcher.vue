@@ -39,7 +39,7 @@ const props = withDefaults(defineProps<Props>(), {
   presets: () => [
     { id: 'graphite', label: 'Obsidian', from: '#050505', via: '#171717', to: '#2b2b2b' },
     { id: 'sky', label: 'Cobalt', from: '#163b8c', via: '#2457d6', to: '#5b8def' },
-    { id: 'plum', label: 'Pulse', from: '#581c87', via: '#7e22ce', to: '#c084fc' },
+    { id: 'plum', label: 'Pulse', from: '#075985', via: '#0891b2', to: '#22d3ee' },
     { id: 'forest', label: 'Circuit', from: '#065f46', via: '#0f766e', to: '#2dd4bf' },
     { id: 'sunset', label: 'Ember', from: '#9a3412', via: '#c2410c', to: '#f97316' },
   ],

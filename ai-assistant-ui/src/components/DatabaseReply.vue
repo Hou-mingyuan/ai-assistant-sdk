@@ -75,18 +75,10 @@
                 scope="col"
                 :class="{ 'ai-db-digits': numeric[i] }"
                 :aria-sort="
-                  sortCol === i
-                    ? sortDir === 'asc'
-                      ? 'ascending'
-                      : 'descending'
-                    : 'none'
+                  sortCol === i ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'
                 "
               >
-                <button
-                  type="button"
-                  class="ai-db-sort-btn"
-                  @click="toggleSort(i)"
-                >
+                <button type="button" class="ai-db-sort-btn" @click="toggleSort(i)">
                   <span>{{ column }}</span>
                   <span
                     class="ai-db-sort-arrow"

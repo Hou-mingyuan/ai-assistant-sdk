@@ -225,7 +225,8 @@ export const knowledgeLabels: Record<Locale, KnowledgeLabels> = {
     no_evidence: '根拠なし',
     date_clarification: '日付を確認',
     audience_clarification: '対象を確認',
-    turnWindowHint: '直近 {n}/{max} 件のやり取りを保持します。新しい質問で古いものから置き換わります。',
+    turnWindowHint:
+      '直近 {n}/{max} 件のやり取りを保持します。新しい質問で古いものから置き換わります。',
   },
   ko: {
     title: '지식 검색',
