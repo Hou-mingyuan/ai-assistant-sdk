@@ -183,6 +183,7 @@
               v-if="msg.content"
               type="button"
               class="ai-msg-copy"
+              :class="{ copied: copiedIndex === displayOffset + renderedStart + idx }"
               :title="t.copyCode"
               :aria-label="t.copyCode"
               @click="
@@ -193,7 +194,13 @@
                 )
               "
             >
-              <AssistantIcon name="copy" :size="12" />
+              <AssistantIcon
+                :name="copiedIndex === displayOffset + renderedStart + idx ? 'check' : 'copy'"
+                :size="12"
+                :class="{
+                  'ai-copy-check-icon': copiedIndex === displayOffset + renderedStart + idx,
+                }"
+              />
               <span>{{
                 copiedIndex === displayOffset + renderedStart + idx ? t.codeCopied : t.copyCode
               }}</span>
@@ -219,6 +226,7 @@
             <button
               type="button"
               class="ai-msg-copy"
+              :class="{ copied: copiedIndex === displayOffset + renderedStart + idx }"
               :title="t.copyCode"
               :aria-label="t.copyCode"
               @click="
@@ -230,9 +238,11 @@
               "
             >
               <AssistantIcon
-                v-if="copiedIndex !== displayOffset + renderedStart + idx"
-                name="copy"
+                :name="copiedIndex === displayOffset + renderedStart + idx ? 'check' : 'copy'"
                 :size="12"
+                :class="{
+                  'ai-copy-check-icon': copiedIndex === displayOffset + renderedStart + idx,
+                }"
               />
               <span
                 :class="{

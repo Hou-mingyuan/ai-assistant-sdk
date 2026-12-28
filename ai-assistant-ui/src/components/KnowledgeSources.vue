@@ -1,24 +1,66 @@
 <template>
-  <p class="ai-kb-answer">
-    <span v-for="(line, row) in view.lines" :key="row" class="ai-kb-statement"
-      >{{ line.body
-      }}<span class="ai-kb-closing"
-        >{{ line.ending
-        }}<button
-          v-for="target in line.targets"
-          :key="target.source"
-          type="button"
-          class="ai-kb-cite"
-          :aria-label="targetLabel(target)"
-          :title="targetLabel(target)"
-          :aria-expanded="active?.row === row && active.target.source === target.source"
-          @click="inspect($event, row, target)"
+  <div ref="answerWrap" class="ai-kb-answer-wrap">
+    <p class="ai-kb-answer">
+      <span v-for="(line, row) in view.lines" :key="row" class="ai-kb-statement"
+        >{{ line.body
+        }}<span class="ai-kb-closing"
+          >{{ line.ending
+          }}<button
+            v-for="target in line.targets"
+            :key="target.source"
+            type="button"
+            class="ai-kb-cite"
+            :aria-label="targetLabel(target)"
+            :title="targetLabel(target)"
+            :aria-expanded="active?.row === row && active.target.source === target.source"
+            :aria-describedby="isPreviewing(row, target.source) ? previewId : undefined"
+            @pointerenter="schedulePreview($event, row, target)"
+            @pointerleave="scheduleClosePreview"
+            @focus="openPreviewFromFocus($event, row, target)"
+            @blur="closePreviewFromBlur"
+            @keydown.esc="onCiteEscape"
+            @click="inspect($event, row, target)"
+          >
+            {{ target.source + 1 }}
+          </button></span
+        ></span
+      ><template v-if="view.tail">{{ view.tail }}</template>
+    </p>
+    <div
+      v-if="preview && previewSource"
+      :id="previewId"
+      class="ai-kb-cite-preview"
+      :class="preview.placement === 'below' ? 'is-below' : 'is-above'"
+      :style="previewStyle"
+      role="tooltip"
+      @pointerenter="cancelClosePreview"
+      @pointerleave="scheduleClosePreview"
+    >
+      <div class="ai-kb-cite-preview-head">
+        <span class="ai-kb-cite-preview-num">{{ preview.target.source + 1 }}</span>
+        <span class="ai-kb-cite-preview-title">{{ previewSource.sourceName }}</span>
+        <span class="ai-kb-cite-preview-loc">{{
+          location(previewSource, preview.target.ranges)
+        }}</span>
+      </div>
+      <div v-if="previewSource.heading || previewSource.policy" class="ai-kb-cite-preview-meta">
+        <span v-if="previewSource.heading" class="ai-kb-cite-preview-heading">{{
+          previewSource.heading
+        }}</span>
+        <span v-if="previewSource.policy" class="ai-kb-cite-preview-policy"
+          >[{{ previewSource.policy.effectiveFrom }},
+          {{ previewSource.policy.effectiveUntil || '∞' }})</span
         >
-          {{ target.source + 1 }}
-        </button></span
-      ></span
-    ><template v-if="view.tail">{{ view.tail }}</template>
-  </p>
+      </div>
+      <p v-if="previewExcerpt" class="ai-kb-cite-preview-quote">{{ previewExcerpt }}</p>
+      <div class="ai-kb-cite-preview-foot">
+        <span v-if="preview.target.ranges.length > 1" class="ai-kb-cite-preview-count"
+          >{{ copy.matchedQuotes }} · {{ preview.target.ranges.length }}</span
+        >
+        <span class="ai-kb-cite-preview-action">{{ copy.inspect }}</span>
+      </div>
+    </div>
+  </div>
   <div ref="sources" class="ai-kb-sources">
     <details
       v-for="(source, index) in result.evidence"
@@ -124,7 +166,15 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, ref, shallowRef, watch } from 'vue';
+import {
+  computed,
+  getCurrentInstance,
+  nextTick,
+  onBeforeUnmount,
+  ref,
+  shallowRef,
+  watch,
+} from 'vue';
 import {
   answerLinks,
   excerptParts,
@@ -135,13 +185,30 @@ import AssistantIcon from './AssistantIcon.vue';
 import type { KnowledgeAnswerResult, KnowledgeEvidence } from '../utils/api';
 import type { KnowledgeLabels } from '../utils/knowledgeLabels';
 
+const HOVER_OPEN_DELAY = 160;
+const HOVER_CLOSE_DELAY = 120;
+const HOVER_WARM_WINDOW = 260;
+const PREVIEW_MAX_CHARS = 180;
+
+interface CitationPreview {
+  row: number;
+  target: CitationTarget;
+  left: number;
+  top?: number;
+  bottom?: number;
+  placement: 'above' | 'below';
+  originX: number;
+}
+
 const props = defineProps<{
   result: KnowledgeAnswerResult;
   copy: KnowledgeLabels;
   canChoose?: boolean;
 }>();
 const emit = defineEmits<{ choose: [source: KnowledgeEvidence] }>();
+const answerWrap = ref<HTMLElement>();
 const sources = ref<HTMLElement>();
+const previewId = 'ai-kb-cite-preview-' + (getCurrentInstance()?.uid ?? 0);
 const view = computed(() => answerLinks(props.result));
 const active = shallowRef<{
   row: number;
@@ -152,9 +219,194 @@ const active = shallowRef<{
   wasOpen: boolean;
   top: number;
 } | null>(null);
+const preview = shallowRef<CitationPreview | null>(null);
+let openTimer: ReturnType<typeof setTimeout> | null = null;
+let closeTimer: ReturnType<typeof setTimeout> | null = null;
+let lastClosedAt = 0;
+let suppressNextFocusPreview = false;
+
+const previewSource = computed(() =>
+  preview.value ? (props.result.evidence[preview.value.target.source] ?? null) : null,
+);
+
+const previewExcerpt = computed(() => {
+  const current = preview.value;
+  const source = previewSource.value;
+  if (!current || !source) return '';
+  const slices = current.target.ranges
+    .map((range) => source.text.slice(range.start, range.end).trim())
+    .filter(Boolean);
+  const combined = (slices.length ? slices.join(' … ') : source.text.trim()).replace(/\s+/g, ' ');
+  if (combined.length <= PREVIEW_MAX_CHARS) return combined;
+  return Array.from(combined).slice(0, PREVIEW_MAX_CHARS).join('').trimEnd() + '…';
+});
+
+const previewStyle = computed(() => {
+  const current = preview.value;
+  if (!current) return undefined;
+  return {
+    left: `${current.left}px`,
+    ...(current.placement === 'below'
+      ? { top: `${current.top ?? 0}px` }
+      : { bottom: `${current.bottom ?? 0}px` }),
+    '--ai-preview-origin': `${current.originX}px ${current.placement === 'below' ? '0%' : '100%'}`,
+  };
+});
+
+function isPreviewing(row: number, source: number) {
+  return preview.value?.row === row && preview.value.target.source === source;
+}
+
+function clearPreviewTimers() {
+  if (openTimer !== null) {
+    clearTimeout(openTimer);
+    openTimer = null;
+  }
+  if (closeTimer !== null) {
+    clearTimeout(closeTimer);
+    closeTimer = null;
+  }
+}
+
+function dismissPreview(recordWarm = false) {
+  clearPreviewTimers();
+  if (preview.value && recordWarm) lastClosedAt = Date.now();
+  preview.value = null;
+}
+
+function showPreview(trigger: HTMLButtonElement, row: number, target: CitationTarget) {
+  clearPreviewTimers();
+  const wrap = answerWrap.value;
+  if (!wrap) {
+    preview.value = { row, target, left: 0, bottom: 0, placement: 'above', originX: 16 };
+    return;
+  }
+  const wrapRect = wrap.getBoundingClientRect();
+  const btnRect = trigger.getBoundingClientRect();
+  const cardWidth = wrapRect.width > 0 ? Math.min(296, wrapRect.width) : 296;
+  const triggerCenter = btnRect.left - wrapRect.left + btnRect.width / 2;
+  const rawLeft = btnRect.left - wrapRect.left - 8;
+  const left =
+    wrapRect.width > 0
+      ? Math.max(0, Math.min(Math.round(rawLeft), Math.round(wrapRect.width - cardWidth)))
+      : 0;
+  const originX = Math.max(
+    12,
+    Math.min(Math.round(cardWidth - 12), Math.round(triggerCenter - left)),
+  );
+  const viewport = trigger.closest<HTMLElement>('.ai-body');
+  const spaceAbove = btnRect.top - (viewport?.getBoundingClientRect().top ?? 0);
+  const placement: 'above' | 'below' = viewport && spaceAbove < 148 ? 'below' : 'above';
+  preview.value =
+    placement === 'below'
+      ? {
+          row,
+          target,
+          left,
+          top: Math.max(0, Math.round(btnRect.bottom - wrapRect.top + 8)),
+          placement,
+          originX,
+        }
+      : {
+          row,
+          target,
+          left,
+          bottom: Math.max(0, Math.round(wrapRect.bottom - btnRect.top + 8)),
+          placement,
+          originX,
+        };
+}
+
+function schedulePreview(event: PointerEvent, row: number, target: CitationTarget) {
+  if (event.pointerType === 'touch') return;
+  const trigger = event.currentTarget as HTMLButtonElement | null;
+  if (!trigger) return;
+  if (closeTimer !== null) {
+    clearTimeout(closeTimer);
+    closeTimer = null;
+  }
+  if (isPreviewing(row, target.source)) return;
+  const warm = preview.value !== null || Date.now() - lastClosedAt <= HOVER_WARM_WINDOW;
+  if (warm) {
+    showPreview(trigger, row, target);
+    return;
+  }
+  if (openTimer !== null) clearTimeout(openTimer);
+  openTimer = setTimeout(() => {
+    openTimer = null;
+    if (trigger.isConnected) showPreview(trigger, row, target);
+  }, HOVER_OPEN_DELAY);
+}
+
+function scheduleClosePreview() {
+  if (openTimer !== null) {
+    clearTimeout(openTimer);
+    openTimer = null;
+  }
+  if (!preview.value) return;
+  if (closeTimer !== null) clearTimeout(closeTimer);
+  closeTimer = setTimeout(() => {
+    closeTimer = null;
+    dismissPreview(true);
+  }, HOVER_CLOSE_DELAY);
+}
+
+function cancelClosePreview() {
+  if (closeTimer !== null) {
+    clearTimeout(closeTimer);
+    closeTimer = null;
+  }
+}
+
+function openPreviewFromFocus(event: FocusEvent, row: number, target: CitationTarget) {
+  if (suppressNextFocusPreview) {
+    suppressNextFocusPreview = false;
+    return;
+  }
+  const trigger = event.currentTarget as HTMLButtonElement | null;
+  if (!trigger) return;
+  showPreview(trigger, row, target);
+}
+
+function closePreviewFromBlur() {
+  dismissPreview(false);
+}
+
+function onCiteEscape(event: KeyboardEvent) {
+  if (event.isComposing || event.keyCode === 229 || !preview.value) return;
+  event.preventDefault();
+  event.stopPropagation();
+  dismissPreview(false);
+}
+
+function onDocumentEscape(event: KeyboardEvent) {
+  if (event.key !== 'Escape' || event.isComposing || event.keyCode === 229 || !preview.value)
+    return;
+  event.preventDefault();
+  event.stopPropagation();
+  dismissPreview(false);
+}
+
+watch(
+  preview,
+  (next, prev) => {
+    if (typeof document === 'undefined') return;
+    if (next && !prev) document.addEventListener('keydown', onDocumentEscape, true);
+    else if (!next && prev) document.removeEventListener('keydown', onDocumentEscape, true);
+  },
+  { flush: 'sync' },
+);
+
+onBeforeUnmount(() => {
+  clearPreviewTimers();
+  if (typeof document !== 'undefined')
+    document.removeEventListener('keydown', onDocumentEscape, true);
+});
+
 watch(
   () => props.result,
   () => {
+    dismissPreview(false);
     active.value = null;
     sources.value?.querySelectorAll<HTMLDetailsElement>('details[open]').forEach((element) => {
       element.open = false;
@@ -246,6 +498,7 @@ async function showQuote() {
   viewport.scrollTop += relativeTop(mark, viewport) - offset;
 }
 function inspect(event: MouseEvent, row: number, target: CitationTarget) {
+  dismissPreview(false);
   const section =
     sources.value?.querySelectorAll<HTMLDetailsElement>('.ai-kb-source')[target.source];
   const origin = event.currentTarget as HTMLButtonElement;
@@ -307,6 +560,7 @@ function back() {
     if (active.value || !selected.origin.isConnected) return;
     const viewport = selected.origin.closest<HTMLElement>('.ai-body');
     if (viewport) viewport.scrollTop += relativeTop(selected.origin, viewport) - selected.top;
+    suppressNextFocusPreview = true;
     selected.origin.focus({ preventScroll: true });
   });
 }

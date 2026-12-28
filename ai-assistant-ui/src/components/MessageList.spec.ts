@@ -99,6 +99,18 @@ describe('MessageList', () => {
     expect(wrapper.emitted('regenerate-at')?.[0]).toEqual([0]);
   });
 
+  it('adds copied state class and morphs icon to check when copiedIndex matches', () => {
+    const wrapper = mountList([{ role: 'assistant', content: 'Hello world' }], {
+      copiedIndex: 0,
+    });
+
+    const copyBtn = wrapper.get('.ai-msg-copy');
+    expect(copyBtn.classes()).toContain('copied');
+    expect(copyBtn.find('[data-assistant-icon="check"]').exists()).toBe(true);
+    expect(copyBtn.find('[data-assistant-icon="copy"]').exists()).toBe(false);
+    expect(copyBtn.text()).toContain(getMessages('en').codeCopied);
+  });
+
   it('supports inline user message edit and resend', async () => {
     const wrapper = mountList([{ role: 'user', content: 'old question' }], {
       editingIdx: 0,

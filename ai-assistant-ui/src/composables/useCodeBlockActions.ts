@@ -48,6 +48,7 @@ export function useCodeBlockActions<TMessage>(deps: UseCodeBlockActionsDeps<TMes
 
   function scheduleCopyLabelReset(target: HTMLElement) {
     const timerId = setTimeoutFn(() => {
+      target.classList.remove('copied');
       updateCodeActionButtonLabel(target, deps.t.value.copyCode || 'Copy');
     }, 1500);
     deps.pendingTimers?.push(timerId);
@@ -109,10 +110,12 @@ export function useCodeBlockActions<TMessage>(deps: UseCodeBlockActionsDeps<TMes
       const code = findCodeElementForCodeActionTarget(copyTarget)?.textContent || '';
       clipboardWrite(code)
         .then(() => {
+          copyTarget.classList.add('copied');
           updateCodeActionButtonLabel(copyTarget, deps.t.value.codeCopied || 'Copied');
           scheduleCopyLabelReset(copyTarget);
         })
         .catch(() => {
+          copyTarget.classList.remove('copied');
           updateCodeCopyFailureState(copyTarget, deps.t.value.copyFailed || 'Copy failed');
           scheduleCopyLabelReset(copyTarget);
         });

@@ -211,12 +211,18 @@ function onKey(event: KeyboardEvent) {
   font-size: 13px;
   line-height: 18px;
   cursor: pointer;
+  transition:
+    background-color 140ms ease-out,
+    transform 120ms cubic-bezier(0.23, 1, 0.32, 1);
 }
 .ai-effort-trigger :deep(.effort-caption) {
   line-height: inherit;
 }
 .ai-effort-trigger:is(:hover, :focus-visible) {
   background: var(--ai-color-bg-hover);
+}
+.ai-effort > .ai-effort-trigger:active:not(:disabled) {
+  transform: scale(0.96);
 }
 .ai-effort-card {
   position: absolute;
@@ -230,6 +236,18 @@ function onKey(event: KeyboardEvent) {
   border-radius: 10px;
   background: var(--ai-color-bg-elevated);
   box-shadow: 0 3px 15px rgb(0 0 0 / 12%);
+  transform-origin: bottom right;
+  animation: ai-effort-card-in 140ms cubic-bezier(0.23, 1, 0.32, 1) both;
+}
+@keyframes ai-effort-card-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
 }
 .effort-heading,
 .effort-hints,
@@ -345,10 +363,17 @@ function onKey(event: KeyboardEvent) {
   transition: none;
 }
 @media (prefers-reduced-motion: reduce) {
+  .ai-effort-card {
+    animation: none;
+  }
+  .ai-effort > .ai-effort-trigger,
   .effort-rail::before,
   .effort-path i,
   .effort-thumb {
     transition: none;
+  }
+  .ai-effort > .ai-effort-trigger:active {
+    transform: none;
   }
 }
 </style>

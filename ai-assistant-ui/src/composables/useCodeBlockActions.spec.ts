@@ -159,10 +159,12 @@ describe('useCodeBlockActions', () => {
     await Promise.resolve();
 
     expect(clipboardWrite).toHaveBeenCalledWith('const answer = 42;');
+    expect(button.classList.contains('copied')).toBe(true);
     expect(button.textContent).toBe('Copied');
     expect(button.getAttribute('aria-label')).toBe('Copied');
 
     timerCallbacks[0]?.();
+    expect(button.classList.contains('copied')).toBe(false);
     expect(button.textContent).toBe('Copy');
   });
 });

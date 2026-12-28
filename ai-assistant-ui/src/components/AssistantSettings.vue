@@ -345,6 +345,18 @@ function onResetConnection() {
   flex-direction: column;
   gap: 9px;
   box-sizing: border-box;
+  transform-origin: top right;
+  animation: ai-settings-sheet-pop 150ms cubic-bezier(0.23, 1, 0.32, 1) both;
+}
+@keyframes ai-settings-sheet-pop {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
 }
 .ai-settings-backdrop.ai-dark .ai-settings-sheet {
   background: #141923;
@@ -389,7 +401,11 @@ function onResetConnection() {
     opacity 0.15s ease,
     background-color 0.15s ease,
     color 0.15s ease,
-    box-shadow 0.15s ease;
+    box-shadow 0.15s ease,
+    transform 120ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.ai-settings-tab:active {
+  transform: scale(0.96);
 }
 .ai-settings-tab.active {
   opacity: 1;
@@ -420,12 +436,20 @@ function onResetConnection() {
   align-items: center;
   justify-content: center;
   flex: 0 0 auto;
+  transition:
+    opacity 140ms ease-out,
+    background-color 140ms ease-out,
+    transform 120ms cubic-bezier(0.23, 1, 0.32, 1);
 }
 .ai-settings-close:hover,
 .ai-settings-more:hover,
 .ai-settings-more.is-active {
   opacity: 1;
   background: rgba(148, 163, 184, 0.16);
+}
+.ai-settings-close:active,
+.ai-settings-more:active {
+  transform: scale(0.96);
 }
 .ai-settings-close:focus-visible,
 .ai-settings-more:focus-visible,
@@ -447,6 +471,18 @@ function onResetConnection() {
   display: flex;
   flex-direction: column;
   gap: 2px;
+  transform-origin: top right;
+  animation: ai-settings-menu-pop 140ms cubic-bezier(0.23, 1, 0.32, 1) both;
+}
+@keyframes ai-settings-menu-pop {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
 }
 .ai-settings-more-menu button {
   display: flex;
@@ -559,6 +595,11 @@ function onResetConnection() {
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
+  transition: transform 120ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.ai-conn-btn-secondary:active,
+.ai-conn-btn-primary:active {
+  transform: scale(0.96);
 }
 .ai-conn-btn-secondary {
   border: 1px solid rgba(148, 163, 184, 0.34);
@@ -569,5 +610,25 @@ function onResetConnection() {
   border: 0;
   background: linear-gradient(135deg, var(--ai-theme-via, #2457d6), var(--ai-theme-from, #163b8c));
   color: #ffffff;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ai-settings-sheet,
+  .ai-settings-more-menu {
+    animation: none;
+  }
+  .ai-settings-tab,
+  .ai-settings-close,
+  .ai-settings-more,
+  .ai-conn-btn-secondary,
+  .ai-conn-btn-primary {
+    transition: none;
+  }
+  .ai-settings-tab:active,
+  .ai-settings-close:active,
+  .ai-settings-more:active,
+  .ai-conn-btn-secondary:active,
+  .ai-conn-btn-primary:active {
+    transform: none;
+  }
 }
 </style>
