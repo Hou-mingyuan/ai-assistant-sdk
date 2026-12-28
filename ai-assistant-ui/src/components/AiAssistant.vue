@@ -275,6 +275,7 @@
           @clear-pending-image="clearPendingImage"
           @remove-pending-image="removePendingImage"
           @file-select="attachPendingFile"
+          @attachment-conflict="showAttachmentConflict"
           @paste-image="onPasteImage"
           @paste-text="onChatInputPasteText"
           @chat-image="readFileAsDataUrl"
@@ -933,9 +934,16 @@ const { closeImageLightbox } = useImageLightbox({
   closeAriaLabel: () => t.value.imageLightboxClose || 'Close',
 });
 
+function showAttachmentConflict() {
+  showStatusToast(t.value.attachmentConflict ?? 'Choose one document or one or more images.');
+}
+
 function attachPendingFile(file: File) {
   pendingFile.value = file;
-  showStatusToast(`已挂载文件：${file.name}（可直接输入问题或发送总结）`, 2600);
+  showStatusToast(
+    (t.value.fileAttached ?? 'Attached {name}').replace('{name}', () => file.name),
+    2600,
+  );
   void nextTick(() => chatInputRef.value?.focusInput());
 }
 
@@ -1346,6 +1354,10 @@ function send() {
   }
   const prompt = input.value;
   const trimmed = prompt.trim();
+  if (pendingFile.value && pendingImageDataList.value.length) {
+    showAttachmentConflict();
+    return;
+  }
   if (isDatabaseQuestion(trimmed) && (pendingFile.value || pendingImageDataList.value.length)) {
     showStatusToast(t.value.database?.removeAttachments ?? 'Remove attachments before querying.');
     return;

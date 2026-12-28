@@ -186,6 +186,8 @@ export const en: I18nMessages = {
   pendingImage: 'Pending image',
   removeImage: 'Remove image',
   removeFile: 'Remove file',
+  attachmentConflict: 'Choose one document or one or more images.',
+  fileAttached: 'Attached {name}. Ask a question or send for a summary.',
   editImage: 'Edit image',
   annotateImage: 'Annotate image',
   annotationRect: 'Rectangle',

@@ -104,6 +104,46 @@ describe('ChatInputArea', () => {
     w.unmount();
   });
 
+  it('rejects mixed batches and extra documents while allowing several images', async () => {
+    const w = mountInput();
+    const picker = w.get('input[type="file"]');
+    const doc = new File(['text'], 'note.txt', { type: 'text/plain' });
+    const image = new File(['image'], 'a.png', { type: 'image/png' });
+    const other = new File(['more'], 'b.png', { type: 'image/png' });
+    const select = async (files: File[]) => {
+      Object.defineProperty(picker.element, 'files', { value: files, configurable: true });
+      await picker.trigger('change');
+    };
+    await select([image, doc]);
+    await select([doc, image]);
+    await select([doc, doc]);
+    expect(w.emitted('attachmentConflict')).toHaveLength(3);
+    expect(w.emitted('fileSelect')).toBeUndefined();
+    expect(w.emitted('chatImage')).toBeUndefined();
+    await select([image, other]);
+    expect(w.emitted('chatImage')).toEqual([[image], [other]]);
+    w.unmount();
+  });
+
+  it('keeps pending attachments when an incompatible file is picked', async () => {
+    const doc = new File(['text'], 'note.txt', { type: 'text/plain' });
+    const image = new File(['image'], 'a.png', { type: 'image/png' });
+    for (const [props, file] of [
+      [{ pendingFile: doc }, image],
+      [{ pendingImageThumbs: ['thumb'] }, doc],
+      [{ imagePreparing: true }, doc],
+    ] as const) {
+      const w = mountInput(props);
+      const picker = w.get('input[type="file"]');
+      Object.defineProperty(picker.element, 'files', { value: [file], configurable: true });
+      await picker.trigger('change');
+      expect(w.emitted('attachmentConflict')).toHaveLength(1);
+      expect(w.emitted('fileSelect')).toBeUndefined();
+      expect(w.emitted('chatImage')).toBeUndefined();
+      w.unmount();
+    }
+  });
+
   it('does not accept attachments while a reply is loading', async () => {
     const w = mountInput({ loading: true });
     expect(w.find('.ai-tools-trigger').attributes('disabled')).toBeDefined();

@@ -265,6 +265,8 @@ export interface I18nMessages {
   pendingImage: string;
   removeImage: string;
   removeFile?: string;
+  attachmentConflict?: string;
+  fileAttached?: string;
   editImage: string;
   annotateImage: string;
   annotationRect: string;

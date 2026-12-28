@@ -295,6 +295,7 @@ const emit = defineEmits<{
   clearPendingImage: [];
   removePendingImage: [index: number];
   fileSelect: [file: File];
+  attachmentConflict: [];
   pasteImage: [event: ClipboardEvent];
   pasteText: [payload: { text: string; event: ClipboardEvent }];
   chatImage: [file: File];
@@ -401,16 +402,21 @@ function onFileChange(e: Event) {
   const target = e.target as HTMLInputElement;
   const files = Array.from(target.files ?? []);
   target.value = '';
-  if (!files.length || props.loading) return;
-  let pickedDoc = false;
-  for (const file of files) {
-    if (file.type.startsWith('image/')) {
-      emit('chatImage', file);
-    } else if (!pickedDoc) {
-      pickedDoc = true;
-      emit('fileSelect', file);
-    }
+  if (props.loading || !files?.length) return;
+  const hasDocument = files.some((file) => !file.type.startsWith('image/'));
+  if (
+    hasDocument
+      ? files.length > 1 || props.pendingImageThumbs.length > 0 || props.imagePreparing
+      : props.pendingFile
+  ) {
+    emit('attachmentConflict');
+    return;
   }
+  if (hasDocument) {
+    emit('fileSelect', files[0]!);
+    return;
+  }
+  for (const file of files) emit('chatImage', file);
 }
 
 function onTextareaPaste(event: ClipboardEvent) {

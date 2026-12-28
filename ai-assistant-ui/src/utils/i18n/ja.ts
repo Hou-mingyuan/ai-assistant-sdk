@@ -181,6 +181,8 @@ export const ja: I18nMessages = {
   pendingImage: '送信待ち画像',
   removeImage: '画像を削除',
   removeFile: 'ファイルを削除',
+  attachmentConflict: '文書を1件、または画像を1枚以上選択してください。',
+  fileAttached: '{name} を添付しました。質問を入力するか、そのまま送信すると要約できます。',
   editImage: '画像を編集',
   annotateImage: '画像に注釈',
   annotationRect: '矩形',

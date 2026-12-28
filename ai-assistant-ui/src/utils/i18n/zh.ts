@@ -178,6 +178,8 @@ export const zh: I18nMessages = {
   pendingImage: '待发送图片',
   removeImage: '移除图片',
   removeFile: '移除文件',
+  attachmentConflict: '请单独选择一份文档，或选择一张或多张图片。',
+  fileAttached: '已挂载文件：{name}（可直接输入问题或发送总结）',
   editImage: '编辑图片',
   annotateImage: '标注图片',
   annotationRect: '矩形',

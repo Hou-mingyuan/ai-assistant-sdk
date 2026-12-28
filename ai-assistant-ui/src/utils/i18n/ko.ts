@@ -181,6 +181,8 @@ export const ko: I18nMessages = {
   pendingImage: '대기 중인 이미지',
   removeImage: '이미지 제거',
   removeFile: '파일 제거',
+  attachmentConflict: '문서 한 개 또는 이미지 한 장 이상을 선택하세요.',
+  fileAttached: '{name} 파일을 첨부했습니다. 질문을 입력하거나 바로 전송하여 요약할 수 있습니다.',
   editImage: '이미지 편집',
   annotateImage: '이미지 주석',
   annotationRect: '사각형',

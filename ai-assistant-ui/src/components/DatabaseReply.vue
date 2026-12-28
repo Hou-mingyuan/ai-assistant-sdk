@@ -221,6 +221,20 @@ const filtered = computed(() => {
 });
 const pageStart = computed(() => Math.floor(position.value / pageSize) * pageSize);
 const pageRows = computed(() => filtered.value.slice(pageStart.value, pageStart.value + pageSize));
+// numericCell guarantees plain decimals. Compare digits to retain cents at any magnitude.
+function compareDecimals(left: string, right: string) {
+  const [a = '', fractionA = ''] = left.replace(/^[+-]?0*/, '').split('.');
+  const [b = '', fractionB = ''] = right.replace(/^[+-]?0*/, '').split('.');
+  const negativeA = left.startsWith('-') && (a !== '' || /[1-9]/.test(fractionA));
+  const negativeB = right.startsWith('-') && (b !== '' || /[1-9]/.test(fractionB));
+  if (negativeA !== negativeB) return negativeA ? -1 : 1;
+  const scale = Math.max(fractionA.length, fractionB.length);
+  const lhs = a + fractionA.padEnd(scale, '0');
+  const rhs = b + fractionB.padEnd(scale, '0');
+  const order = a.length - b.length || (lhs < rhs ? -1 : lhs > rhs ? 1 : 0);
+  return negativeA ? -order : order;
+}
+
 const sortedPageRows = computed(() => {
   const items = pageRows.value.map((row, idx) => ({ row, origIdx: pageStart.value + idx }));
   const col = sortCol.value;
@@ -234,11 +248,7 @@ const sortedPageRows = computed(() => {
     if (va === vb) return a.origIdx - b.origIdx;
     if (va === '—') return 1;
     if (vb === '—') return -1;
-    if (isNum) {
-      const na = Number(va.replace(/,/g, ''));
-      const nb = Number(vb.replace(/,/g, ''));
-      if (Number.isFinite(na) && Number.isFinite(nb)) return (na - nb) * factor;
-    }
+    if (isNum) return compareDecimals(va, vb) * factor;
     return va.localeCompare(vb, undefined, { numeric: true }) * factor;
   });
 });
