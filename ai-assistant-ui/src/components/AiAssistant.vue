@@ -1452,7 +1452,7 @@ const { renderBubble, isTransientAbortAssistantMessage } = useBubbleRenderer({
   t,
   sanitizeAssistantContent,
   renderContent,
-  streamPlainThreshold: 4000,
+  streamPlainThreshold: Number.POSITIVE_INFINITY,
 });
 const { handleBodyClick } = useCodeBlockActions({
   messages,
