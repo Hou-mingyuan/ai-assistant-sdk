@@ -295,8 +295,12 @@
 
 .ai-modal,
 .ai-personalize-dialog {
-  animation: ai-modal-in 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: ai-modal-in 160ms cubic-bezier(0.23, 1, 0.32, 1) both;
   transform-origin: top center;
+}
+
+.ai-personalize-dialog.ai-sessions-drawer {
+  transform-origin: top right;
 }
 
 /* ============================================================================

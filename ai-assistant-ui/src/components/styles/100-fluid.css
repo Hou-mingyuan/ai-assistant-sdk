@@ -145,10 +145,17 @@
 .ai-fluid.ai-assistant-wrapper .ai-panel .ai-header-actions > button {
   color: var(--dock-muted);
   border-radius: 50%;
+  transition:
+    background-color 140ms ease-out,
+    color 140ms ease-out,
+    transform 120ms cubic-bezier(0.23, 1, 0.32, 1);
 }
 .ai-fluid.ai-assistant-wrapper .ai-panel .ai-header-actions > button:hover {
   background: var(--dock-soft);
   color: var(--dock-ink);
+}
+.ai-fluid.ai-assistant-wrapper .ai-panel .ai-header-actions > button:active:not(:disabled) {
+  transform: scale(0.96);
 }
 .ai-fluid.ai-assistant-wrapper .ai-panel .ai-body {
   background: transparent !important;
@@ -280,6 +287,13 @@
   width: 32px;
   height: 32px;
   color: var(--dock-ink);
+  transition:
+    background-color 140ms ease-out,
+    color 140ms ease-out,
+    transform 120ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.ai-fluid.ai-assistant-wrapper .ai-panel .ai-footer .ai-tools-trigger:active:not(:disabled) {
+  transform: scale(0.96);
 }
 .ai-fluid.ai-assistant-wrapper .ai-panel .ai-footer .ai-composer-model-trigger {
   color: var(--dock-muted);
@@ -451,8 +465,15 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .ai-fluid .ai-prompts .ai-suggestion,
-  .ai-fluid.ai-assistant-wrapper .ai-panel .ai-footer .ai-footer-input-row {
+  .ai-fluid.ai-assistant-wrapper .ai-panel .ai-footer .ai-footer-input-row,
+  .ai-fluid.ai-assistant-wrapper .ai-panel .ai-header-actions > button,
+  .ai-fluid.ai-assistant-wrapper .ai-panel .ai-footer .ai-tools-trigger {
     transition: none;
+  }
+  .ai-fluid.ai-assistant-wrapper .ai-panel .ai-header-actions > button:active,
+  .ai-fluid.ai-assistant-wrapper .ai-panel .ai-footer .ai-tools-trigger:active,
+  .ai-fluid .ai-prompts .ai-suggestion:active {
+    transform: none;
   }
 }
 @media (prefers-reduced-motion: no-preference) {

@@ -329,3 +329,57 @@ describe('verified claim to source navigation', () => {
       expect(w.find('mark').exists()).toBe(false);
   });
 });
+
+describe('inline citation hover/focus preview card', () => {
+  it('shows source metadata and matched quote on focus, dismisses on Escape, and never mutates answer text', async () => {
+    const wrapper = view();
+    const badges = wrapper.findAll('.ai-kb-cite');
+    const answerBefore = wrapper.get('.ai-kb-answer').text();
+
+    await badges[0].trigger('focus');
+    const card = wrapper.get('.ai-kb-cite-preview');
+    expect(card.attributes('role')).toBe('tooltip');
+    expect(badges[0].attributes('aria-describedby')).toBe(card.attributes('id'));
+    expect(card.get('.ai-kb-cite-preview-title').text()).toBe('差旅.pdf');
+    expect(card.get('.ai-kb-cite-preview-loc').text()).toContain('第 3 页');
+    expect(card.get('.ai-kb-cite-preview-quote').text()).toBe('上海住宿每晚680元。');
+    expect(card.find('mark').exists()).toBe(false);
+    expect(wrapper.get('.ai-kb-answer').text()).toBe(answerBefore);
+
+    const esc = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+    document.dispatchEvent(esc);
+    await nextTick();
+    expect(esc.defaultPrevented).toBe(true);
+    expect(wrapper.find('.ai-kb-cite-preview').exists()).toBe(false);
+    expect(badges[0].attributes('aria-describedby')).toBeUndefined();
+  });
+
+  it('uses intentional initial hover delay then opens immediately on consecutive citation hover and closes on click', async () => {
+    vi.useFakeTimers();
+    try {
+      const wrapper = view();
+      const badges = wrapper.findAll('.ai-kb-cite');
+
+      await badges[0].trigger('pointerenter', { pointerType: 'mouse' });
+      expect(wrapper.find('.ai-kb-cite-preview').exists()).toBe(false);
+
+      vi.advanceTimersByTime(160);
+      await nextTick();
+      expect(wrapper.get('.ai-kb-cite-preview-title').text()).toBe('差旅.pdf');
+
+      // Moving directly to a second citation switches immediately (0ms).
+      await badges[1].trigger('pointerenter', { pointerType: 'mouse' });
+      await nextTick();
+      expect(wrapper.get('.ai-kb-cite-preview-title').text()).toBe('材料.xlsx');
+      expect(wrapper.get('.ai-kb-cite-preview-count').text()).toContain('2');
+
+      // Clicking opens the full source disclosure and clears the hover preview card.
+      await badges[1].trigger('click');
+      await nextTick();
+      expect(wrapper.find('.ai-kb-cite-preview').exists()).toBe(false);
+      expect(wrapper.find('.ai-kb-source[data-inspecting]').exists()).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
