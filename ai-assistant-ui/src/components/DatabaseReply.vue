@@ -84,8 +84,47 @@
                     class="ai-db-sort-arrow"
                     :class="{ 'is-active': sortCol === i }"
                     aria-hidden="true"
-                    >{{ sortCol === i ? (sortDir === 'asc' ? '↑' : '↓') : '↕' }}</span
                   >
+                    <svg
+                      v-if="sortCol === i && sortDir === 'asc'"
+                      viewBox="0 0 16 16"
+                      width="11"
+                      height="11"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.8"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    >
+                      <path d="M8 12.5v-9M4.5 7 8 3.5 11.5 7" />
+                    </svg>
+                    <svg
+                      v-else-if="sortCol === i && sortDir === 'desc'"
+                      viewBox="0 0 16 16"
+                      width="11"
+                      height="11"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.8"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    >
+                      <path d="M8 3.5v9M4.5 9 8 12.5 11.5 9" />
+                    </svg>
+                    <svg
+                      v-else
+                      viewBox="0 0 16 16"
+                      width="11"
+                      height="11"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.6"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    >
+                      <path d="M5.5 6 8 3.5 10.5 6M5.5 10 8 12.5 10.5 10" />
+                    </svg>
+                  </span>
                 </button>
               </th>
             </tr>
