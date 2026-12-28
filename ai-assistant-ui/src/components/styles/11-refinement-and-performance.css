@@ -89,7 +89,9 @@
     0 0 0 1px rgba(17, 17, 17, 0.28), 0 8px 20px -6px rgba(17, 17, 17, 0.42);
 }
 
+.ai-dark,
 [data-theme='dark'] {
+  color-scheme: dark;
   --ai-shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.2);
   --ai-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.24), 0 1px 4px rgba(0, 0, 0, 0.18);
   --ai-shadow-md: 0 2px 4px rgba(0, 0, 0, 0.28), 0 4px 12px rgba(0, 0, 0, 0.22);
@@ -308,8 +310,8 @@
   color: #0f172a;
 }
 
-[data-theme='dark'] .ai-panel,
-[data-theme='dark'] .ai-body {
+.ai-dark .ai-panel,
+.ai-dark .ai-body {
   color: #e2e8f0;
 }
 
@@ -320,8 +322,8 @@
   font-size: 12px;
 }
 
-[data-theme='dark'] .ai-msg-time,
-[data-theme='dark'] .ai-msg-meta {
+.ai-dark .ai-msg-time,
+.ai-dark .ai-msg-meta {
   color: #94a3b8;
 }
 

@@ -175,21 +175,11 @@ async function run(cmd: CommandItem) {
   align-items: flex-start;
   justify-content: center;
   padding-top: 12vh;
-  animation: ai-cmd-fade-in 160ms cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-@keyframes ai-cmd-fade-in {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
 }
 
 .ai-cmd-palette {
   background: #ffffff;
-  border-radius: 8px;
+  border-radius: 12px;
   box-shadow:
     0 24px 64px -16px rgba(15, 23, 42, 0.36),
     0 12px 32px rgba(15, 23, 42, 0.18),
@@ -199,7 +189,6 @@ async function run(cmd: CommandItem) {
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  animation: ai-cmd-pop-in 200ms cubic-bezier(0.16, 1, 0.3, 1);
   font-family:
     'Inter',
     'SF Pro Text',
@@ -213,17 +202,6 @@ async function run(cmd: CommandItem) {
 .ai-cmd-palette-backdrop.ai-dark .ai-cmd-palette {
   background: #0f172a;
   color: #e2e8f0;
-}
-
-@keyframes ai-cmd-pop-in {
-  from {
-    opacity: 0;
-    transform: translateY(-8px) scale(0.98);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
 }
 
 .ai-cmd-palette-search {
@@ -360,6 +338,15 @@ async function run(cmd: CommandItem) {
 .ai-cmd-palette-backdrop.ai-dark .ai-cmd-palette-foot kbd {
   background: #1e293b;
   border-color: #334155;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ai-cmd-palette-backdrop,
+  .ai-cmd-palette,
+  .ai-cmd-palette-item {
+    animation: none;
+    transition: none;
+  }
 }
 
 @media (max-width: 820px) {

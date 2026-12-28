@@ -169,8 +169,8 @@
         >
           <div class="ai-thread">
             <ChatEmptyState
-              v-if="!messages.length && quickPrompts.length"
-              :greeting="t.greeting"
+              v-if="!messages.length"
+              :greeting="emptyGreeting"
               :quick-prompts="quickPrompts"
               @apply-prompt="applyStarterPrompt"
             />
@@ -261,6 +261,7 @@
           :accept-types="DOCUMENT_ACCEPT_TYPES"
           :uid="uid"
           :show-model-picker="showModelPickerResolved"
+          :connection-mode-label="connectionModeLabel"
           :reasoning-effort="choiceForModel(selectedChatModel)"
           :selected-model="selectedChatModel"
           :model-choices="modelChoices"
@@ -663,6 +664,28 @@ const {
   saveConnectionConfig,
   resetConnectionConfig,
 } = useConnectionConfig(hostBaseUrlRef, hostAccessTokenRef, undefined, canShareStorage);
+
+const emptyGreeting = computed(
+  () => t.value.greeting || (t.value.title?.includes('助手') ? '有什么可以帮你？' : t.value.title),
+);
+
+const connectionModeLabel = computed(() => {
+  const loc = options.locale || 'en';
+  const labels =
+    loc === 'zh'
+      ? { relay: '中继', direct: '直连', backend: '后端' }
+      : loc === 'ja'
+        ? { relay: '中継', direct: '直接', backend: 'バックエンド' }
+        : loc === 'ko'
+          ? { relay: '중계', direct: '직접', backend: '백엔드' }
+          : { relay: 'Relay', direct: 'Direct', backend: 'Backend' };
+  if (isDirectMode.value) {
+    if (isRelayViaBackend.value) return labels.relay;
+    if (effectiveBaseUrl.value) return labels.direct;
+    return '';
+  }
+  return effectiveBackendUrl.value ? labels.backend : '';
+});
 
 const showModelPickerResolved = computed(() => options.showModelPicker !== false);
 const selectedModelStorageKeyResolved = computed(
