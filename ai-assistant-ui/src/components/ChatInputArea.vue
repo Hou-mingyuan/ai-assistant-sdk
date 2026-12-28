@@ -174,6 +174,9 @@
             </button>
           </div>
         </div>
+        <span v-if="connectionModeLabel" class="ai-composer-mode-pill" :title="connectionModeLabel">
+          {{ connectionModeLabel }}
+        </span>
         <ComposerModelPicker
           :uid="uid"
           :selected-model="selectedModel"
@@ -263,6 +266,7 @@ const props = withDefaults(
     acceptTypes: string;
     uid: string;
     showModelPicker: boolean;
+    connectionModeLabel?: string;
     reasoningEffort?: EffortChoice;
     selectedModel: string;
     modelChoices: string[];
@@ -274,6 +278,7 @@ const props = withDefaults(
     historyEnabled?: boolean;
   }>(),
   {
+    connectionModeLabel: '',
     reasoningEffort: undefined,
     pendingFile: null,
     formAutoFillEnabled: false,

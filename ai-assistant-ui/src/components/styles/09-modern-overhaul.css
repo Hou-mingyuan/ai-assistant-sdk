@@ -346,7 +346,11 @@
   background: rgba(255, 255, 255, 0.8) !important;
   border: 1px solid var(--ai-border) !important;
   color: var(--ai-text-muted) !important;
-  transition: all 0.15s ease;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease,
+    border-color 0.15s ease,
+    transform 0.15s ease;
 }
 
 .ai-assistant-wrapper .ai-code-copy:hover,
@@ -454,7 +458,10 @@
 /* 输入区底部状态条等微妙细节 */
 .ai-assistant-wrapper .ai-msg-actions button {
   border-radius: 8px !important;
-  transition: all 0.15s ease;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease,
+    transform 0.15s ease;
 }
 
 .ai-assistant-wrapper .ai-msg-actions button:hover {
@@ -486,7 +493,10 @@
   background: transparent !important;
   border: 1px solid transparent !important;
   color: var(--ai-text-muted) !important;
-  transition: all 0.15s ease;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease,
+    transform 0.15s ease;
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -647,7 +657,10 @@
   border: 1px solid var(--ai-border) !important;
   color: var(--ai-text-muted) !important;
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition:
+    border-color 0.15s ease,
+    color 0.15s ease,
+    background-color 0.15s ease;
 }
 .ai-assistant-wrapper.ai-assistant-wrapper .ai-older-msgs-btn:hover {
   border-color: var(--ai-gradient-1) !important;
@@ -731,7 +744,12 @@
   font-size: 12px;
   color: var(--ai-text-muted);
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease,
+    transform 0.15s ease,
+    box-shadow 0.15s ease;
   text-align: left;
   line-height: 1.4;
 }
@@ -791,7 +809,11 @@
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease,
+    border-color 0.15s ease,
+    transform 0.15s ease;
   font-size: 13px;
 }
 .ai-assistant-wrapper.ai-assistant-wrapper .ai-header-actions > button:hover {
@@ -869,7 +891,9 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  transition: all 0.15s ease;
+  transition:
+    background-color 0.15s ease,
+    transform 0.15s ease;
 }
 .ai-image-lightbox-close:hover {
   background: rgba(255, 255, 255, 0.2);
@@ -1091,7 +1115,10 @@
   border: 1px solid var(--ai-border) !important;
   color: var(--ai-text-muted) !important;
   cursor: pointer;
-  transition: all 0.12s ease;
+  transition:
+    background-color 0.12s ease,
+    border-color 0.12s ease,
+    color 0.12s ease;
 }
 .ai-assistant-wrapper.ai-assistant-wrapper .ai-code-fold-btn:hover {
   background: linear-gradient(135deg, rgba(17, 17, 17, 0.12), rgba(64, 64, 64, 0.06)) !important;
@@ -1366,7 +1393,9 @@
   background: transparent;
   border: 1px solid transparent;
   border-radius: 6px;
-  transition: all 0.12s ease;
+  transition:
+    background-color 0.12s ease,
+    border-color 0.12s ease;
 }
 .ai-personalize-overlay .ai-sessions-drawer-item:hover {
   background: linear-gradient(135deg, rgba(17, 17, 17, 0.06), rgba(64, 64, 64, 0.03));
@@ -1451,7 +1480,9 @@
   color: var(--ai-text-muted, #64748b);
   font-size: 13px;
   cursor: pointer;
-  transition: all 0.12s ease;
+  transition:
+    background-color 0.12s ease,
+    color 0.12s ease;
 }
 .ai-personalize-overlay .ai-sessions-drawer-item-act:hover {
   background: rgba(17, 17, 17, 0.12);

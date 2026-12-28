@@ -498,7 +498,10 @@ watch(
   font-size: 11.5px;
   font-weight: 500;
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition:
+    border-color 0.15s ease,
+    background-color 0.15s ease,
+    color 0.15s ease;
 }
 .ai-prov-item.active {
   border-color: var(--ai-theme-via, #2457d6);
