@@ -18,6 +18,7 @@
           aria-modal="true"
           :aria-labelledby="titleId"
           @keydown.tab="trapTab"
+          @keydown="onDialogKeydown"
           @click.stop
         >
           <div class="ai-personalize-head">
@@ -44,7 +45,7 @@
               :aria-label="t.closePanel"
               @click="$emit('close')"
             >
-              &times;
+              <AssistantIcon name="x" :size="16" />
             </button>
           </div>
 
@@ -92,10 +93,15 @@
               :disabled="llmLoading"
               @click="reviewProblem"
             >
-              {{ t.formFillReview?.invalid || 'Needs correction' }} · {{ invalidCount }}
+              <AssistantIcon name="triangle-alert" :size="13" />
+              <span
+                >{{ t.formFillReview?.invalid || 'Needs correction' }} · {{ invalidCount }}</span
+              >
               <span aria-hidden="true">↓</span>
             </button>
-            <span class="ai-form-fill-counter"> {{ selectedCount }} / {{ matchedCount }} </span>
+            <span class="ai-form-fill-counter" :class="{ 'has-selection': selectedCount > 0 }">
+              {{ selectedCounterText }}
+            </span>
           </div>
 
           <div
@@ -107,11 +113,11 @@
             <table class="ai-form-fill-table">
               <thead>
                 <tr>
-                  <th class="ai-form-fill-col-check"></th>
-                  <th>{{ t.formFillColField || 'Field' }}</th>
-                  <th>{{ t.formFillColCurrent || 'Current' }}</th>
-                  <th>{{ t.formFillColNew || 'New value' }}</th>
-                  <th class="ai-form-fill-col-conf">
+                  <th scope="col" class="ai-form-fill-col-check"></th>
+                  <th scope="col">{{ t.formFillColField || 'Field' }}</th>
+                  <th scope="col">{{ t.formFillColCurrent || 'Current' }}</th>
+                  <th scope="col">{{ t.formFillColNew || 'New value' }}</th>
+                  <th scope="col" class="ai-form-fill-col-conf">
                     {{ t.formFillColConfidence || 'Confidence' }}
                   </th>
                 </tr>
@@ -121,6 +127,7 @@
                   v-for="(m, idx) in matches"
                   :key="m.pair.raw + '-' + idx"
                   :class="{
+                    'ai-form-fill-row-selected': canSelect(idx) && selectedIndices.has(idx),
                     'ai-form-fill-row-unmatched': !m.field,
                     'ai-form-fill-row-invalid': values[idx]?.issue || (!m.field && m.manualOnly),
                   }"
@@ -139,7 +146,7 @@
                       v-if="!m.field || destinations.get(m.field.id) !== m.pair.key"
                       class="ai-form-fill-pair-key"
                     >
-                      {{ m.pair.key }}
+                      <span>{{ m.pair.key }}</span>
                       <span
                         v-if="m.matchedLabel && m.matchedLabel !== m.pair.key"
                         class="ai-form-fill-matched-label"
@@ -175,21 +182,32 @@
                     <div
                       v-if="!m.field && m.manualOnly"
                       :id="titleId + '-pick-' + idx"
-                      class="ai-form-fill-issue ai-choice-destination"
+                      class="ai-form-fill-issue-callout ai-choice-destination"
                     >
-                      {{
-                        t.formFillReview?.chooseTarget ||
-                        'Several fields match. Choose a destination first.'
-                      }}
+                      <AssistantIcon name="triangle-alert" :size="12" />
+                      <span class="ai-form-fill-issue">
+                        {{
+                          t.formFillReview?.chooseTarget ||
+                          'Several fields match. Choose a destination first.'
+                        }}
+                      </span>
                     </div>
                   </td>
                   <td
                     class="ai-form-fill-cell-current"
                     :data-label="t.formFillColCurrent || 'Current'"
                   >
-                    <span v-if="m.field?.currentValue" class="ai-form-fill-value-text">
-                      {{ currentLabel(m.field) }}
-                    </span>
+                    <div v-if="m.field?.currentValue" class="ai-form-fill-current-wrap">
+                      <span
+                        class="ai-form-fill-value-text ai-form-fill-current-value"
+                        :class="{ 'is-overwriting': isOverwritingRow(idx) }"
+                      >
+                        {{ currentLabel(m.field) }}
+                      </span>
+                      <span v-if="isOverwritingRow(idx)" class="ai-form-fill-overwrite-tag">
+                        {{ reviewCopy.overwriteTag }}
+                      </span>
+                    </div>
                     <span v-else class="ai-form-fill-empty">
                       {{ t.formFillEmpty || '(empty)' }}
                     </span>
@@ -215,15 +233,20 @@
                         class="ai-form-fill-note"
                         aria-live="polite"
                       >
-                        <span v-if="values[idx]?.issue" class="ai-form-fill-issue">{{
-                          issueText(idx)
-                        }}</span>
-                        <span v-else-if="values[idx]?.value !== m.pair.value"
-                          >{{ t.formFillReview?.preview || 'Will fill' }} ·
-                          <strong>{{ values[idx]?.value }}</strong></span
+                        <span v-if="values[idx]?.issue" class="ai-form-fill-issue-callout">
+                          <AssistantIcon name="triangle-alert" :size="12" />
+                          <span class="ai-form-fill-issue">{{ issueText(idx) }}</span>
+                        </span>
+                        <span
+                          v-else-if="values[idx]?.value !== m.pair.value"
+                          class="ai-form-fill-preview-pill"
                         >
+                          {{ t.formFillReview?.preview || 'Will fill' }} ·
+                          <strong>{{ values[idx]?.value }}</strong>
+                        </span>
                         <span
                           v-if="!values[idx]?.issue && !selectedIndices.has(idx) && edited.has(idx)"
+                          class="ai-form-fill-reselect-hint"
                           >{{ t.formFillReview?.reselect || 'Select again after editing' }}</span
                         >
                       </span>
@@ -246,12 +269,18 @@
                     <span v-else class="ai-form-fill-value-text">{{ truncate(m.pair.value) }}</span>
                   </td>
                   <td class="ai-form-fill-cell-conf">
-                    <span v-if="!m.field" class="ai-form-fill-issue">{{
-                      t.formFillReview?.targetRequired || 'Choose field'
-                    }}</span>
-                    <span v-else-if="values[idx]?.issue" class="ai-form-fill-issue">{{
-                      t.formFillReview?.invalid || 'Needs correction'
-                    }}</span>
+                    <span v-if="!m.field" class="ai-form-fill-status-pill is-issue">
+                      <AssistantIcon name="triangle-alert" :size="12" />
+                      <span class="ai-form-fill-issue">{{
+                        t.formFillReview?.targetRequired || 'Choose field'
+                      }}</span>
+                    </span>
+                    <span v-else-if="values[idx]?.issue" class="ai-form-fill-status-pill is-issue">
+                      <AssistantIcon name="triangle-alert" :size="12" />
+                      <span class="ai-form-fill-issue">{{
+                        t.formFillReview?.invalid || 'Needs correction'
+                      }}</span>
+                    </span>
                     <span
                       v-else-if="isChoice(m.field)"
                       class="ai-choice-status"
@@ -275,7 +304,10 @@
                           :class="{ on: confidenceDots(m.confidence) >= n }"
                         />
                       </span>
-                      <span class="ai-form-fill-conf-num">{{ Math.round(m.confidence) }}</span>
+                      <span class="ai-form-fill-conf-num">{{ Math.round(m.confidence) }}%</span>
+                      <span class="ai-form-fill-conf-label">{{
+                        confidenceLabel(m.confidence)
+                      }}</span>
                     </span>
                   </td>
                 </tr>
@@ -289,17 +321,35 @@
           </div>
 
           <div class="ai-form-fill-footer">
-            <button type="button" class="ai-form-fill-btn-secondary" @click="$emit('close')">
-              {{ t.formFillCancel || 'Cancel' }}
-            </button>
-            <button
-              type="button"
-              class="ai-form-fill-btn-primary"
-              :disabled="selectedCount === 0 || llmLoading"
-              @click="$emit('confirm')"
-            >
-              {{ confirmLabel }}
-            </button>
+            <div class="ai-form-fill-footer-meta">
+              <span
+                class="ai-form-fill-footer-count"
+                :class="{ 'has-selection': selectedCount > 0 }"
+              >
+                {{ selectedCounterText }}
+              </span>
+              <span class="ai-form-fill-kbd-hints" aria-hidden="true">
+                <span class="ai-form-fill-kbd-hint">
+                  <kbd>Ctrl+Enter</kbd> {{ reviewCopy.applyHint }}
+                </span>
+                <span class="ai-form-fill-kbd-hint">
+                  <kbd>Esc</kbd> {{ reviewCopy.closeHint }}
+                </span>
+              </span>
+            </div>
+            <div class="ai-form-fill-footer-actions">
+              <button type="button" class="ai-form-fill-btn-secondary" @click="$emit('close')">
+                {{ t.formFillCancel || 'Cancel' }}
+              </button>
+              <button
+                type="button"
+                class="ai-form-fill-btn-primary"
+                :disabled="selectedCount === 0 || llmLoading"
+                @click="$emit('confirm')"
+              >
+                {{ confirmLabel }}
+              </button>
+            </div>
           </div>
         </div>
       </div>
@@ -309,11 +359,12 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
+import AssistantIcon from './AssistantIcon.vue';
 import { useDialogFocus } from '../composables/useDialogFocus';
 import { prepareTypedValue } from '../utils/formAutoFill/typedValue';
 import FormChoicePicker from './FormChoicePicker.vue';
 import { isChoice, describeChoice } from '../utils/formAutoFill/choiceValue';
-import type { I18nMessages } from '../utils/i18n';
+import type { I18nMessages, Locale } from '../utils/i18n';
 import type { FormField } from '../utils/formAutoFill/scanner';
 import type { MatchResult } from '../utils/formAutoFill/matcher';
 
@@ -349,6 +400,66 @@ const emit = defineEmits<{
 }>();
 
 const titleId = `ai-form-fill-title-${Math.random().toString(36).slice(2, 8)}`;
+
+const REVIEW_COPY: Record<
+  Locale,
+  {
+    selectedCount: (selected: number, matched: number) => string;
+    confHigh: string;
+    confMedium: string;
+    confLow: string;
+    overwriteTag: string;
+    applyHint: string;
+    closeHint: string;
+  }
+> = {
+  zh: {
+    selectedCount: (selected, matched) => `已选 ${selected} / ${matched} 项`,
+    confHigh: '高',
+    confMedium: '中',
+    confLow: '低',
+    overwriteTag: '将覆盖',
+    applyHint: '应用',
+    closeHint: '关闭',
+  },
+  en: {
+    selectedCount: (selected, matched) => `${selected} / ${matched} selected`,
+    confHigh: 'High',
+    confMedium: 'Med',
+    confLow: 'Low',
+    overwriteTag: 'Overwrites',
+    applyHint: 'Apply',
+    closeHint: 'Close',
+  },
+  ja: {
+    selectedCount: (selected, matched) => `${selected} / ${matched} 件選択`,
+    confHigh: '高',
+    confMedium: '中',
+    confLow: '低',
+    overwriteTag: '上書き',
+    applyHint: '適用',
+    closeHint: '閉じる',
+  },
+  ko: {
+    selectedCount: (selected, matched) => `${selected} / ${matched}개 선택`,
+    confHigh: '높음',
+    confMedium: '보통',
+    confLow: '낮음',
+    overwriteTag: '덮어쓰기',
+    applyHint: '적용',
+    closeHint: '닫기',
+  },
+};
+
+const effectiveLocale = computed<Locale>(() => {
+  const sample = `${props.t.formFillDialogTitle ?? ''} ${props.t.formFillCancel ?? ''} ${props.t.formFillSelectRowTemplate ?? ''}`;
+  if (/[\u3040-\u30ff]/.test(sample)) return 'ja';
+  if (/[\uac00-\ud7af]/.test(sample)) return 'ko';
+  if (/[\u4e00-\u9fff]/.test(sample)) return 'zh';
+  return 'en';
+});
+
+const reviewCopy = computed(() => REVIEW_COPY[effectiveLocale.value]);
 
 const matchedCount = computed(() => props.matches.filter((m) => m.field).length);
 const values = computed(() =>
@@ -451,6 +562,42 @@ const confirmLabel = computed(() => {
   return tpl.replace('{n}', String(selectedCount.value));
 });
 
+const selectedCounterText = computed(() =>
+  reviewCopy.value.selectedCount(selectedCount.value, matchedCount.value),
+);
+
+function isOverwritingRow(idx: number): boolean {
+  const match = props.matches[idx];
+  const field = match?.field;
+  if (!field || !field.currentValue || field.type === 'password') return false;
+  if (!canSelect(idx) || !props.selectedIndices.has(idx)) return false;
+  const proposed = values.value[idx]?.value ?? match.pair.value;
+  return field.currentValue !== proposed;
+}
+
+function onDialogKeydown(event: KeyboardEvent) {
+  if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
+  if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
+    if (props.llmLoading || selectedCount.value === 0) return;
+    const target = event.target as HTMLElement | null;
+    if (
+      target instanceof HTMLSelectElement ||
+      target?.closest?.('details.ai-choice-options[open]')
+    ) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    emit('confirm');
+    return;
+  }
+  if (event.key === 'Escape') {
+    event.preventDefault();
+    event.stopPropagation();
+    emit('close');
+  }
+}
+
 function onToggleAll(e: Event) {
   emit('toggle-all', (e.target as HTMLInputElement).checked);
 }
@@ -500,6 +647,13 @@ function confidenceLevel(score: number): 'high' | 'medium' | 'low' {
   return 'low';
 }
 
+function confidenceLabel(score: number): string {
+  const level = confidenceLevel(score);
+  if (level === 'high') return reviewCopy.value.confHigh;
+  if (level === 'medium') return reviewCopy.value.confMedium;
+  return reviewCopy.value.confLow;
+}
+
 function confidenceDots(score: number): number {
   if (score >= 80) return 3;
   if (score >= 50) return 2;
@@ -508,252 +662,4 @@ function confidenceDots(score: number): number {
 }
 </script>
 
-<style>
-.ai-form-fill-dialog {
-  max-width: 720px;
-  width: 92vw;
-  max-height: 85vh;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-}
-.ai-form-fill-summary {
-  margin: 0 16px 12px;
-  font-size: 13px;
-  color: var(--ai-color-text-secondary, #6b7280);
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.ai-form-fill-llm-hint {
-  color: #d97706;
-  font-size: 12px;
-}
-.ai-form-fill-ai-actions {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin: 0 16px 12px;
-  color: var(--ai-color-text-secondary);
-  font-size: 12px;
-}
-.ai-form-fill-ai-error {
-  margin: 0 16px 12px;
-  color: var(--ai-color-danger, #dc2626);
-  overflow-wrap: anywhere;
-}
-.ai-form-fill-table-badge {
-  display: inline-block;
-  padding: 1px 8px;
-  border-radius: 999px;
-  font-size: 11px;
-  background: rgba(17, 17, 17, 0.12);
-  color: #090909;
-  width: fit-content;
-}
-.ai-form-fill-table-warn {
-  color: #b45309;
-  font-size: 12px;
-}
-.ai-form-fill-toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0 16px 12px;
-  font-size: 13px;
-}
-.ai-form-fill-check {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  cursor: pointer;
-}
-.ai-form-fill-counter {
-  color: var(--ai-color-text-tertiary, #9ca3af);
-  font-variant-numeric: tabular-nums;
-}
-.ai-form-fill-table-wrapper {
-  flex: 1;
-  overflow: auto;
-  overscroll-behavior: contain;
-  -webkit-overflow-scrolling: touch;
-  margin: 0 16px;
-  border: 1px solid var(--ai-color-border, #e5e7eb);
-  border-radius: 8px;
-}
-.ai-form-fill-table {
-  width: 100%;
-  min-width: 600px;
-  border-collapse: collapse;
-  font-size: 13px;
-}
-.ai-form-fill-table th,
-.ai-form-fill-table td {
-  padding: 8px 10px;
-  text-align: left;
-  vertical-align: top;
-  border-bottom: 1px solid var(--ai-color-border, #e5e7eb);
-}
-.ai-form-fill-table th {
-  background: var(--ai-color-surface, #f9fafb);
-  font-weight: 500;
-  font-size: 12px;
-  color: var(--ai-color-text-secondary, #6b7280);
-  position: sticky;
-  top: 0;
-  z-index: 1;
-}
-.ai-form-fill-col-check {
-  width: 32px;
-}
-.ai-form-fill-col-conf {
-  width: 110px;
-  text-align: right;
-}
-.ai-form-fill-cell-field {
-  min-width: 180px;
-}
-.ai-form-fill-pair-key {
-  font-weight: 500;
-}
-.ai-form-fill-matched-label {
-  margin-left: 4px;
-  font-weight: 400;
-  font-size: 12px;
-  color: var(--ai-color-text-tertiary, #9ca3af);
-}
-.ai-form-fill-field-picker {
-  margin-top: 4px;
-  width: 100%;
-  font-size: 12px;
-  padding: 2px 4px;
-  border: 1px solid var(--ai-color-border, #e5e7eb);
-  border-radius: 4px;
-  background: transparent;
-  color: inherit;
-}
-.ai-form-fill-cell-current,
-.ai-form-fill-cell-new {
-  max-width: 220px;
-  word-break: break-word;
-}
-.ai-form-fill-empty {
-  color: var(--ai-color-text-tertiary, #9ca3af);
-  font-style: italic;
-}
-.ai-form-fill-value-text {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 12px;
-}
-.ai-form-fill-row-unmatched {
-  opacity: 0.6;
-}
-.ai-form-fill-conf-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 2px 6px;
-  border-radius: 999px;
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-}
-.ai-form-fill-conf-badge[data-level='high'] {
-  background: rgba(34, 197, 94, 0.12);
-  color: #15803d;
-}
-.ai-form-fill-conf-badge[data-level='medium'] {
-  background: rgba(245, 158, 11, 0.14);
-  color: #b45309;
-}
-.ai-form-fill-conf-badge[data-level='low'] {
-  background: rgba(239, 68, 68, 0.14);
-  color: #b91c1c;
-}
-.ai-form-fill-conf-dots {
-  display: inline-flex;
-  gap: 2px;
-}
-.ai-form-fill-conf-dots span {
-  width: 6px;
-  height: 6px;
-  border-radius: 999px;
-  background: currentColor;
-  opacity: 0.25;
-}
-.ai-form-fill-conf-dots span.on {
-  opacity: 1;
-}
-.ai-form-fill-empty-row {
-  text-align: center;
-  color: var(--ai-color-text-tertiary, #9ca3af);
-  padding: 24px;
-}
-.ai-form-fill-footer {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-  padding: 12px 16px;
-  border-top: 1px solid var(--ai-color-border, #e5e7eb);
-  margin-top: 12px;
-}
-.ai-form-fill-btn-secondary,
-.ai-form-fill-btn-primary {
-  padding: 6px 14px;
-  border-radius: 6px;
-  font-size: 13px;
-  cursor: pointer;
-  border: 1px solid transparent;
-  background: transparent;
-  color: inherit;
-}
-.ai-form-fill-btn-secondary {
-  border-color: var(--ai-color-border, #e5e7eb);
-}
-.ai-form-fill-btn-primary {
-  background: var(--ai-color-primary, #181818);
-  color: #fff;
-}
-.ai-form-fill-btn-primary:disabled {
-  background: var(--ai-color-border, #d1d5db);
-  color: #6b7280;
-  cursor: not-allowed;
-}
-@media (max-width: 700px) {
-  .ai-form-fill-dialog {
-    width: calc(100vw - 24px);
-    max-height: calc(100dvh - 24px);
-  }
-  .ai-form-fill-summary {
-    margin-inline: 12px;
-  }
-  .ai-form-fill-toolbar {
-    padding-inline: 12px;
-  }
-  .ai-form-fill-check,
-  .ai-form-fill-field-picker {
-    min-height: 32px;
-  }
-  .ai-form-fill-table-wrapper {
-    margin-inline: 12px;
-  }
-  .ai-form-fill-footer {
-    padding: 10px 12px;
-  }
-  .ai-form-fill-btn-secondary,
-  .ai-form-fill-btn-primary {
-    min-height: 40px;
-  }
-}
-.ai-dark.ai-form-fill-overlay .ai-form-fill-table th {
-  background: rgba(255, 255, 255, 0.04);
-}
-.ai-dark.ai-form-fill-overlay .ai-form-fill-table th,
-.ai-dark.ai-form-fill-overlay .ai-form-fill-table td {
-  border-bottom-color: rgba(255, 255, 255, 0.08);
-}
-.ai-dark.ai-form-fill-overlay .ai-form-fill-field-picker {
-  border-color: rgba(255, 255, 255, 0.12);
-}
-</style>
 <style src="./styles/form-fill-review.css"></style>
