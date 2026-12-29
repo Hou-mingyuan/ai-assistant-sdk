@@ -131,5 +131,20 @@ describe('provider discovery follows the selected route', () => {
     const state = JSON.stringify(wrapper.emitted('status'));
     expect(state).not.toContain(service.apiKey);
     expect(state).toContain('检查');
+    expect(wrapper.find('.ai-prov-diag.is-err').text()).not.toContain(service.apiKey);
+    expect(wrapper.find('.ai-prov-retry-btn').exists()).toBe(true);
+  });
+  it('shows structured readiness status, masked key indicator, and protocol keyboard navigation', async () => {
+    const { wrapper } = panel(true, '/gateway');
+    expect(wrapper.find('.ai-prov-diag').text()).toContain('后端转发');
+    expect(wrapper.find('.ai-prov-key-pill.is-set').text()).toContain('已填写');
+    expect(wrapper.text()).not.toContain(service.apiKey);
+
+    const protoRadios = wrapper.findAll('.ai-prov-proto-btn');
+    expect(protoRadios).toHaveLength(4);
+    await protoRadios[0]!.trigger('keydown', { key: 'ArrowRight' });
+    const updates = wrapper.emitted('update:providers');
+    expect(updates).toBeTruthy();
+    expect((updates![0]![0] as DirectProviderConfig[])[0]!.protocol).toBe('openai-responses');
   });
 });

@@ -114,15 +114,22 @@
           role="status"
           aria-live="polite"
         >
-          {{ statusNotice }}
+          <AssistantIcon
+            :name="statusOk ? 'check' : 'triangle-alert'"
+            :size="14"
+            class="ai-conn-status-icon"
+          />
+          <span class="ai-conn-status-text">{{ statusNotice }}</span>
         </div>
 
         <div class="ai-conn-actions">
           <button type="button" class="ai-conn-btn-secondary" @click="onResetConnection">
-            {{ isZh ? '恢复默认' : 'Reset' }}
+            <AssistantIcon name="rotate-ccw" :size="13" />
+            <span>{{ isZh ? '恢复默认' : 'Reset' }}</span>
           </button>
           <button type="button" class="ai-conn-btn-primary" @click="onSaveConnection">
-            {{ isZh ? '保存并应用' : 'Save & Apply' }}
+            <AssistantIcon name="check" :size="13" />
+            <span>{{ isZh ? '保存并应用' : 'Save & Apply' }}</span>
           </button>
         </div>
       </div>
@@ -369,6 +376,11 @@ function onResetConnection() {
   gap: 8px;
   flex-wrap: wrap;
   flex-shrink: 0;
+  padding-bottom: 8px;
+  border-bottom: 1px solid rgba(15, 23, 42, 0.08);
+}
+.ai-settings-backdrop.ai-dark .ai-settings-head {
+  border-bottom-color: rgba(148, 163, 184, 0.16);
 }
 .ai-settings-title-wrap {
   display: inline-flex;
@@ -382,40 +394,56 @@ function onResetConnection() {
   display: inline-flex;
   padding: 2px;
   border-radius: 8px;
-  background: rgba(148, 163, 184, 0.14);
+  background: rgba(15, 23, 42, 0.06);
   gap: 2px;
   margin-left: auto;
   white-space: nowrap;
 }
+.ai-settings-backdrop.ai-dark .ai-settings-tabs {
+  background: rgba(148, 163, 184, 0.14);
+}
 .ai-settings-tab {
   border: 0;
   background: transparent;
-  color: inherit;
-  opacity: 0.72;
+  color: #475569;
   font-size: 11.5px;
   font-weight: 600;
   padding: 4px 10px;
   border-radius: 6px;
   cursor: pointer;
   transition:
-    opacity 0.15s ease,
-    background-color 0.15s ease,
-    color 0.15s ease,
-    box-shadow 0.15s ease,
+    background-color 140ms ease-out,
+    color 140ms ease-out,
+    box-shadow 140ms ease-out,
     transform 120ms cubic-bezier(0.23, 1, 0.32, 1);
 }
+.ai-settings-backdrop.ai-dark .ai-settings-tab {
+  color: #cbd5e1;
+}
+.ai-settings-tab:hover:not(.active) {
+  color: #0f172a;
+}
+.ai-settings-backdrop.ai-dark .ai-settings-tab:hover:not(.active) {
+  color: #f8fafc;
+}
 .ai-settings-tab:active {
-  transform: scale(0.96);
+  transform: scale(0.97);
+}
+.ai-settings-tab:focus-visible {
+  outline: 2px solid var(--ai-theme-via, #2457d6);
+  outline-offset: 2px;
+}
+.ai-settings-backdrop.ai-dark .ai-settings-tab:focus-visible {
+  outline-color: var(--ai-theme-mark-dark, #8fb4ff);
 }
 .ai-settings-tab.active {
-  opacity: 1;
   background: #ffffff;
-  color: var(--ai-theme-mark, #2457d6);
+  color: var(--ai-theme-mark, #0f172a);
   box-shadow: 0 1px 3px rgba(15, 23, 42, 0.1);
 }
 .ai-settings-backdrop.ai-dark .ai-settings-tab.active {
   background: #1e293b;
-  color: var(--ai-theme-mark-dark, #8fb4ff);
+  color: var(--ai-theme-mark-dark, #f8fafc);
 }
 .ai-settings-more-wrap {
   position: relative;
@@ -429,27 +457,36 @@ function onResetConnection() {
   border: 0;
   border-radius: 7px;
   background: transparent;
-  color: inherit;
-  opacity: 0.7;
+  color: #475569;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex: 0 0 auto;
   transition:
-    opacity 140ms ease-out,
+    color 140ms ease-out,
     background-color 140ms ease-out,
     transform 120ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.ai-settings-backdrop.ai-dark .ai-settings-close,
+.ai-settings-backdrop.ai-dark .ai-settings-more {
+  color: #cbd5e1;
 }
 .ai-settings-close:hover,
 .ai-settings-more:hover,
 .ai-settings-more.is-active {
-  opacity: 1;
-  background: rgba(148, 163, 184, 0.16);
+  color: #0f172a;
+  background: rgba(15, 23, 42, 0.08);
+}
+.ai-settings-backdrop.ai-dark .ai-settings-close:hover,
+.ai-settings-backdrop.ai-dark .ai-settings-more:hover,
+.ai-settings-backdrop.ai-dark .ai-settings-more.is-active {
+  color: #f8fafc;
+  background: rgba(148, 163, 184, 0.18);
 }
 .ai-settings-close:active,
 .ai-settings-more:active {
-  transform: scale(0.96);
+  transform: scale(0.97);
 }
 .ai-settings-close:focus-visible,
 .ai-settings-more:focus-visible,
@@ -457,14 +494,19 @@ function onResetConnection() {
   outline: 2px solid var(--ai-theme-via, #2457d6);
   outline-offset: 2px;
 }
+.ai-settings-backdrop.ai-dark .ai-settings-close:focus-visible,
+.ai-settings-backdrop.ai-dark .ai-settings-more:focus-visible,
+.ai-settings-backdrop.ai-dark .ai-settings-more-menu button:focus-visible {
+  outline-color: var(--ai-theme-mark-dark, #8fb4ff);
+}
 .ai-settings-more-menu {
   position: absolute;
   top: calc(100% + 6px);
   right: 0;
   z-index: 1;
-  min-width: 148px;
-  padding: 5px;
-  border: 1px solid var(--ai-color-border-strong, rgba(148, 163, 184, 0.3));
+  min-width: 152px;
+  padding: 4px;
+  border: 1px solid var(--ai-color-border-strong, rgba(15, 23, 42, 0.14));
   border-radius: 10px;
   background: var(--ai-color-bg-elevated, #ffffff);
   box-shadow: var(--ai-shadow-md, 0 8px 24px rgba(15, 23, 42, 0.16));
@@ -496,21 +538,37 @@ function onResetConnection() {
   background: transparent;
   color: inherit;
   font-size: 12px;
+  font-weight: 500;
   text-align: left;
   white-space: nowrap;
   cursor: pointer;
+  transition:
+    background-color 130ms ease-out,
+    transform 120ms cubic-bezier(0.23, 1, 0.32, 1);
 }
 .ai-settings-more-menu button:hover {
-  background: rgba(148, 163, 184, 0.14);
+  background: rgba(15, 23, 42, 0.06);
+}
+.ai-settings-backdrop.ai-dark .ai-settings-more-menu button:hover {
+  background: rgba(148, 163, 184, 0.16);
+}
+.ai-settings-more-menu button:active {
+  transform: scale(0.98);
 }
 .ai-settings-more-menu .ai-settings-clear {
-  color: #dc2626;
+  margin-top: 2px;
+  padding-top: 7px;
+  border-top: 1px solid rgba(15, 23, 42, 0.08);
+  border-radius: 0 0 6px 6px;
+  color: #b91c1c;
 }
 .ai-settings-backdrop.ai-dark .ai-settings-more-menu {
   background: #141923;
+  border-color: rgba(148, 163, 184, 0.24);
 }
 .ai-settings-backdrop.ai-dark .ai-settings-clear {
-  color: #f87171;
+  border-top-color: rgba(148, 163, 184, 0.16);
+  color: #fca5a5;
 }
 .ai-appearance-section {
   display: flex;
@@ -521,14 +579,14 @@ function onResetConnection() {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 9px 10px 24px;
-  border-radius: 10px;
-  border: 1px solid rgba(148, 163, 184, 0.22);
-  background: rgba(148, 163, 184, 0.05);
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(15, 23, 42, 0.1);
+  background: rgba(248, 250, 252, 0.85);
 }
 .ai-theme-card.is-dark {
   border-color: rgba(148, 163, 184, 0.2);
-  background: rgba(30, 41, 59, 0.55);
+  background: rgba(30, 41, 59, 0.52);
 }
 .ai-theme-card-head {
   display: flex;
@@ -542,42 +600,64 @@ function onResetConnection() {
   font-weight: 600;
 }
 .ai-theme-card-hint {
-  font-size: 10.5px;
-  color: var(--ai-color-text-tertiary, #64748b);
+  font-size: 11px;
+  color: #475569;
 }
 .ai-theme-card.is-dark .ai-theme-card-hint {
-  color: #94a3b8;
+  color: #cbd5e1;
 }
 .ai-theme-card :deep(.ai-theme-switcher) {
-  gap: 12px;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  width: 100%;
 }
-.ai-theme-card.is-dark :deep(.ai-theme-swatch-label) {
-  color: #cbd5e1;
+.ai-theme-card :deep(.ai-theme-swatch) {
+  min-width: 0;
+  width: 100%;
 }
 .ai-conn-section {
   display: flex;
   flex-direction: column;
-  gap: 9px;
+  gap: 10px;
   flex: 1 1 auto;
 }
 .ai-conn-status {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
   font-size: 11.5px;
-  padding: 6px 9px;
+  line-height: 1.45;
+  padding: 8px 10px;
   border-radius: 8px;
+  border: 1px solid transparent;
+  font-variant-numeric: tabular-nums;
+}
+.ai-conn-status-icon {
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+.ai-conn-status-text {
+  min-width: 0;
 }
 .ai-conn-status.is-ok {
-  background: rgba(16, 185, 129, 0.12);
-  color: #059669;
+  background: #ecfdf5;
+  border-color: #a7f3d0;
+  color: #065f46;
 }
 .ai-settings-backdrop.ai-dark .ai-conn-status.is-ok {
-  color: #34d399;
+  background: rgba(16, 185, 129, 0.14);
+  border-color: rgba(52, 211, 153, 0.32);
+  color: #6ee7b7;
 }
 .ai-conn-status.is-err {
-  background: rgba(239, 68, 68, 0.12);
-  color: #dc2626;
+  background: #fef2f2;
+  border-color: #fecaca;
+  color: #b91c1c;
 }
 .ai-settings-backdrop.ai-dark .ai-conn-status.is-err {
-  color: #f87171;
+  background: rgba(239, 68, 68, 0.15);
+  border-color: rgba(248, 113, 113, 0.34);
+  color: #fca5a5;
 }
 .ai-conn-actions {
   margin-top: auto;
@@ -585,31 +665,68 @@ function onResetConnection() {
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
-  padding-top: 4px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(15, 23, 42, 0.08);
+}
+.ai-settings-backdrop.ai-dark .ai-conn-actions {
+  border-top-color: rgba(148, 163, 184, 0.16);
 }
 .ai-conn-btn-secondary,
 .ai-conn-btn-primary {
-  height: 31px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 32px;
   padding: 0 12px;
   border-radius: 8px;
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
-  transition: transform 120ms cubic-bezier(0.23, 1, 0.32, 1);
+  transition:
+    transform 120ms cubic-bezier(0.23, 1, 0.32, 1),
+    background-color 140ms ease-out,
+    border-color 140ms ease-out,
+    filter 140ms ease-out;
 }
 .ai-conn-btn-secondary:active,
 .ai-conn-btn-primary:active {
-  transform: scale(0.96);
+  transform: scale(0.97);
+}
+.ai-conn-btn-secondary:focus-visible,
+.ai-conn-btn-primary:focus-visible {
+  outline: 2px solid var(--ai-theme-via, #2457d6);
+  outline-offset: 2px;
+}
+.ai-settings-backdrop.ai-dark .ai-conn-btn-secondary:focus-visible,
+.ai-settings-backdrop.ai-dark .ai-conn-btn-primary:focus-visible {
+  outline-color: var(--ai-theme-mark-dark, #8fb4ff);
 }
 .ai-conn-btn-secondary {
-  border: 1px solid rgba(148, 163, 184, 0.34);
+  border: 1px solid rgba(15, 23, 42, 0.18);
   background: transparent;
-  color: inherit;
+  color: #334155;
+}
+.ai-conn-btn-secondary:hover {
+  background: rgba(15, 23, 42, 0.05);
+  color: #0f172a;
+}
+.ai-settings-backdrop.ai-dark .ai-conn-btn-secondary {
+  border-color: rgba(148, 163, 184, 0.28);
+  color: #e2e8f0;
+}
+.ai-settings-backdrop.ai-dark .ai-conn-btn-secondary:hover {
+  background: rgba(148, 163, 184, 0.14);
+  color: #f8fafc;
 }
 .ai-conn-btn-primary {
   border: 0;
   background: linear-gradient(135deg, var(--ai-theme-via, #2457d6), var(--ai-theme-from, #163b8c));
   color: #ffffff;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16);
+}
+.ai-conn-btn-primary:hover {
+  filter: brightness(1.06);
 }
 @media (prefers-reduced-motion: reduce) {
   .ai-settings-sheet,
@@ -619,6 +736,7 @@ function onResetConnection() {
   .ai-settings-tab,
   .ai-settings-close,
   .ai-settings-more,
+  .ai-settings-more-menu button,
   .ai-conn-btn-secondary,
   .ai-conn-btn-primary {
     transition: none;
@@ -626,6 +744,7 @@ function onResetConnection() {
   .ai-settings-tab:active,
   .ai-settings-close:active,
   .ai-settings-more:active,
+  .ai-settings-more-menu button:active,
   .ai-conn-btn-secondary:active,
   .ai-conn-btn-primary:active {
     transform: none;
