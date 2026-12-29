@@ -8,7 +8,22 @@
 [![Vue](https://img.shields.io/badge/Vue-3.x-42B883.svg?logo=vuedotjs&logoColor=white)](https://vuejs.org/)
 [![CI](https://github.com/Hou-mingyuan/ai-assistant-sdk/actions/workflows/ci.yml/badge.svg)](https://github.com/Hou-mingyuan/ai-assistant-sdk/actions)
 
-[English](./README_EN.md) · [快速开始](docs/guide/quick-start.md) · [能力矩阵](docs/CAPABILITY-MATRIX.md) · [API](docs/api/index.md) · [部署](DEPLOYMENT.md) · [安全](SECURITY.md) · [性能](PERFORMANCE.md)
+[English](./README_EN.md) · [Releases 下载](https://github.com/Hou-mingyuan/ai-assistant-sdk/releases) · [快速开始](docs/guide/quick-start.md) · [能力矩阵](docs/CAPABILITY-MATRIX.md) · [API](docs/api/index.md) · [部署](DEPLOYMENT.md) · [安全](SECURITY.md) · [性能](PERFORMANCE.md)
+
+## 换台电脑零配置快速体验
+
+| 方式 | 适用环境 | 启动步骤 |
+| :--- | :--- | :--- |
+| **绿色免编译单文件包（推荐）** | 任意装有 **Java 21** 的 Windows / macOS / Linux（无需 Docker、无需 Node） | 从 [**GitHub Releases**](https://github.com/Hou-mingyuan/ai-assistant-sdk/releases) 下载 `ai-assistant-demo-*-portable.zip` 解压，Windows 双击 `一键启动.bat`（macOS/Linux 执行 `./start.sh`），浏览器打开 `http://127.0.0.1:8080/` |
+| **Docker 完整 Playground** | 任意装有 **Docker Desktop** 的电脑 | 克隆仓库后 Windows 双击 [`scripts/一键Hub演示.bat`](scripts/一键Hub演示.bat)（或执行 `docker compose -f docker-compose.demo.yml up -d --build`），打开 `http://localhost:3000/` |
+
+> 两种方式均默认启用**零密钥 Demo 模式**（无需提前申请 API Key 即可体验完整聊天、SSE 流式回复与界面交互）；在右下角小助手设置里填入任意 OpenAI 兼容地址与 Key 即可切为真实大模型。
+
+### 最新交互与易用性亮点
+
+- **克制外观与同心圆角主题色卡**：保留原版极简质感与 `Pulse #075985` 预设，支持常显名称、暗色高对比双环与 `Arrow / Home / End` 方向键切换；边缘停靠提供 6 种样式（含 `N / 6` 计数与键盘导航）。
+- **直观的供应商配置与连接诊断**：协议切换采用均衡 2×2 网格，四段分组（身份与协议 / 端点与密钥 / 转发路由 / 模型列表）、等宽输入、脱敏密钥状态徽标与顶部结构化诊断条（失败支持一键重试，绝不回显明文密钥）。
+- **透明的上下文核对与表单预览**：支持页面/历史上下文透明审阅（`tabular-nums` 计数 + `Esc` 收起）、表单填充「先预览确认再写入、15 秒一键撤销」、以及会话抽屉与标签栏全键盘导航。
 
 ![在项目笔记旁提炼要点，回答下方可继续追问或整理成表格。图中使用本地构建与模拟数据。](docs/assets/assistant-conversation.png)
 
