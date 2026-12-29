@@ -89,4 +89,25 @@ describe('AssistantSettings more actions', () => {
       wrapper.unmount();
     }
   });
+
+  it('renders semantic status icons alongside connection validation and reset notices', async () => {
+    const config = createDefaultConnectionConfig();
+    config.providers[0]!.baseUrl = '';
+    const wrapper = mountSettings({ connectionConfig: config });
+    try {
+      await wrapper.findAll('.ai-settings-tab')[1]!.trigger('click');
+      await wrapper.find('.ai-conn-btn-primary').trigger('click');
+      const errStatus = wrapper.find('.ai-conn-status.is-err');
+      expect(errStatus.exists()).toBe(true);
+      expect(errStatus.find('[data-assistant-icon="triangle-alert"]').exists()).toBe(true);
+      expect(errStatus.text()).toContain('Base URL');
+
+      await wrapper.find('.ai-conn-btn-secondary').trigger('click');
+      const okStatus = wrapper.find('.ai-conn-status.is-ok');
+      expect(okStatus.exists()).toBe(true);
+      expect(okStatus.find('[data-assistant-icon="check"]').exists()).toBe(true);
+    } finally {
+      wrapper.unmount();
+    }
+  });
 });

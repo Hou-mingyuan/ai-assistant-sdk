@@ -60,4 +60,38 @@ describe('SessionTabs', () => {
     expect(wrapper.emitted('delete')).toEqual([['s-1']]);
     expect(wrapper.emitted('switch')).toEqual([['s-2']]);
   });
+
+  it('supports ArrowLeft, ArrowRight, Home, and End keyboard navigation across tabs', async () => {
+    const wrapper = mount(SessionTabs, {
+      attachTo: document.body,
+      props: {
+        sessions: makeSessions(3),
+        activeId: 's-1',
+        newLabel: 'New chat',
+      },
+    });
+
+    try {
+      const tabs = wrapper.findAll('.ai-session-tab');
+      expect(tabs[0].attributes('tabindex')).toBe('0');
+      expect(tabs[1].attributes('tabindex')).toBe('-1');
+      expect(tabs[0].attributes('title')).toBe('New chat');
+
+      await tabs[0].trigger('keydown', { key: 'ArrowRight' });
+      expect(wrapper.emitted('switch')?.[0]).toEqual(['s-2']);
+      expect(document.activeElement).toBe(tabs[1].element);
+
+      await tabs[0].trigger('keydown', { key: 'ArrowLeft' });
+      expect(wrapper.emitted('switch')?.[1]).toEqual(['s-3']);
+      expect(document.activeElement).toBe(tabs[2].element);
+
+      await tabs[1].trigger('keydown', { key: 'Home' });
+      expect(wrapper.emitted('switch')?.[2]).toEqual(['s-1']);
+
+      await tabs[0].trigger('keydown', { key: 'End' });
+      expect(wrapper.emitted('switch')?.[3]).toEqual(['s-3']);
+    } finally {
+      wrapper.unmount();
+    }
+  });
 });

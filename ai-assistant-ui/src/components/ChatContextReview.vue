@@ -1,5 +1,9 @@
 <template>
-  <section class="ai-context" :aria-label="copy.title">
+  <section
+    class="ai-context"
+    :class="{ 'is-included': included, 'is-separate': !included }"
+    :aria-label="copy.title"
+  >
     <p v-if="!context.pairs.length" class="ai-context-note" role="status">
       {{ copy.tooLong }}
     </p>
@@ -14,8 +18,10 @@
           @click="expanded = !expanded"
         >
           <AssistantIcon name="history" :size="15" />
-          <span aria-live="polite">{{ included ? countLabel : copy.separate }}</span>
-          <AssistantIcon name="chevron-down" :size="14" />
+          <span class="ai-context-count" aria-live="polite">{{
+            included ? countLabel : copy.separate
+          }}</span>
+          <AssistantIcon name="chevron-down" :size="14" class="ai-context-chevron" />
         </button>
         <button
           type="button"
@@ -32,14 +38,18 @@
         role="region"
         tabindex="0"
         :aria-label="copy.title"
+        @keydown.esc.stop.prevent="closePreview"
       >
         <p v-if="!included" class="ai-context-note">{{ copy.explain }}</p>
         <template v-else>
           <p v-if="context.limited" class="ai-context-note">{{ copy.limited }}</p>
           <ol>
             <li v-for="(pair, i) in context.pairs" :key="i">
-              <strong>{{ pair.question }}</strong>
-              <div>{{ pair.answer }}</div>
+              <div class="ai-context-item-head">
+                <span class="ai-context-item-index" aria-hidden="true">#{{ i + 1 }}</span>
+                <strong>{{ pair.question }}</strong>
+              </div>
+              <div class="ai-context-item-answer">{{ pair.answer }}</div>
             </li>
           </ol>
         </template>
@@ -122,87 +132,168 @@ const labels = {
 </script>
 
 <style scoped>
-.ai-fluid .ai-context {
+:global(.ai-fluid) .ai-context {
   order: 4;
+}
+.ai-context {
   margin: 6px 3px 0;
   min-width: 0;
-  color: var(--dock-muted);
+  color: var(--dock-muted, #475569);
   font-size: 12px;
   line-height: 1.55;
 }
-.ai-fluid .ai-context-bar {
+:global(.ai-dark) .ai-context {
+  color: var(--dock-muted, #cbd5e1);
+}
+.ai-context-bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 4px;
 }
-.ai-fluid .ai-context-bar button {
+.ai-context-bar button {
   cursor: pointer;
   display: inline-flex;
   align-items: center;
   gap: 6px;
   min-height: 32px;
   padding: 4px 8px;
-  border-radius: 10px;
+  border-radius: 8px;
   background: transparent;
   border: 1px solid transparent;
   color: inherit;
   font: inherit;
+  transition:
+    transform 120ms cubic-bezier(0.23, 1, 0.32, 1),
+    background-color 140ms ease-out,
+    border-color 140ms ease-out,
+    color 140ms ease-out;
 }
-.ai-fluid .ai-context-bar .ai-context-trigger {
-  color: var(--dock-ink);
-  font-weight: 550;
+.ai-context-bar button:active {
+  transform: scale(0.97);
 }
-.ai-fluid .ai-context-trigger[aria-expanded='true'] svg:last-child {
+.ai-context-bar .ai-context-trigger {
+  color: var(--dock-ink, #0f172a);
+  font-weight: 560;
+}
+:global(.ai-dark) .ai-context-bar .ai-context-trigger {
+  color: var(--dock-ink, #f8fafc);
+}
+.ai-context.is-separate .ai-context-trigger {
+  color: var(--dock-muted, #475569);
+}
+:global(.ai-dark) .ai-context.is-separate .ai-context-trigger {
+  color: var(--dock-muted, #cbd5e1);
+}
+.ai-context-count {
+  font-variant-numeric: tabular-nums;
+}
+.ai-context-chevron {
+  transition: transform 150ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.ai-context-trigger[aria-expanded='true'] .ai-context-chevron {
   transform: rotate(180deg);
 }
-.ai-fluid .ai-context button:is(:hover, :focus-visible, [aria-expanded='true']) {
-  border-color: var(--dock-line);
-  background: var(--dock-paper);
-  color: var(--dock-accent);
+.ai-context button:is(:hover, :focus-visible, [aria-expanded='true']) {
+  border-color: var(--dock-line, rgba(15, 23, 42, 0.14));
+  background: var(--dock-paper, #ffffff);
+  color: var(--dock-ink, #0f172a);
 }
-.ai-fluid .ai-context :focus-visible {
-  outline: 2px solid var(--dock-accent);
+:global(.ai-dark) .ai-context button:is(:hover, :focus-visible, [aria-expanded='true']) {
+  border-color: var(--dock-line, rgba(148, 163, 184, 0.26));
+  background: var(--dock-paper, #252a37);
+  color: var(--dock-ink, #f8fafc);
+}
+.ai-context :focus-visible {
+  outline: 2px solid var(--dock-accent, var(--ai-theme-via, #2457d6));
   outline-offset: 1px;
 }
-.ai-fluid .ai-context-list {
-  margin-top: 5px;
-  border-radius: 13px;
+:global(.ai-dark) .ai-context :focus-visible {
+  outline-color: var(--ai-theme-mark-dark, #8fb4ff);
+}
+.ai-context-list {
+  margin-top: 6px;
+  border-radius: 12px;
   max-height: min(21dvh, 170px);
   overflow: auto;
   overscroll-behavior: contain;
-  border: 1px solid var(--dock-line);
-  background: var(--dock-paper);
-  padding-inline: 12px;
+  border: 1px solid var(--dock-line, rgba(15, 23, 42, 0.14));
+  background: var(--dock-paper, #ffffff);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
+  padding: 2px 12px;
   overflow-wrap: anywhere;
 }
-.ai-fluid .ai-context-list ol {
+:global(.ai-dark) .ai-context-list {
+  border-color: var(--dock-line, rgba(148, 163, 184, 0.24));
+  background: var(--dock-paper, #1e2432);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.26);
+}
+.ai-context-list ol {
   list-style: none;
   padding: 0;
   margin: 0;
 }
-.ai-fluid .ai-context-list li {
-  padding: 10px 0;
+.ai-context-list li {
+  padding: 9px 0;
   white-space: pre-wrap;
 }
-.ai-fluid .ai-context-list li + li {
-  border-top: 1px solid var(--dock-line);
+.ai-context-list li + li {
+  border-top: 1px solid var(--dock-line, rgba(15, 23, 42, 0.08));
 }
-.ai-fluid .ai-context-list strong {
-  font-weight: 600;
-  display: block;
-  color: var(--dock-ink);
+:global(.ai-dark) .ai-context-list li + li {
+  border-top-color: var(--dock-line, rgba(148, 163, 184, 0.16));
+}
+.ai-context-item-head {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
   margin-bottom: 3px;
 }
-.ai-fluid .ai-context .ai-context-note {
+.ai-context-item-index {
+  flex-shrink: 0;
+  font-size: 10.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.07);
+  color: #475569;
+}
+:global(.ai-dark) .ai-context-item-index {
+  background: rgba(148, 163, 184, 0.18);
+  color: #cbd5e1;
+}
+.ai-context-list strong {
+  font-weight: 600;
+  color: var(--dock-ink, #0f172a);
+}
+:global(.ai-dark) .ai-context-list strong {
+  color: var(--dock-ink, #f8fafc);
+}
+.ai-context-item-answer {
+  color: var(--dock-muted, #475569);
+}
+:global(.ai-dark) .ai-context-item-answer {
+  color: var(--dock-muted, #cbd5e1);
+}
+.ai-context .ai-context-note {
   margin: 8px 0;
 }
 @media (max-width: 600px) {
-  .ai-fluid .ai-context-bar button {
+  .ai-context-bar button {
     min-height: 36px;
-    padding-inline: 5px;
+    padding-inline: 6px;
     gap: 4px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ai-context-bar button,
+  .ai-context-chevron {
+    transition: none;
+  }
+  .ai-context-bar button:active {
+    transform: none;
   }
 }
 </style>

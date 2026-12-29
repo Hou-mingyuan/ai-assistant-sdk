@@ -1,14 +1,16 @@
 <template>
   <div class="ai-prov-panel" :class="{ 'is-dark': isDark }">
-    <!-- Magpie-style provider list + Add provider button -->
+    <!-- Provider list + Add provider button -->
     <div class="ai-prov-bar-head">
       <span class="ai-prov-section-label">
-        {{ isZh ? '供应商列表' : 'Providers' }}
+        <span>{{ isZh ? '供应商列表' : 'Providers' }}</span>
+        <span class="ai-prov-count-badge" aria-hidden="true">{{ providers.length }}</span>
       </span>
       <button
         type="button"
         class="ai-prov-add-btn"
         :class="{ active: showAddPicker }"
+        :aria-expanded="showAddPicker ? 'true' : 'false'"
         @click="showAddPicker = !showAddPicker"
       >
         <AssistantIcon name="plus" :size="12" />
@@ -22,14 +24,17 @@
       :aria-label="isZh ? '已添加供应商' : 'Saved providers'"
     >
       <button
-        v-for="item in providers"
+        v-for="(item, index) in providers"
         :key="item.id"
+        :ref="(el) => setProviderRef(el, index)"
         type="button"
         role="radio"
         class="ai-prov-item"
         :class="{ active: item.id === activeProviderId }"
         :aria-checked="item.id === activeProviderId ? 'true' : 'false'"
+        :tabindex="isProviderFocusable(item.id, index) ? 0 : -1"
         @click="selectProvider(item.id)"
+        @keydown="onProviderKeydown($event, index)"
       >
         <span class="ai-prov-item-dot" aria-hidden="true" />
         <span class="ai-prov-item-name">{{ item.name }}</span>
@@ -62,106 +67,151 @@
 
     <!-- Selected Provider Editor -->
     <div v-if="current" class="ai-prov-editor">
-      <div class="ai-prov-name-row">
-        <label class="ai-prov-name-field">
-          <span class="ai-prov-field-label">{{ isZh ? '供应商名称' : 'Name' }}</span>
-          <input
-            :value="current.name"
-            type="text"
-            class="ai-conn-input"
-            :placeholder="isZh ? '例如 deepseek / my-relay' : 'Provider name'"
-            @input="patchCurrent({ name: ($event.target as HTMLInputElement).value })"
-          />
-        </label>
+      <!-- Structured connection readiness / diagnostic strip -->
+      <div class="ai-prov-diag" :class="`is-${diagTone}`" role="status" aria-live="polite">
+        <AssistantIcon :name="diagIcon" :size="13" class="ai-prov-diag-icon" />
+        <div class="ai-prov-diag-body">
+          <span class="ai-prov-diag-badge">{{ routeModeLabel }}</span>
+          <span class="ai-prov-diag-text">{{ diagSummary }}</span>
+        </div>
         <button
-          v-if="providers.length > 1"
+          v-if="discoveryState === 'error' && !fetchingModels && current.baseUrl.trim()"
           type="button"
-          class="ai-prov-delete-btn"
-          :title="isZh ? '删除该供应商' : 'Delete provider'"
-          :aria-label="isZh ? '删除该供应商' : 'Delete provider'"
-          @click="removeCurrent"
+          class="ai-prov-retry-btn"
+          @click="fetchModelsForCurrent"
         >
-          <AssistantIcon name="trash-2" :size="13" />
+          <AssistantIcon name="rotate-ccw" :size="11" />
+          <span>{{ isZh ? '重试' : 'Retry' }}</span>
         </button>
       </div>
 
-      <div class="ai-prov-field">
-        <span class="ai-prov-field-label">{{ isZh ? '接口协议（Protocol）' : 'Protocol' }}</span>
-        <div
-          class="ai-prov-proto-switch"
-          role="radiogroup"
-          :aria-label="isZh ? '接口协议' : 'Protocol'"
-        >
+      <!-- Group 1: Identity & Protocol -->
+      <div class="ai-prov-group">
+        <div class="ai-prov-name-row">
+          <label class="ai-prov-name-field">
+            <span class="ai-prov-field-label">{{ isZh ? '供应商名称' : 'Name' }}</span>
+            <input
+              :value="current.name"
+              type="text"
+              class="ai-conn-input"
+              :placeholder="isZh ? '例如 deepseek / my-relay' : 'Provider name'"
+              @input="patchCurrent({ name: ($event.target as HTMLInputElement).value })"
+            />
+          </label>
           <button
-            v-for="proto in PROTOCOL_OPTIONS"
-            :key="proto.id"
+            v-if="providers.length > 1"
             type="button"
-            role="radio"
-            class="ai-prov-proto-btn"
-            :class="{ active: current.protocol === proto.id }"
-            :aria-checked="current.protocol === proto.id ? 'true' : 'false'"
-            @click="switchProtocol(proto.id)"
+            class="ai-prov-delete-btn"
+            :title="isZh ? '删除该供应商' : 'Delete provider'"
+            :aria-label="isZh ? '删除该供应商' : 'Delete provider'"
+            @click="removeCurrent"
           >
-            {{ isZh ? proto.labelZh : proto.labelEn }}
+            <AssistantIcon name="trash-2" :size="13" />
           </button>
+        </div>
+
+        <div class="ai-prov-field">
+          <span class="ai-prov-field-label">{{ isZh ? '接口协议（Protocol）' : 'Protocol' }}</span>
+          <div
+            class="ai-prov-proto-switch"
+            role="radiogroup"
+            :aria-label="isZh ? '接口协议' : 'Protocol'"
+          >
+            <button
+              v-for="(proto, index) in PROTOCOL_OPTIONS"
+              :key="proto.id"
+              :ref="(el) => setProtoRef(el, index)"
+              type="button"
+              role="radio"
+              class="ai-prov-proto-btn"
+              :class="{ active: current.protocol === proto.id }"
+              :aria-checked="current.protocol === proto.id ? 'true' : 'false'"
+              :tabindex="current.protocol === proto.id ? 0 : -1"
+              @click="switchProtocol(proto.id)"
+              @keydown="onProtoKeydown($event, index)"
+            >
+              {{ isZh ? proto.labelZh : proto.labelEn }}
+            </button>
+          </div>
         </div>
       </div>
 
-      <label class="ai-prov-field">
-        <span class="ai-prov-field-label">
-          <span>Base URL</span>
-          <em class="ai-prov-field-note">{{ baseUrlHint }}</em>
-        </span>
-        <input
-          :value="current.baseUrl"
-          type="text"
-          class="ai-conn-input"
-          :placeholder="baseUrlPlaceholder"
-          @input="patchCurrent({ baseUrl: ($event.target as HTMLInputElement).value })"
-        />
-      </label>
-
-      <label class="ai-prov-field">
-        <span class="ai-prov-field-label">
-          <span>API Key</span>
-          <em class="ai-prov-field-note">
-            {{ isZh ? '仅存当前浏览器 localStorage' : 'Stored locally in browser' }}
-          </em>
-        </span>
-        <div class="ai-conn-secret-wrap">
+      <!-- Group 2: Endpoint & Credentials -->
+      <div class="ai-prov-group ai-prov-group-divided">
+        <label class="ai-prov-field">
+          <span class="ai-prov-field-label">
+            <span>Base URL</span>
+            <em class="ai-prov-field-note">{{ baseUrlHint }}</em>
+          </span>
           <input
-            :value="current.apiKey"
-            :type="showKey ? 'text' : 'password'"
-            class="ai-conn-input"
-            autocomplete="off"
-            :placeholder="isZh ? '输入供应商 API Key（如 sk-...）' : 'Enter API Key (e.g. sk-...)'"
-            @input="patchCurrent({ apiKey: ($event.target as HTMLInputElement).value })"
+            :value="current.baseUrl"
+            type="text"
+            class="ai-conn-input ai-conn-input-mono"
+            :placeholder="baseUrlPlaceholder"
+            @input="patchCurrent({ baseUrl: ($event.target as HTMLInputElement).value })"
           />
-          <button
-            type="button"
-            class="ai-conn-eye-btn"
-            :aria-label="showKey ? 'Hide API key' : 'Show API key'"
-            @click="showKey = !showKey"
-          >
-            <AssistantIcon :name="showKey ? 'eye-off' : 'eye'" :size="14" />
-          </button>
-        </div>
-      </label>
+        </label>
 
-      <DirectRelayToggle
-        :checked="isProxyChecked"
-        :effective-relay-url="effectiveRelayUrl"
-        :host-base-url="hostBaseUrl"
-        :backend-base-url="backendBaseUrl"
-        :backend-token="backendToken"
-        :is-dark="isDark"
-        :is-zh="isZh"
-        @toggle="onToggleProxy"
-        @update:backend-base-url="emit('update:backendBaseUrl', $event)"
-        @update:backend-token="emit('update:backendToken', $event)"
-      />
+        <label class="ai-prov-field">
+          <span class="ai-prov-field-label">
+            <span class="ai-prov-label-with-pill">
+              <span>API Key</span>
+              <span class="ai-prov-key-pill" :class="hasApiKey ? 'is-set' : 'is-empty'">
+                <AssistantIcon :name="hasApiKey ? 'check' : 'circle'" :size="10" />
+                <span>{{
+                  hasApiKey ? (isZh ? '已填写' : 'Entered') : isZh ? '未填写' : 'Not set'
+                }}</span>
+              </span>
+            </span>
+            <em class="ai-prov-field-note">
+              {{ isZh ? '仅存当前浏览器 localStorage' : 'Stored locally in browser' }}
+            </em>
+          </span>
+          <div class="ai-conn-secret-wrap">
+            <input
+              :value="current.apiKey"
+              :type="showKey ? 'text' : 'password'"
+              class="ai-conn-input ai-conn-input-mono"
+              autocomplete="off"
+              :placeholder="
+                isZh ? '输入供应商 API Key（如 sk-...）' : 'Enter API Key (e.g. sk-...)'
+              "
+              @input="patchCurrent({ apiKey: ($event.target as HTMLInputElement).value })"
+            />
+            <button
+              type="button"
+              class="ai-conn-eye-btn"
+              :aria-pressed="showKey ? 'true' : 'false'"
+              :aria-label="showKey ? 'Hide API key' : 'Show API key'"
+              :title="
+                showKey ? (isZh ? '隐藏密钥' : 'Hide API key') : isZh ? '显示密钥' : 'Show API key'
+              "
+              @click="showKey = !showKey"
+            >
+              <AssistantIcon :name="showKey ? 'eye-off' : 'eye'" :size="14" />
+            </button>
+          </div>
+        </label>
+      </div>
 
-      <div class="ai-prov-models-box">
+      <!-- Group 3: Relay -->
+      <div class="ai-prov-group ai-prov-group-divided">
+        <DirectRelayToggle
+          :checked="isProxyChecked"
+          :effective-relay-url="effectiveRelayUrl"
+          :host-base-url="hostBaseUrl"
+          :backend-base-url="backendBaseUrl"
+          :backend-token="backendToken"
+          :is-dark="isDark"
+          :is-zh="isZh"
+          @toggle="onToggleProxy"
+          @update:backend-base-url="emit('update:backendBaseUrl', $event)"
+          @update:backend-token="emit('update:backendToken', $event)"
+        />
+      </div>
+
+      <!-- Group 4: Models -->
+      <div class="ai-prov-models-box ai-prov-group-divided">
         <div class="ai-prov-models-head">
           <div class="ai-prov-selection">
             <strong>{{ isZh ? '模型列表' : 'Models' }}</strong>
@@ -212,7 +262,7 @@
           <input
             v-model="manualModelInput"
             type="text"
-            class="ai-conn-input ai-prov-model-input"
+            class="ai-conn-input ai-conn-input-mono ai-prov-model-input"
             :placeholder="modelPlaceholder"
             @keydown.enter.prevent="addManualModel"
           />
@@ -255,7 +305,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { type ComponentPublicInstance, computed, ref, watch } from 'vue';
 import AssistantIcon from './AssistantIcon.vue';
 import {
   createCustomProvider,
@@ -315,10 +365,15 @@ function onToggleProxy(checked: boolean) {
 const showAddPicker = ref(false);
 const showKey = ref(false);
 const manualModelInput = ref('');
+const discoveryState = ref<'idle' | 'ok' | 'error'>('idle');
+const discoveryText = ref('');
+const providerRefs = ref<Array<HTMLButtonElement | null>>([]);
+const protoRefs = ref<Array<HTMLButtonElement | null>>([]);
 
 const current = computed(
   () => props.providers.find((p) => p.id === props.activeProviderId) ?? props.providers[0],
 );
+const hasApiKey = computed(() => Boolean(current.value?.apiKey?.trim()));
 const modelCatalog = computed(() =>
   Array.from(
     new Set([...(current.value?.availableModels ?? []), ...(current.value?.models ?? [])]),
@@ -335,9 +390,101 @@ const baseUrlHint = computed(() =>
   protocolBaseUrlHint(current.value?.protocol ?? 'openai', props.isZh),
 );
 
+const routeModeLabel = computed(() =>
+  isProxyChecked.value ? (props.isZh ? '后端转发' : 'Relay') : props.isZh ? '浏览器直连' : 'Direct',
+);
+
+const diagTone = computed<'ok' | 'warn' | 'err' | 'busy'>(() => {
+  if (fetchingModels.value) return 'busy';
+  if (discoveryState.value === 'error') return 'err';
+  if (discoveryState.value === 'ok' && discoveryText.value) return 'ok';
+  if (!current.value) return 'warn';
+  if (isProxyChecked.value && !effectiveRelayUrl.value) return 'warn';
+  if (!current.value.baseUrl.trim() || !current.value.models.length) return 'warn';
+  return 'ok';
+});
+
+const diagIcon = computed(() => {
+  if (diagTone.value === 'busy') return 'zap';
+  if (diagTone.value === 'ok') return 'check';
+  return 'triangle-alert';
+});
+
+const diagSummary = computed(() => {
+  if (fetchingModels.value) {
+    return props.isZh ? '正在检测连接并拉取模型…' : 'Testing connection & fetching models…';
+  }
+  if (discoveryState.value !== 'idle' && discoveryText.value) {
+    return discoveryText.value;
+  }
+  if (!current.value) return '';
+  if (isProxyChecked.value && !effectiveRelayUrl.value) {
+    return props.isZh ? '缺少后端转发地址' : 'Backend relay URL missing';
+  }
+  if (!current.value.baseUrl.trim()) {
+    return props.isZh ? '请先填写 Base URL' : 'Enter Base URL to continue';
+  }
+  if (!current.value.models.length) {
+    return props.isZh ? '请拉取或添加至少 1 个模型' : 'Fetch or add at least 1 model';
+  }
+  const count = current.value.models.length;
+  return props.isZh
+    ? `配置就绪 · 已选 ${count} 个模型`
+    : `Ready · ${count} ${count === 1 ? 'model' : 'models'} selected`;
+});
+
+function setProviderRef(el: Element | ComponentPublicInstance | null, index: number) {
+  providerRefs.value[index] = el instanceof HTMLButtonElement ? el : null;
+}
+
+function setProtoRef(el: Element | ComponentPublicInstance | null, index: number) {
+  protoRefs.value[index] = el instanceof HTMLButtonElement ? el : null;
+}
+
+function isProviderFocusable(id: string, index: number): boolean {
+  const activeIdx = props.providers.findIndex((p) => p.id === props.activeProviderId);
+  return activeIdx >= 0 ? id === props.activeProviderId : index === 0;
+}
+
+function onProviderKeydown(event: KeyboardEvent, index: number) {
+  const total = props.providers.length;
+  if (total <= 1) return;
+  let nextIdx: number | null = null;
+  if (event.key === 'ArrowRight' || event.key === 'ArrowDown') nextIdx = (index + 1) % total;
+  else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp')
+    nextIdx = (index - 1 + total) % total;
+  else if (event.key === 'Home') nextIdx = 0;
+  else if (event.key === 'End') nextIdx = total - 1;
+  if (nextIdx === null) return;
+  event.preventDefault();
+  const next = props.providers[nextIdx];
+  if (!next) return;
+  selectProvider(next.id);
+  providerRefs.value[nextIdx]?.focus();
+}
+
+function onProtoKeydown(event: KeyboardEvent, index: number) {
+  const total = PROTOCOL_OPTIONS.length;
+  let nextIdx: number | null = null;
+  if (event.key === 'ArrowRight') nextIdx = (index + 1) % total;
+  else if (event.key === 'ArrowLeft') nextIdx = (index - 1 + total) % total;
+  else if (event.key === 'ArrowDown') nextIdx = (index + 2) % total;
+  else if (event.key === 'ArrowUp') nextIdx = (index - 2 + total) % total;
+  else if (event.key === 'Home') nextIdx = 0;
+  else if (event.key === 'End') nextIdx = total - 1;
+  if (nextIdx === null) return;
+  event.preventDefault();
+  const next = PROTOCOL_OPTIONS[nextIdx];
+  if (!next) return;
+  switchProtocol(next.id);
+  protoRefs.value[nextIdx]?.focus();
+}
+
 function selectProvider(id: string) {
   emit('update:activeProviderId', id);
   showAddPicker.value = false;
+  discoveryState.value = 'idle';
+  discoveryText.value = '';
   emit('status', { ok: true, text: '' });
 }
 
@@ -385,6 +532,8 @@ function removeCurrent() {
   const remaining = props.providers.filter((p) => p.id !== current.value!.id);
   emit('update:providers', remaining);
   emit('update:activeProviderId', remaining[0].id);
+  discoveryState.value = 'idle';
+  discoveryText.value = '';
   emit('status', { ok: true, text: '' });
 }
 
@@ -414,6 +563,12 @@ function toggleModel(modelId: string) {
   });
 }
 
+function onDiscoveryStatus(ok: boolean, text: string) {
+  discoveryText.value = text;
+  discoveryState.value = !text ? 'idle' : ok ? 'ok' : 'error';
+  emit('status', { ok, text });
+}
+
 const { fetchingModels, fetchModelsForCurrent } = useProviderDiscovery(
   current,
   isProxyChecked,
@@ -421,404 +576,25 @@ const { fetchingModels, fetchModelsForCurrent } = useProviderDiscovery(
   effectiveRelayToken,
   () => props.isZh,
   patchCurrent,
-  (ok, text) => emit('status', { ok, text }),
+  onDiscoveryStatus,
 );
+
 watch(
-  () => current.value?.id,
-  () => {
-    showKey.value = false;
-    manualModelInput.value = '';
+  [
+    () => current.value?.id,
+    () => current.value?.baseUrl,
+    () => current.value?.protocol,
+    () => current.value?.apiKey,
+    isProxyChecked,
+    effectiveRelayUrl,
+  ],
+  ([nextId], [prevId]) => {
+    if (nextId !== prevId) {
+      showKey.value = false;
+      manualModelInput.value = '';
+    }
+    discoveryState.value = 'idle';
+    discoveryText.value = '';
   },
 );
 </script>
-
-<style scoped>
-.ai-prov-panel {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.ai-prov-bar-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-.ai-prov-section-label,
-.ai-prov-field-label {
-  font-size: 11.5px;
-  font-weight: 600;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-}
-.ai-prov-field-note {
-  font-style: normal;
-  font-weight: 400;
-  font-size: 10.5px;
-  color: var(--ai-color-text-tertiary, #64748b);
-}
-.ai-prov-panel.is-dark .ai-prov-field-note {
-  color: #94a3b8;
-}
-.ai-prov-add-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  height: 24px;
-  padding: 0 8px;
-  border-radius: 6px;
-  border: 1px dashed color-mix(in srgb, var(--ai-theme-via, #2457d6) 55%, transparent);
-  background: color-mix(in srgb, var(--ai-theme-via, #2457d6) 7%, transparent);
-  color: var(--ai-theme-mark, #2457d6);
-  font-size: 11px;
-  font-weight: 600;
-  cursor: pointer;
-}
-.ai-prov-panel.is-dark .ai-prov-add-btn {
-  color: var(--ai-theme-mark-dark, #8fb4ff);
-  border-color: color-mix(in srgb, var(--ai-theme-to, #5b8def) 50%, transparent);
-  background: color-mix(in srgb, var(--ai-theme-via, #2457d6) 14%, transparent);
-}
-.ai-prov-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
-}
-.ai-prov-item {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 4px 8px;
-  border-radius: 8px;
-  border: 1px solid rgba(148, 163, 184, 0.3);
-  background: rgba(148, 163, 184, 0.06);
-  color: inherit;
-  font-size: 11.5px;
-  font-weight: 500;
-  cursor: pointer;
-  transition:
-    border-color 0.15s ease,
-    background-color 0.15s ease,
-    color 0.15s ease;
-}
-.ai-prov-item.active {
-  border-color: var(--ai-theme-via, #2457d6);
-  background: color-mix(in srgb, var(--ai-theme-via, #2457d6) 12%, transparent);
-  color: var(--ai-theme-mark, #2457d6);
-  font-weight: 600;
-}
-.ai-prov-panel.is-dark .ai-prov-item.active {
-  border-color: var(--ai-theme-to, #5b8def);
-  background: color-mix(in srgb, var(--ai-theme-via, #2457d6) 22%, transparent);
-  color: var(--ai-theme-mark-dark, #8fb4ff);
-}
-.ai-prov-item-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 999px;
-  background: currentColor;
-  opacity: 0.35;
-}
-.ai-prov-item.active .ai-prov-item-dot {
-  opacity: 1;
-}
-.ai-prov-item-proto {
-  font-size: 9.5px;
-  font-weight: 700;
-  padding: 1px 4px;
-  border-radius: 4px;
-  background: rgba(148, 163, 184, 0.18);
-  opacity: 0.85;
-}
-.ai-prov-picker {
-  padding: 8px;
-  border-radius: 9px;
-  border: 1px solid color-mix(in srgb, var(--ai-theme-via, #2457d6) 26%, transparent);
-  background: color-mix(in srgb, var(--ai-theme-via, #2457d6) 5%, transparent);
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.ai-prov-picker-hint {
-  font-size: 11px;
-  color: var(--ai-color-text-tertiary, #64748b);
-}
-.ai-prov-picker-grid {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
-}
-.ai-conn-preset-pill {
-  border: 1px solid rgba(148, 163, 184, 0.28);
-  background: transparent;
-  color: inherit;
-  font-size: 11px;
-  font-weight: 500;
-  padding: 3px 8px;
-  border-radius: 999px;
-  cursor: pointer;
-}
-.ai-conn-preset-pill:hover,
-.ai-conn-preset-pill.is-custom {
-  border-color: var(--ai-theme-via, #2457d6);
-  color: var(--ai-theme-mark, #2457d6);
-}
-.ai-prov-panel.is-dark .ai-conn-preset-pill:hover,
-.ai-prov-panel.is-dark .ai-conn-preset-pill.is-custom {
-  border-color: var(--ai-theme-to, #5b8def);
-  color: var(--ai-theme-mark-dark, #8fb4ff);
-}
-.ai-prov-editor {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 9px;
-  border-radius: 10px;
-  border: 1px solid rgba(148, 163, 184, 0.22);
-  background: rgba(148, 163, 184, 0.05);
-}
-.ai-prov-name-row {
-  display: flex;
-  align-items: flex-end;
-  gap: 6px;
-}
-.ai-prov-name-field {
-  flex: 1 1 auto;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.ai-prov-delete-btn {
-  width: 30px;
-  height: 30px;
-  flex-shrink: 0;
-  border-radius: 8px;
-  border: 1px solid rgba(239, 68, 68, 0.28);
-  background: rgba(239, 68, 68, 0.06);
-  color: #dc2626;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-.ai-prov-panel.is-dark .ai-prov-delete-btn {
-  color: #f87171;
-}
-.ai-prov-field {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.ai-prov-proto-switch {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 5px;
-}
-.ai-prov-proto-btn {
-  height: 27px;
-  border-radius: 7px;
-  border: 1px solid rgba(148, 163, 184, 0.28);
-  background: transparent;
-  color: inherit;
-  font-size: 11px;
-  font-weight: 600;
-  cursor: pointer;
-}
-.ai-prov-proto-btn.active {
-  border-color: var(--ai-theme-via, #2457d6);
-  background: color-mix(in srgb, var(--ai-theme-via, #2457d6) 12%, transparent);
-  color: var(--ai-theme-mark, #2457d6);
-}
-.ai-prov-panel.is-dark .ai-prov-proto-btn.active {
-  border-color: var(--ai-theme-to, #5b8def);
-  background: color-mix(in srgb, var(--ai-theme-via, #2457d6) 20%, transparent);
-  color: var(--ai-theme-mark-dark, #8fb4ff);
-}
-.ai-conn-input {
-  width: 100%;
-  height: 30px;
-  padding: 0 9px;
-  box-sizing: border-box;
-  border-radius: 8px;
-  border: 1px solid rgba(148, 163, 184, 0.34);
-  background: rgba(255, 255, 255, 0.85);
-  color: inherit;
-  font-size: 12px;
-  outline: none;
-}
-.ai-prov-panel.is-dark .ai-conn-input {
-  background: rgba(15, 23, 42, 0.72);
-  border-color: rgba(148, 163, 184, 0.25);
-}
-.ai-conn-input:focus {
-  border-color: var(--ai-theme-via, #2457d6);
-}
-.ai-conn-secret-wrap {
-  position: relative;
-  display: flex;
-  align-items: center;
-}
-.ai-conn-secret-wrap .ai-conn-input {
-  padding-right: 30px;
-}
-.ai-conn-eye-btn {
-  position: absolute;
-  right: 4px;
-  width: 24px;
-  height: 24px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: inherit;
-  opacity: 0.65;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-.ai-prov-models-box {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.ai-prov-models-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 8px;
-}
-.ai-prov-selection {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 2px 5px;
-  min-width: 0;
-  font-size: 12px;
-  line-height: 22px;
-}
-.ai-prov-selection strong,
-.ai-prov-active-tag,
-.ai-conn-mini-btn {
-  white-space: nowrap;
-}
-.ai-prov-selection-item {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  min-width: 0;
-  max-width: 100%;
-  color: var(--ai-color-text-secondary, currentColor);
-}
-.ai-prov-selection-chip {
-  display: inline-flex;
-  align-items: center;
-  min-width: 0;
-  padding-inline: 7px 1px;
-  border-radius: 7px;
-  background: color-mix(in srgb, var(--ai-theme-via, #2457d6) 8%, transparent);
-  box-shadow:
-    inset 0 0 0 1px color-mix(in srgb, currentColor 9%, transparent),
-    0 1px 3px rgb(15 23 42 / 10%);
-}
-.ai-prov-selection-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.ai-prov-selection-remove {
-  flex: none;
-  width: 20px;
-  height: 22px;
-  padding: 0;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  color: inherit;
-  cursor: pointer;
-}
-.ai-prov-selection-remove:hover,
-.ai-prov-selection-remove:focus-visible {
-  background: color-mix(in srgb, currentColor 10%, transparent);
-}
-.ai-prov-active-tag {
-  font-style: normal;
-  font-size: 10.5px;
-  padding: 1px 6px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--ai-theme-via, #2457d6) 11%, transparent);
-  color: var(--ai-theme-mark, #2457d6);
-}
-.ai-prov-panel.is-dark .ai-prov-active-tag {
-  background: color-mix(in srgb, var(--ai-theme-via, #2457d6) 22%, transparent);
-  color: var(--ai-theme-mark-dark, #8fb4ff);
-}
-.ai-conn-mini-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  border: 1px solid rgba(148, 163, 184, 0.34);
-  background: transparent;
-  color: inherit;
-  font-size: 11px;
-  font-weight: 500;
-  padding: 2px 8px;
-  border-radius: 6px;
-  cursor: pointer;
-}
-.ai-conn-mini-btn:hover:not(:disabled) {
-  border-color: var(--ai-theme-via, #2457d6);
-  color: var(--ai-theme-mark, #2457d6);
-}
-.ai-prov-manual-add {
-  display: flex;
-  gap: 5px;
-}
-.ai-prov-model-input {
-  height: 28px;
-  font-size: 11.5px;
-}
-.ai-prov-add-model-btn {
-  height: 28px;
-  padding: 0 10px;
-  flex-shrink: 0;
-  border-radius: 7px;
-  border: 1px solid rgba(148, 163, 184, 0.34);
-  background: transparent;
-  color: inherit;
-  font-size: 11.5px;
-  font-weight: 600;
-  cursor: pointer;
-}
-.ai-conn-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
-  max-height: 78px;
-  overflow-y: auto;
-}
-.ai-conn-chip-wrap {
-  display: inline-flex;
-  align-items: center;
-  border-radius: 7px;
-  border: 1px solid rgba(148, 163, 184, 0.3);
-  overflow: hidden;
-}
-.ai-conn-chip-wrap.active {
-  border-color: var(--ai-theme-via, #2457d6);
-  background: var(--ai-theme-via, #2457d6);
-  color: #ffffff;
-}
-.ai-conn-chip {
-  gap: 4px;
-  font-size: 11px;
-  padding: 3px 7px;
-  cursor: pointer;
-}
-.ai-prov-empty-hint {
-  margin: 0;
-  font-size: 11px;
-  color: var(--ai-color-text-tertiary, #64748b);
-}
-</style>
