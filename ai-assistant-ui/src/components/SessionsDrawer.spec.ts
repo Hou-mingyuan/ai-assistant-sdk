@@ -54,7 +54,7 @@ describe('SessionsDrawer icons', () => {
   });
 });
 
-describe('SessionsDrawer keyboard navigation, inline delete confirm, and empty recovery', () => {
+describe('SessionsDrawer keyboard navigation, direct delete focus retention, and empty recovery', () => {
   function mountDrawer(locale: 'zh' | 'en' = 'zh') {
     const now = Date.now();
     return mount(SessionsDrawer, {
@@ -176,47 +176,20 @@ describe('SessionsDrawer keyboard navigation, inline delete confirm, and empty r
     }
   });
 
-  it('uses a safe 2-step inline delete confirm with Esc cancel and click-away reset', async () => {
+  it('deletes immediately on delete action while keeping focus inside the drawer', async () => {
     const wrapper = mountDrawer('zh');
     try {
-      const deleteBtn = wrapper.find(
+      const deleteBtn = wrapper.find<HTMLButtonElement>(
         '[data-session-id="session-2"] .ai-sessions-drawer-item-delete',
       );
+      deleteBtn.element.focus();
       await deleteBtn.trigger('click');
       await nextTick();
-
-      // First click enters inline confirmation without emitting delete
-      expect(wrapper.emitted('delete')).toBeUndefined();
-      expect(wrapper.find('[data-session-id="session-2"]').classes()).toContain(
-        'is-confirming-delete',
-      );
-      expect(wrapper.find('.ai-sessions-drawer-confirm-delete').text()).toBe('确认删除');
-
-      // Pressing Esc cancels inline confirmation without closing the drawer
-      await wrapper.find('.ai-sessions-drawer').trigger('keydown', { key: 'Escape' });
-      await nextTick();
-      expect(wrapper.find('.ai-sessions-drawer-confirm-delete').exists()).toBe(false);
-      expect(wrapper.emitted('delete')).toBeUndefined();
-      expect(wrapper.emitted('close')).toBeUndefined();
-
-      // Trigger delete again, then click elsewhere on drawer surface to auto-reset
-      await wrapper
-        .find('[data-session-id="session-2"] .ai-sessions-drawer-item-delete')
-        .trigger('click');
-      await nextTick();
-      expect(wrapper.find('.ai-sessions-drawer-confirm-delete').exists()).toBe(true);
-      await wrapper.find('.ai-sessions-drawer').trigger('click');
-      await nextTick();
-      expect(wrapper.find('.ai-sessions-drawer-confirm-delete').exists()).toBe(false);
-      expect(wrapper.emitted('delete')).toBeUndefined();
-
-      // Trigger delete and confirm
-      await wrapper
-        .find('[data-session-id="session-2"] .ai-sessions-drawer-item-delete')
-        .trigger('click');
-      await nextTick();
-      await wrapper.find('.ai-sessions-drawer-confirm-delete').trigger('click');
       expect(wrapper.emitted('delete')?.[0]).toEqual(['session-2']);
+      expect(wrapper.emitted('close')).toBeUndefined();
+      expect(wrapper.find('.ai-sessions-drawer').element.contains(document.activeElement)).toBe(
+        true,
+      );
     } finally {
       wrapper.unmount();
     }

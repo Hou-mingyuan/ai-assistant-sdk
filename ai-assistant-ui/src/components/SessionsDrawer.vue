@@ -19,7 +19,7 @@
           :aria-labelledby="titleId"
           @keydown.tab="trapTab"
           @keydown="onDrawerKeydown"
-          @click.stop="onDrawerSurfaceClick"
+          @click.stop
         >
           <div class="ai-personalize-head">
             <h2 :id="titleId" class="ai-personalize-title">
@@ -108,7 +108,6 @@
                   'is-active': s.id === activeId,
                   'is-highlighted': highlightedId === s.id && !editingId,
                   'is-editing': editingId === s.id,
-                  'is-confirming-delete': confirmDeleteId === s.id,
                 }"
                 @mouseenter="onRowHover(s.id)"
               >
@@ -155,67 +154,36 @@
                   />
                 </form>
                 <div class="ai-sessions-drawer-item-actions" @click.stop>
-                  <template v-if="confirmDeleteId === s.id">
-                    <div
-                      class="ai-sessions-drawer-delete-confirm"
-                      role="group"
-                      :aria-label="
-                        drawerCopy.confirmDeleteAria(s.title || t.newSession || 'New chat')
-                      "
-                    >
-                      <button
-                        ref="confirmDeleteBtnRef"
-                        type="button"
-                        class="ai-sessions-drawer-confirm-delete"
-                        :aria-label="
-                          drawerCopy.confirmDeleteAria(s.title || t.newSession || 'New chat')
-                        "
-                        @click.stop="confirmDelete(s.id)"
-                      >
-                        {{ drawerCopy.confirmDelete }}
-                      </button>
-                      <button
-                        type="button"
-                        class="ai-sessions-drawer-confirm-cancel"
-                        :aria-label="drawerCopy.cancelDelete"
-                        @click.stop="cancelDelete"
-                      >
-                        {{ drawerCopy.cancelDelete }}
-                      </button>
-                    </div>
-                  </template>
-                  <template v-else>
-                    <button
-                      type="button"
-                      class="ai-sessions-drawer-item-act"
-                      :class="{ active: s.pinned }"
-                      :title="t.sessionsDrawerPin || 'Pin'"
-                      :aria-label="t.sessionsDrawerPin || 'Pin'"
-                      :aria-pressed="s.pinned ? 'true' : 'false'"
-                      @click.stop="changeSession('toggle-pin', s.id)"
-                    >
-                      <AssistantIcon name="star" :size="15" />
-                    </button>
-                    <button
-                      type="button"
-                      class="ai-sessions-drawer-item-act"
-                      :title="t.sessionsDrawerRename || 'Rename'"
-                      :aria-label="t.sessionsDrawerRename || 'Rename'"
-                      @click.stop="startRename(s, $event)"
-                    >
-                      <AssistantIcon name="pencil" :size="15" />
-                    </button>
-                    <button
-                      v-if="sessions.length > 1"
-                      type="button"
-                      class="ai-sessions-drawer-item-act ai-sessions-drawer-item-delete"
-                      :title="t.closeSession || 'Delete'"
-                      :aria-label="t.closeSession || 'Delete'"
-                      @click.stop="requestDelete(s.id, $event)"
-                    >
-                      <AssistantIcon name="x" :size="15" />
-                    </button>
-                  </template>
+                  <button
+                    type="button"
+                    class="ai-sessions-drawer-item-act"
+                    :class="{ active: s.pinned }"
+                    :title="t.sessionsDrawerPin || 'Pin'"
+                    :aria-label="t.sessionsDrawerPin || 'Pin'"
+                    :aria-pressed="s.pinned ? 'true' : 'false'"
+                    @click.stop="changeSession('toggle-pin', s.id)"
+                  >
+                    <AssistantIcon name="star" :size="15" />
+                  </button>
+                  <button
+                    type="button"
+                    class="ai-sessions-drawer-item-act"
+                    :title="t.sessionsDrawerRename || 'Rename'"
+                    :aria-label="t.sessionsDrawerRename || 'Rename'"
+                    @click.stop="startRename(s, $event)"
+                  >
+                    <AssistantIcon name="pencil" :size="15" />
+                  </button>
+                  <button
+                    v-if="sessions.length > 1"
+                    type="button"
+                    class="ai-sessions-drawer-item-act ai-sessions-drawer-item-delete"
+                    :title="t.closeSession || 'Delete'"
+                    :aria-label="t.closeSession || 'Delete'"
+                    @click.stop="changeSession('delete', s.id)"
+                  >
+                    <AssistantIcon name="x" :size="15" />
+                  </button>
                 </div>
                 <!-- K39: matched-message snippets shown under each session
                      when filterText is active and message bodies contain it.
@@ -262,8 +230,7 @@
               <kbd>Enter</kbd> {{ drawerCopy.openHint }}
             </span>
             <span class="ai-sessions-drawer-kbd-hint">
-              <kbd>Esc</kbd>
-              {{ confirmDeleteId ? drawerCopy.cancelDeleteHint : drawerCopy.closeHint }}
+              <kbd>Esc</kbd> {{ drawerCopy.closeHint }}
             </span>
           </div>
         </div>
@@ -306,62 +273,42 @@ const DRAWER_COPY: Record<
     clearSearch: string;
     clearSearchAria: string;
     emptyNoSessions: string;
-    confirmDelete: string;
-    confirmDeleteAria: (title: string) => string;
-    cancelDelete: string;
     navHint: string;
     openHint: string;
     closeHint: string;
-    cancelDeleteHint: string;
   }
 > = {
   zh: {
     clearSearch: '清空搜索',
     clearSearchAria: '清空搜索关键词',
     emptyNoSessions: '暂无会话',
-    confirmDelete: '确认删除',
-    confirmDeleteAria: (title) => `确认删除「${title}」`,
-    cancelDelete: '取消',
     navHint: '导航',
     openHint: '打开',
     closeHint: '关闭',
-    cancelDeleteHint: '取消删除',
   },
   en: {
     clearSearch: 'Clear search',
     clearSearchAria: 'Clear search filter',
     emptyNoSessions: 'No sessions yet.',
-    confirmDelete: 'Delete',
-    confirmDeleteAria: (title) => `Confirm delete ${title}`,
-    cancelDelete: 'Cancel',
     navHint: 'Navigate',
     openHint: 'Open',
     closeHint: 'Close',
-    cancelDeleteHint: 'Cancel delete',
   },
   ja: {
     clearSearch: '検索をクリア',
     clearSearchAria: '検索条件をクリア',
     emptyNoSessions: 'セッションがありません。',
-    confirmDelete: '削除する',
-    confirmDeleteAria: (title) => `「${title}」を削除確定`,
-    cancelDelete: 'キャンセル',
     navHint: '移動',
     openHint: '開く',
     closeHint: '閉じる',
-    cancelDeleteHint: '削除を取消',
   },
   ko: {
     clearSearch: '검색 지우기',
     clearSearchAria: '검색어 지우기',
     emptyNoSessions: '세션이 없습니다.',
-    confirmDelete: '삭제',
-    confirmDeleteAria: (title) => `${title} 삭제 확인`,
-    cancelDelete: '취소',
     navHint: '이동',
     openHint: '열기',
     closeHint: '닫기',
-    cancelDeleteHint: '삭제 취소',
   },
 };
 
@@ -382,7 +329,6 @@ const search = ref<HTMLInputElement>();
 const listRef = ref<HTMLElement>();
 const { dialog, trapTab } = useDialogFocus(search);
 let renameButton: HTMLElement | null = null;
-let deleteTriggerButton: HTMLElement | null = null;
 
 /**
  * K39: feeds the live filterText into the cross-session search composable.
@@ -398,8 +344,6 @@ const crossSearch = useCrossSessionSearch({
 const editingId = ref<string | null>(null);
 const editingTitle = ref('');
 const renameInputRef = ref<HTMLInputElement | HTMLInputElement[] | null>(null);
-const confirmDeleteId = ref<string | null>(null);
-const confirmDeleteBtnRef = ref<HTMLButtonElement | HTMLButtonElement[] | null>(null);
 const highlightedId = ref<string | null>(null);
 
 interface SessionGroup {
@@ -456,8 +400,6 @@ watch(
   (isOpen) => {
     editingId.value = null;
     editingTitle.value = '';
-    confirmDeleteId.value = null;
-    deleteTriggerButton = null;
     if (isOpen) {
       const hasActive = flatItems.value.some((s) => s.id === props.activeId);
       highlightedId.value = hasActive ? props.activeId : (flatItems.value[0]?.id ?? null);
@@ -467,10 +409,6 @@ watch(
 );
 
 watch(flatItems, (items) => {
-  if (confirmDeleteId.value && !items.some((s) => s.id === confirmDeleteId.value)) {
-    confirmDeleteId.value = null;
-    deleteTriggerButton = null;
-  }
   if (items.length === 0) {
     highlightedId.value = null;
     return;
@@ -480,19 +418,12 @@ watch(flatItems, (items) => {
   }
 });
 
-watch(filterText, () => {
-  confirmDeleteId.value = null;
-  deleteTriggerButton = null;
-});
-
 function onPickMessage(sessionId: string, msgIndex: number) {
-  confirmDeleteId.value = null;
   emit('pick-message', sessionId, msgIndex);
   emit('close');
 }
 
 function onPick(id: string) {
-  confirmDeleteId.value = null;
   emit('pick', id);
   emit('close');
 }
@@ -505,25 +436,14 @@ function onRowFocus(id: string) {
   if (!editingId.value) highlightedId.value = id;
 }
 
-function onDrawerSurfaceClick() {
-  if (confirmDeleteId.value) {
-    confirmDeleteId.value = null;
-    deleteTriggerButton = null;
-  }
-}
-
 function clearSearch() {
   filterText.value = '';
-  confirmDeleteId.value = null;
-  deleteTriggerButton = null;
   void nextTick(() => {
     search.value?.focus({ preventScroll: true });
   });
 }
 
 function startRename(s: SessionEntry, event: MouseEvent) {
-  confirmDeleteId.value = null;
-  deleteTriggerButton = null;
   renameButton = event.currentTarget as HTMLElement;
   editingId.value = s.id;
   editingTitle.value = s.title || '';
@@ -547,36 +467,6 @@ function cancelRename(event: KeyboardEvent) {
   renameButton = null;
 }
 
-function requestDelete(id: string, event: MouseEvent) {
-  editingId.value = null;
-  editingTitle.value = '';
-  deleteTriggerButton = event.currentTarget as HTMLElement;
-  confirmDeleteId.value = id;
-  highlightedId.value = id;
-  void nextTick(() => {
-    const refEl = confirmDeleteBtnRef.value;
-    const el = Array.isArray(refEl) ? refEl[0] : refEl;
-    el?.focus({ preventScroll: true });
-  });
-}
-
-function cancelDelete() {
-  const origin = deleteTriggerButton;
-  confirmDeleteId.value = null;
-  deleteTriggerButton = null;
-  void nextTick(() => {
-    if (origin?.isConnected) origin.focus({ preventScroll: true });
-    else search.value?.focus({ preventScroll: true });
-  });
-}
-
-function confirmDelete(id: string) {
-  confirmDeleteId.value = null;
-  deleteTriggerButton = null;
-  emit('delete', id);
-  restoreAfterUpdate();
-}
-
 function findRowElement(id: string): HTMLElement | null {
   if (!listRef.value) return null;
   const rows = listRef.value.querySelectorAll<HTMLElement>('.ai-sessions-drawer-item');
@@ -589,8 +479,6 @@ function findRowElement(id: string): HTMLElement | null {
 function moveHighlight(step: 1 | -1, syncListFocus: boolean) {
   const items = flatItems.value;
   if (items.length === 0) return;
-  confirmDeleteId.value = null;
-  deleteTriggerButton = null;
   const currentIndex = items.findIndex((s) => s.id === highlightedId.value);
   const nextIndex =
     currentIndex < 0
@@ -618,10 +506,6 @@ function onDrawerKeydown(event: KeyboardEvent) {
   if (event.key === 'Escape') {
     event.preventDefault();
     event.stopPropagation();
-    if (confirmDeleteId.value) {
-      cancelDelete();
-      return;
-    }
     emit('close');
     return;
   }
@@ -639,7 +523,6 @@ function onDrawerKeydown(event: KeyboardEvent) {
   }
 
   if (event.key === 'Enter') {
-    if (confirmDeleteId.value) return;
     const target = event.target as HTMLElement | null;
     if (target !== search.value && target !== dialog.value) return;
     const targetId = highlightedId.value;
@@ -660,8 +543,6 @@ function restoreAfterUpdate(preferred?: HTMLElement | null) {
 }
 
 function changeSession(action: 'toggle-pin' | 'delete', id: string) {
-  confirmDeleteId.value = null;
-  deleteTriggerButton = null;
   if (action === 'delete') emit('delete', id);
   else emit('toggle-pin', id);
   restoreAfterUpdate();

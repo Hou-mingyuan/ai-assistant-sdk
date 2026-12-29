@@ -4434,6 +4434,39 @@
   color: var(--ai-color-text-secondary);
 }
 
+/* Keep the idle composer-only empty state compact (< 260px total panel height) */
+.ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-body-idle .ai-empty {
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 0;
+  margin: 0;
+  padding: 6px 14px 2px;
+}
+
+.ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper
+  .ai-body-idle
+  .ai-empty-brand-badge {
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  animation: none;
+}
+
+.ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-body-idle .ai-empty-brand-icon {
+  width: 13px;
+  height: 13px;
+}
+
+.ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper
+  .ai-body-idle
+  .ai-empty
+  .ai-empty-greeting {
+  font-size: 13px;
+  line-height: 1.3;
+}
+
 .ai-assistant-wrapper.ai-assistant-wrapper.ai-assistant-wrapper .ai-empty-featured {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
