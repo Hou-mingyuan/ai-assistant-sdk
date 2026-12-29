@@ -122,3 +122,192 @@ describe('FormAutoFillDialog accessibility labels', () => {
     wrapper.unmount();
   });
 });
+
+describe('FormAutoFillDialog Propose-Then-Apply review UX and keyboard flow', () => {
+  it('submits selected fields with Ctrl+Enter / Cmd+Enter and guards blocked contexts', async () => {
+    const dateEl = document.createElement('input');
+    dateEl.type = 'date';
+    const dateField = {
+      ...field,
+      id: 'start-date',
+      el: dateEl,
+      els: [dateEl],
+      type: 'date' as const,
+      labels: ['Start date'],
+    };
+    const selectEl = document.createElement('select');
+    selectEl.innerHTML = '<option value="a">Alpha</option><option value="b">Beta</option>';
+    const choiceField = {
+      ...field,
+      id: 'plan',
+      el: selectEl,
+      els: [selectEl],
+      type: 'select' as const,
+      labels: ['Plan'],
+      options: [
+        { value: 'a', label: 'Alpha', disabled: false },
+        { value: 'b', label: 'Beta', disabled: false },
+      ],
+    };
+    const wrapper = mountDialog({
+      formFillDialogTitle: '核对后填入表单',
+      formFillCancel: '取消',
+    });
+    try {
+      await wrapper.setProps({
+        matches: [
+          {
+            pair: { key: 'Start date', value: '2026-05-01', raw: 'Start date: 2026-05-01' },
+            field: dateField,
+            confidence: 95,
+            strategy: 'exact',
+            matchedLabel: 'Start date',
+          },
+          {
+            pair: { key: 'Plan', value: 'Alpha', raw: 'Plan: Alpha' },
+            field: choiceField,
+            confidence: 92,
+            strategy: 'exact',
+            matchedLabel: 'Plan',
+          },
+        ],
+        availableFields: [dateField, choiceField],
+        selectedIndices: new Set([0, 1]),
+      });
+
+      const dialog = document.body.querySelector<HTMLElement>('.ai-form-fill-dialog')!;
+      const editor = document.body.querySelector<HTMLInputElement>('.ai-form-fill-editor')!;
+      const picker = document.body.querySelector<HTMLSelectElement>('.ai-form-fill-field-picker')!;
+      const details = document.body.querySelector<HTMLDetailsElement>('details.ai-choice-options')!;
+
+      // Ctrl+Enter on draft input submits
+      editor.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true }),
+      );
+      expect(wrapper.emitted('confirm')).toHaveLength(1);
+
+      // Cmd+Enter on dialog submits
+      dialog.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Enter', metaKey: true, bubbles: true }),
+      );
+      expect(wrapper.emitted('confirm')).toHaveLength(2);
+
+      // Guarded while focused on <select> field picker
+      picker.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true }),
+      );
+      expect(wrapper.emitted('confirm')).toHaveLength(2);
+
+      // Guarded inside an open choice picker dropdown
+      details.open = true;
+      details.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true }),
+      );
+      expect(wrapper.emitted('confirm')).toHaveLength(2);
+      details.open = false;
+
+      // Guarded during IME composition
+      const imeEvent = new KeyboardEvent('keydown', {
+        key: 'Enter',
+        ctrlKey: true,
+        bubbles: true,
+      });
+      Object.defineProperty(imeEvent, 'isComposing', { value: true });
+      editor.dispatchEvent(imeEvent);
+      expect(wrapper.emitted('confirm')).toHaveLength(2);
+
+      // Guarded when llmLoading is true
+      await wrapper.setProps({ llmLoading: true });
+      editor.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true }),
+      );
+      expect(wrapper.emitted('confirm')).toHaveLength(2);
+
+      // Guarded when nothing is selected
+      await wrapper.setProps({ llmLoading: false, selectedIndices: new Set<number>() });
+      editor.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true }),
+      );
+      expect(wrapper.emitted('confirm')).toHaveLength(2);
+
+      // Esc closes cleanly
+      dialog.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      expect(wrapper.emitted('close')).toHaveLength(1);
+    } finally {
+      wrapper.unmount();
+    }
+  });
+
+  it('renders semantic confidence labels, selected count readout, overwrite cue, and keyboard hints', async () => {
+    const existingField = {
+      ...field,
+      id: 'city',
+      labels: ['City'],
+      currentValue: 'Beijing',
+    } satisfies FormField;
+    const lowField = {
+      ...field,
+      id: 'note',
+      labels: ['Note'],
+      currentValue: '',
+    } satisfies FormField;
+    const wrapper = mountDialog({
+      formFillDialogTitle: '核对后填入表单',
+      formFillCancel: '取消',
+    });
+    try {
+      await wrapper.setProps({
+        matches: [
+          {
+            pair: { key: 'Name', value: 'Ada', raw: 'Name: Ada' },
+            field,
+            confidence: 96,
+            strategy: 'exact',
+            matchedLabel: 'Name',
+          },
+          {
+            pair: { key: 'City', value: 'Shanghai', raw: 'City: Shanghai' },
+            field: existingField,
+            confidence: 65,
+            strategy: 'fuzzy',
+            matchedLabel: 'City',
+          },
+          {
+            pair: { key: 'Note', value: 'Urgent', raw: 'Note: Urgent' },
+            field: lowField,
+            confidence: 35,
+            strategy: 'fuzzy',
+            matchedLabel: 'Note',
+          },
+        ],
+        availableFields: [field, existingField, lowField],
+        selectedIndices: new Set([0, 1]),
+      });
+
+      const badges = Array.from(document.body.querySelectorAll('.ai-form-fill-conf-badge'));
+      expect(badges).toHaveLength(3);
+      expect(badges[0].textContent).toContain('96%');
+      expect(badges[0].textContent).toContain('高');
+      expect(badges[1].textContent).toContain('65%');
+      expect(badges[1].textContent).toContain('中');
+      expect(badges[2].textContent).toContain('35%');
+      expect(badges[2].textContent).toContain('低');
+
+      expect(document.body.querySelector('.ai-form-fill-footer-count')?.textContent).toContain(
+        '已选 2 / 3 项',
+      );
+      const kbds = Array.from(document.body.querySelectorAll('.ai-form-fill-footer kbd')).map(
+        (el) => el.textContent,
+      );
+      expect(kbds).toEqual(['Ctrl+Enter', 'Esc']);
+      expect(document.body.querySelector('.ai-form-fill-current-value.is-overwriting')).not.toBe(
+        null,
+      );
+      expect(document.body.querySelector('.ai-form-fill-overwrite-tag')?.textContent).toContain(
+        '将覆盖',
+      );
+    } finally {
+      wrapper.unmount();
+    }
+  });
+});

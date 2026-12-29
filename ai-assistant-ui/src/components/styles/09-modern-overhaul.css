@@ -1224,56 +1224,113 @@
  *   特点：按时间桶分组（今天/昨天/本周/更早），support filter
  * ════════════════════════════════════════════════════════════════ */
 .ai-personalize-overlay .ai-sessions-drawer {
-  width: min(560px, calc(100vw - 32px));
-  max-width: 560px;
-  max-height: 70vh;
+  width: min(540px, calc(100vw - 32px));
+  max-width: 540px;
+  max-height: 74vh;
   display: flex;
   flex-direction: column;
 }
 .ai-personalize-overlay .ai-sessions-drawer-count {
   font-size: 12px;
-  font-weight: 500;
-  color: var(--ai-text-muted, #64748b);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--ai-color-text-secondary, #525252);
   margin-left: 6px;
 }
 .ai-personalize-overlay .ai-sessions-drawer-search {
-  margin: 4px 0 8px;
+  margin: 6px 0 10px;
   position: relative;
+}
+.ai-personalize-overlay .ai-sessions-drawer-search-icon {
+  position: absolute;
+  left: 11px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ai-color-text-secondary, #525252);
+  pointer-events: none;
 }
 .ai-personalize-overlay .ai-sessions-drawer-input {
   width: 100%;
-  padding: 7px 12px;
-  padding-right: 78px;
+  padding: 8px 12px 8px 34px;
   font-size: 13px;
-  border: 1px solid var(--ai-border, rgba(17, 17, 17, 0.12));
-  border-radius: 6px;
+  border: 1px solid var(--ai-border, rgba(17, 17, 17, 0.14));
+  border-radius: 10px;
   outline: none;
   background: var(--ai-bg, #ffffff);
-  color: var(--ai-text, #1f2433);
+  color: var(--ai-text, #171717);
   box-sizing: border-box;
+  transition:
+    border-color 140ms cubic-bezier(0.23, 1, 0.32, 1),
+    box-shadow 140ms cubic-bezier(0.23, 1, 0.32, 1),
+    background-color 140ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.ai-personalize-overlay .ai-sessions-drawer-input.has-clear {
+  padding-right: 108px;
 }
 .ai-personalize-overlay .ai-sessions-drawer-input:focus {
   border-color: var(--ai-gradient-1, #171717);
-  box-shadow: 0 0 0 2px rgba(17, 17, 17, 0.18);
+  box-shadow: 0 0 0 2px rgba(17, 17, 17, 0.14);
 }
-/* K39: cross-session search count badge inside the sticky search input. */
-.ai-personalize-overlay .ai-sessions-drawer-search-count {
+.ai-personalize-overlay .ai-sessions-drawer-search-end {
   position: absolute;
   right: 8px;
   top: 50%;
   transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+/* K39: cross-session search count badge inside the sticky search input. */
+.ai-personalize-overlay .ai-sessions-drawer-search-count {
+  display: inline-flex;
+  align-items: center;
   padding: 2px 8px;
   font-size: 11px;
   font-weight: 600;
   color: #262626;
-  background: rgba(17, 17, 17, 0.1);
-  border-radius: 10px;
+  background: rgba(17, 17, 17, 0.08);
+  border-radius: 999px;
   font-variant-numeric: tabular-nums;
   pointer-events: none;
 }
 .ai-personalize-overlay.ai-dark .ai-sessions-drawer-search-count {
   color: #f5f5f5;
   background: rgba(255, 255, 255, 0.12);
+}
+.ai-personalize-overlay .ai-sessions-drawer-search-clear {
+  width: 22px;
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: rgba(17, 17, 17, 0.07);
+  color: #525252;
+  cursor: pointer;
+  transition:
+    background-color 120ms cubic-bezier(0.23, 1, 0.32, 1),
+    color 120ms cubic-bezier(0.23, 1, 0.32, 1),
+    transform 120ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.ai-personalize-overlay .ai-sessions-drawer-search-clear:hover {
+  background: rgba(17, 17, 17, 0.14);
+  color: #171717;
+}
+.ai-personalize-overlay .ai-sessions-drawer-search-clear:active {
+  transform: scale(0.94);
+}
+.ai-personalize-overlay.ai-dark .ai-sessions-drawer-search-clear {
+  background: rgba(255, 255, 255, 0.1);
+  color: #d4d4d4;
+}
+.ai-personalize-overlay.ai-dark .ai-sessions-drawer-search-clear:hover {
+  background: rgba(255, 255, 255, 0.18);
+  color: #fafafa;
 }
 /* K39: per-session match list rendered below the session item meta. */
 .ai-personalize-overlay .ai-sessions-drawer-match-list {
@@ -1362,10 +1419,67 @@
   }
 }
 .ai-personalize-overlay .ai-sessions-drawer-empty {
-  padding: 20px 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 28px 16px;
   text-align: center;
   font-size: 13px;
-  color: var(--ai-text-muted, #64748b);
+  color: #525252;
+}
+.ai-personalize-overlay.ai-dark .ai-sessions-drawer-empty {
+  color: #a3a3a3;
+}
+.ai-personalize-overlay .ai-sessions-drawer-empty-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: rgba(17, 17, 17, 0.05);
+  color: #525252;
+}
+.ai-personalize-overlay.ai-dark .ai-sessions-drawer-empty-icon {
+  background: rgba(255, 255, 255, 0.08);
+  color: #d4d4d4;
+}
+.ai-personalize-overlay .ai-sessions-drawer-empty-text {
+  margin: 0;
+  line-height: 1.5;
+}
+.ai-personalize-overlay .ai-sessions-drawer-clear-btn {
+  margin-top: 2px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(17, 17, 17, 0.16);
+  background: #ffffff;
+  color: #171717;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background-color 140ms cubic-bezier(0.23, 1, 0.32, 1),
+    border-color 140ms cubic-bezier(0.23, 1, 0.32, 1),
+    transform 120ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.ai-personalize-overlay .ai-sessions-drawer-clear-btn:hover {
+  background: #f5f5f5;
+  border-color: rgba(17, 17, 17, 0.3);
+}
+.ai-personalize-overlay .ai-sessions-drawer-clear-btn:active {
+  transform: scale(0.97);
+}
+.ai-personalize-overlay.ai-dark .ai-sessions-drawer-clear-btn {
+  border-color: rgba(255, 255, 255, 0.2);
+  background: #262626;
+  color: #fafafa;
+}
+.ai-personalize-overlay.ai-dark .ai-sessions-drawer-clear-btn:hover {
+  background: #333333;
+  border-color: rgba(255, 255, 255, 0.34);
 }
 .ai-personalize-overlay .ai-sessions-drawer-list {
   flex: 1 1 auto;
@@ -1376,34 +1490,41 @@
   padding-right: 4px;
 }
 .ai-personalize-overlay .ai-sessions-drawer-group-title {
-  font-size: 10px;
+  font-size: 10.5px;
   font-weight: 700;
-  letter-spacing: 0.6px;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: var(--ai-text-muted, #64748b);
+  color: #525252;
   margin: 4px 0;
-  padding-bottom: 2px;
-  border-bottom: 1px dashed var(--ai-border, rgba(17, 17, 17, 0.1));
+  padding-bottom: 3px;
+  border-bottom: 1px solid rgba(17, 17, 17, 0.08);
 }
 .ai-personalize-overlay .ai-sessions-drawer-item {
   position: relative;
   display: flex;
-  align-items: stretch;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 0;
   background: transparent;
   border: 1px solid transparent;
-  border-radius: 6px;
+  border-radius: 10px;
   transition:
-    background-color 0.12s ease,
-    border-color 0.12s ease;
+    background-color 130ms cubic-bezier(0.23, 1, 0.32, 1),
+    border-color 130ms cubic-bezier(0.23, 1, 0.32, 1),
+    box-shadow 130ms cubic-bezier(0.23, 1, 0.32, 1);
 }
-.ai-personalize-overlay .ai-sessions-drawer-item:hover {
-  background: linear-gradient(135deg, rgba(17, 17, 17, 0.06), rgba(64, 64, 64, 0.03));
-  border-color: rgba(17, 17, 17, 0.2);
+.ai-personalize-overlay .ai-sessions-drawer-item:hover,
+.ai-personalize-overlay .ai-sessions-drawer-item.is-highlighted {
+  background: rgba(17, 17, 17, 0.045);
+  border-color: rgba(17, 17, 17, 0.14);
 }
 .ai-personalize-overlay .ai-sessions-drawer-item.is-active {
-  background: linear-gradient(135deg, rgba(17, 17, 17, 0.16), rgba(64, 64, 64, 0.08));
-  border-color: var(--ai-gradient-1, #171717);
+  background: rgba(17, 17, 17, 0.075);
+  border-color: rgba(17, 17, 17, 0.24);
+}
+.ai-personalize-overlay .ai-sessions-drawer-item.is-confirming-delete {
+  background: #fef2f2;
+  border-color: rgba(185, 28, 28, 0.34);
 }
 .ai-personalize-overlay .ai-sessions-drawer-item-main {
   flex: 1 1 auto;
@@ -1411,14 +1532,19 @@
   flex-direction: column;
   align-items: flex-start;
   gap: 2px;
-  padding: 8px 10px;
+  padding: 8px 10px 8px 14px;
   text-align: left;
   background: transparent;
   border: 0;
+  border-radius: 9px;
   cursor: pointer;
   font-size: 13px;
-  color: var(--ai-text, #1f2433);
+  color: #171717;
   min-width: 0;
+  transition: transform 120ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.ai-personalize-overlay .ai-sessions-drawer-item-main:active {
+  transform: scale(0.99);
 }
 .ai-personalize-overlay .ai-sessions-drawer-item-edit {
   flex: 1 1 auto;
@@ -1426,11 +1552,11 @@
 }
 .ai-personalize-overlay .ai-sessions-drawer-rename-input {
   width: 100%;
-  padding: 4px 8px;
-  border: 1px solid var(--ai-gradient-1, #171717);
-  border-radius: 5px;
-  background: var(--ai-bg, #ffffff);
-  color: var(--ai-text, #1f2433);
+  padding: 5px 8px;
+  border: 1px solid #171717;
+  border-radius: 6px;
+  background: #ffffff;
+  color: #171717;
   font-size: 13px;
   outline: none;
   box-sizing: border-box;
@@ -1446,67 +1572,205 @@
 .ai-personalize-overlay .ai-sessions-drawer-item-pin {
   display: inline-block;
   margin-right: 4px;
-  color: #f59e0b;
+  color: #b45309;
   font-size: 11px;
   vertical-align: 1px;
 }
 .ai-personalize-overlay .ai-sessions-drawer-item-meta {
-  font-size: 11px;
-  color: var(--ai-text-muted, #64748b);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  color: #525252;
+  font-variant-numeric: tabular-nums;
+}
+.ai-personalize-overlay .ai-sessions-drawer-item-time,
+.ai-personalize-overlay .ai-sessions-drawer-item-msgs {
   font-variant-numeric: tabular-nums;
 }
 .ai-personalize-overlay .ai-sessions-drawer-item-actions {
   display: flex;
   align-items: center;
   gap: 2px;
-  padding: 6px 6px 6px 0;
+  padding: 4px 6px 4px 0;
   opacity: 0;
-  transition: opacity 0.12s ease;
+  transition: opacity 120ms cubic-bezier(0.23, 1, 0.32, 1);
 }
 .ai-personalize-overlay .ai-sessions-drawer-item:hover .ai-sessions-drawer-item-actions,
+.ai-personalize-overlay .ai-sessions-drawer-item.is-highlighted .ai-sessions-drawer-item-actions,
+.ai-personalize-overlay .ai-sessions-drawer-item.is-active .ai-sessions-drawer-item-actions,
 .ai-personalize-overlay .ai-sessions-drawer-item.is-editing .ai-sessions-drawer-item-actions,
+.ai-personalize-overlay
+  .ai-sessions-drawer-item.is-confirming-delete
+  .ai-sessions-drawer-item-actions,
 .ai-personalize-overlay .ai-sessions-drawer-item-actions:focus-within {
   opacity: 1;
 }
 .ai-personalize-overlay .ai-sessions-drawer-item-act {
-  width: 24px;
-  height: 24px;
+  width: 26px;
+  height: 26px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   background: transparent;
   border: 0;
-  border-radius: 4px;
-  color: var(--ai-text-muted, #64748b);
+  border-radius: 6px;
+  color: #525252;
   font-size: 13px;
   cursor: pointer;
   transition:
-    background-color 0.12s ease,
-    color 0.12s ease;
+    background-color 120ms cubic-bezier(0.23, 1, 0.32, 1),
+    color 120ms cubic-bezier(0.23, 1, 0.32, 1),
+    transform 120ms cubic-bezier(0.23, 1, 0.32, 1);
 }
 .ai-personalize-overlay .ai-sessions-drawer-item-act:hover {
-  background: rgba(17, 17, 17, 0.12);
-  color: var(--ai-gradient-1, #171717);
+  background: rgba(17, 17, 17, 0.09);
+  color: #171717;
+}
+.ai-personalize-overlay .ai-sessions-drawer-item-act:active {
+  transform: scale(0.95);
 }
 .ai-personalize-overlay .ai-sessions-drawer-item-act.active {
-  color: #f59e0b;
+  color: #b45309;
 }
 .ai-personalize-overlay .ai-sessions-drawer-item-act.ai-sessions-drawer-item-delete:hover {
-  background: rgba(239, 68, 68, 0.12);
-  color: rgb(239, 68, 68);
+  background: rgba(185, 28, 28, 0.12);
+  color: #b91c1c;
+}
+.ai-personalize-overlay .ai-sessions-drawer-delete-confirm {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.ai-personalize-overlay .ai-sessions-drawer-confirm-delete,
+.ai-personalize-overlay .ai-sessions-drawer-confirm-cancel {
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background-color 120ms cubic-bezier(0.23, 1, 0.32, 1),
+    border-color 120ms cubic-bezier(0.23, 1, 0.32, 1),
+    color 120ms cubic-bezier(0.23, 1, 0.32, 1),
+    transform 120ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.ai-personalize-overlay .ai-sessions-drawer-confirm-delete {
+  border: 1px solid #b91c1c;
+  background: #b91c1c;
+  color: #ffffff;
+}
+.ai-personalize-overlay .ai-sessions-drawer-confirm-delete:hover {
+  background: #991b1b;
+  border-color: #991b1b;
+}
+.ai-personalize-overlay .ai-sessions-drawer-confirm-cancel {
+  border: 1px solid rgba(17, 17, 17, 0.18);
+  background: #ffffff;
+  color: #404040;
+}
+.ai-personalize-overlay .ai-sessions-drawer-confirm-cancel:hover {
+  background: #f5f5f5;
+  color: #171717;
+}
+.ai-personalize-overlay .ai-sessions-drawer-confirm-delete:active,
+.ai-personalize-overlay .ai-sessions-drawer-confirm-cancel:active {
+  transform: scale(0.96);
+}
+.ai-personalize-overlay .ai-sessions-drawer-match-list {
+  flex: 1 0 100%;
+  box-sizing: border-box;
+}
+.ai-personalize-overlay .ai-sessions-drawer-footer {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 10px;
+  padding-top: 9px;
+  border-top: 1px solid rgba(17, 17, 17, 0.08);
+  font-size: 11.5px;
+  color: #525252;
+}
+.ai-personalize-overlay .ai-sessions-drawer-kbd-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.ai-personalize-overlay .ai-sessions-drawer-footer kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  padding: 1px 5px;
+  background: #ffffff;
+  border: 1px solid #d4d4d4;
+  border-radius: 5px;
+  box-shadow: 0 1px 0 rgba(17, 17, 17, 0.05);
+  color: #404040;
+  font-family: var(--ai-font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+  font-variant-numeric: tabular-nums;
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 1.35;
 }
 .ai-personalize-overlay.ai-dark .ai-sessions-drawer-input {
-  background: rgba(255, 255, 255, 0.04);
-  color: rgba(241, 245, 249, 0.95);
-  border-color: rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.05);
+  color: #fafafa;
+  border-color: rgba(255, 255, 255, 0.14);
 }
-.ai-personalize-overlay.ai-dark .ai-sessions-drawer-item:hover {
-  background: linear-gradient(135deg, rgba(255, 255, 255, 0.1), rgba(163, 163, 163, 0.05));
-  border-color: rgba(255, 255, 255, 0.28);
+.ai-personalize-overlay.ai-dark .ai-sessions-drawer-search-icon {
+  color: #a3a3a3;
+}
+.ai-personalize-overlay.ai-dark .ai-sessions-drawer-item:hover,
+.ai-personalize-overlay.ai-dark .ai-sessions-drawer-item.is-highlighted {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(255, 255, 255, 0.18);
 }
 .ai-personalize-overlay.ai-dark .ai-sessions-drawer-item.is-active {
-  background: linear-gradient(135deg, rgba(255, 255, 255, 0.22), rgba(163, 163, 163, 0.12));
-  border-color: rgba(255, 255, 255, 0.5);
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(255, 255, 255, 0.34);
+}
+.ai-personalize-overlay.ai-dark .ai-sessions-drawer-item.is-confirming-delete {
+  background: #2b191a;
+  border-color: rgba(252, 165, 165, 0.4);
+}
+.ai-personalize-overlay.ai-dark .ai-sessions-drawer-item-pin,
+.ai-personalize-overlay.ai-dark .ai-sessions-drawer-item-act.active {
+  color: #fbbf24;
+}
+.ai-personalize-overlay.ai-dark .ai-sessions-drawer-confirm-cancel {
+  border-color: rgba(255, 255, 255, 0.2);
+  background: #262626;
+  color: #e5e5e5;
+}
+.ai-personalize-overlay.ai-dark .ai-sessions-drawer-confirm-cancel:hover {
+  background: #333333;
+  color: #fafafa;
+}
+.ai-personalize-overlay.ai-dark .ai-sessions-drawer-footer {
+  border-top-color: rgba(255, 255, 255, 0.1);
+  color: #a3a3a3;
+}
+.ai-personalize-overlay.ai-dark .ai-sessions-drawer-footer kbd {
+  background: #262626;
+  border-color: #404040;
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.25);
+  color: #d4d4d4;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ai-personalize-overlay .ai-sessions-drawer-input,
+  .ai-personalize-overlay .ai-sessions-drawer-search-clear,
+  .ai-personalize-overlay .ai-sessions-drawer-clear-btn,
+  .ai-personalize-overlay .ai-sessions-drawer-item,
+  .ai-personalize-overlay .ai-sessions-drawer-item-main,
+  .ai-personalize-overlay .ai-sessions-drawer-item-actions,
+  .ai-personalize-overlay .ai-sessions-drawer-item-act,
+  .ai-personalize-overlay .ai-sessions-drawer-confirm-delete,
+  .ai-personalize-overlay .ai-sessions-drawer-confirm-cancel {
+    transition: none;
+  }
 }
 
 /* ════════════════════════════════════════════════════════════════
